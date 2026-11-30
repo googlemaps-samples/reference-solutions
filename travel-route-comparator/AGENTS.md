@@ -41,7 +41,7 @@ Jump directly to the verified source files for your target stack:
 - **Detected JS Libraries:** `core`, `elevation`, `maps`, `marker`, `places`, `routes`
 - **Map & Markers:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
 - **Places, Routes & Geo Services:** [`src/lib/maps/elevation.ts`](./sveltekit/src/lib/maps/elevation.ts), [`src/lib/maps/places.ts`](./sveltekit/src/lib/maps/places.ts), [`src/lib/maps/routes.ts`](./sveltekit/src/lib/maps/routes.ts)
-- **App Entry & Config:** [`src/hooks.server.ts`](./sveltekit/src/hooks.server.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`svelte.config.js`](./sveltekit/svelte.config.js), [`vite.config.ts`](./sveltekit/vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./sveltekit/src/hooks.server.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`vite.config.ts`](./sveltekit/vite.config.ts)
 
 ### [`vue-vite`](./vue-vite/) — Vue 3 + Vite + TypeScript (@googlemaps/js-api-loader + Custom Elements)
 - **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1030x626) | **Docs:** [`AGENTS.md`](./vue-vite/AGENTS.md) · [`README.md`](./vue-vite/README.md)

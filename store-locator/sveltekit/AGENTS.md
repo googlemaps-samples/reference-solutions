@@ -46,7 +46,7 @@ Future agents MUST NEVER introduce any of the following:
 
 - **Map & Markers:** [`src/lib/components/LocatorMap.svelte`](./src/lib/components/LocatorMap.svelte)
 - **Places, Routes & Geo Services:** [`src/lib/components/HeaderBar.svelte`](./src/lib/components/HeaderBar.svelte), [`src/lib/maps/places.ts`](./src/lib/maps/places.ts), [`src/lib/maps/routes.ts`](./src/lib/maps/routes.ts)
-- **App Entry & Config:** [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **App Entry & Config:** [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

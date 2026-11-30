@@ -54,7 +54,7 @@ Future coding agents modifying this repository **MUST NEVER** introduce any of t
 
 - **Map & Markers:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
 - **Places, Routes & Geo Services:** [`src/lib/maps/elevation.ts`](./src/lib/maps/elevation.ts), [`src/lib/maps/places.ts`](./src/lib/maps/places.ts), [`src/lib/maps/routes.ts`](./src/lib/maps/routes.ts)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

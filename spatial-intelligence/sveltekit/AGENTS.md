@@ -55,7 +55,7 @@ Future coding agents **MUST NEVER** introduce any of the following deprecated or
 - **Map & Markers:** [`src/lib/maps/deckLayers.ts`](./src/lib/maps/deckLayers.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
 - **Places, Routes & Geo Services:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
 - **Backend API Proxy:** [`src/routes/api/elevation/+server.ts`](./src/routes/api/elevation/+server.ts), [`src/routes/api/places/search/+server.ts`](./src/routes/api/places/search/+server.ts)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

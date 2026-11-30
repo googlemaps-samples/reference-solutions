@@ -45,7 +45,7 @@ Jump directly to the verified source files for your target stack:
 - **Geo Libraries:** `@googlemaps/markerclusterer`
 - **Map & Markers:** [`src/lib/components/LocatorMap.svelte`](./sveltekit/src/lib/components/LocatorMap.svelte)
 - **Places, Routes & Geo Services:** [`src/lib/components/HeaderBar.svelte`](./sveltekit/src/lib/components/HeaderBar.svelte), [`src/lib/maps/places.ts`](./sveltekit/src/lib/maps/places.ts), [`src/lib/maps/routes.ts`](./sveltekit/src/lib/maps/routes.ts)
-- **App Entry & Config:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`svelte.config.js`](./sveltekit/svelte.config.js), [`vite.config.ts`](./sveltekit/vite.config.ts)
+- **App Entry & Config:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`vite.config.ts`](./sveltekit/vite.config.ts)
 
 ### [`vue-vite`](./vue-vite/) — Vue 3 + Vite + TypeScript (@googlemaps/js-api-loader + Custom Elements)
 - **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1020x836) | **Docs:** [`AGENTS.md`](./vue-vite/AGENTS.md) · [`README.md`](./vue-vite/README.md)
