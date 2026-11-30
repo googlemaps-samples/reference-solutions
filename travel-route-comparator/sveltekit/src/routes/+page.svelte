@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import * as env from '$app/env/public';
 	import ElevationChart from '$lib/components/ElevationChart.svelte';
 	import { loadGoogleMapsLibraries, type LoadedGoogleMapsLibraries } from '$lib/maps/loader';
 	import {

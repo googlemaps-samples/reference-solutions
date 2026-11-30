@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import * as env from '$app/env/public';
 	import HeaderBar from '$lib/components/HeaderBar.svelte';
 	import LocatorMap from '$lib/components/LocatorMap.svelte';
 	import Sidebar from '$lib/components/Sidebar.svelte';

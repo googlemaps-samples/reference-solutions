@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { env as privateEnv } from '$env/dynamic/private';
-import { env as publicEnv } from '$env/dynamic/public';
+import { GOOGLE_MAPS_API_KEY } from '$app/env/private';
+import { PUBLIC_GOOGLE_MAPS_API_KEY } from '$app/env/public';
 import type { RequestHandler } from './$types';
 import type { CivicPlaceAnchor, PlacesSearchApiResponse } from '$lib/types/gis';
 
@@ -9,8 +9,8 @@ const PLACES_FIELD_MASK =
 
 function resolveApiKey(): string {
   const key = (
-    privateEnv.GOOGLE_MAPS_API_KEY ||
-    publicEnv.PUBLIC_GOOGLE_MAPS_API_KEY ||
+    GOOGLE_MAPS_API_KEY ||
+    PUBLIC_GOOGLE_MAPS_API_KEY ||
     ''
   ).trim();
   if (!key || key === 'your_google_maps_api_key_here') {

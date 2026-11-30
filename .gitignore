@@ -14,7 +14,6 @@
 
 # Regenerable Dependencies & Build Outputs
 node_modules/
-package-lock.json
 dist/
 build/
 out/
