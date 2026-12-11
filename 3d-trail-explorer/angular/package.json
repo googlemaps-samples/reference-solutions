@@ -25,7 +25,7 @@
   },
   "devDependencies": {
     "@angular-devkit/build-angular": "^19.2.0",
-    "@angular/cli": "^19.2.0",
+    "@angular/cli": "^22.3.1",
     "@angular/compiler-cli": "^19.2.0",
     "@types/google.maps": "^3.67.0",
     "typescript": "~5.7.2"
