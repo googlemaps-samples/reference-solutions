@@ -1,16 +1,16 @@
 # AGENTS.md — Google Maps Platform Verified Web Samples Router
 
-This directory contains **15 Playwright-verified, zero-deprecation, ToS-compliant Google Maps Platform reference solutions** across **8 standalone web frameworks (120 complete apps)**, all verified with `0` browser console/page errors.
+This directory contains **15 Playwright-verified, zero-deprecation, ToS-compliant Google Maps Platform reference solutions** across **9 standalone web frameworks (135 complete apps)**, all verified with `0` browser console/page errors.
 
 ## Fast 1-Hop Path Formula
 
-Every solution implements **all 8 frameworks** at deterministic paths:
+Every solution implements **all 9 frameworks** at deterministic paths:
 
 ```text
 ./<solution-id>/<framework>/
 ```
 
-- **Frameworks:** `static-vanilla-js`, `react-vite`, `nextjs`, `sveltekit`, `vue-vite`, `angular`, `python-fastapi`, `nodejs-web`
+- **Frameworks:** `static-vanilla-js`, `react-vite`, `react18-vite`, `nextjs`, `sveltekit`, `vue-vite`, `angular`, `python-fastapi`, `nodejs-web`
 - **Per-solution file map & transport mode:** `./<solution-id>/AGENTS.md`
 - **Deep API headers, error fixes & legacy migrations:** [`BY_API.md`](./BY_API.md)
 - **Framework idioms & build/runtime pitfalls:** [`BY_FRAMEWORK.md`](./BY_FRAMEWORK.md)

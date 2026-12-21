@@ -1,267 +1,255 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useMapsLibrary } from '@googlemaps/react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
-  AdvancedMarker,
-  Map,
-  MapMouseEvent,
-  Pin,
-  useMap,
-  useMapsLibrary,
-} from '@vis.gl/react-google-maps';
-import { ActiveLocation, MapLayerType, SolarLatLng } from '@/types/environment';
+  ATTRIBUTION_IDS,
+  INITIAL_MAP_ZOOM,
+  PHOENIX_SEED_CENTER,
+} from '@/lib/constants/maps';
+import type {
+  SelectedLocation,
+  SolarBuildingInsightsResponse,
+} from '@/lib/types/environmental';
 
-interface SolarBoundingBox {
-  sw: SolarLatLng;
-  ne: SolarLatLng;
-}
+const MAP_ELEMENT_STYLE: CSSProperties = {
+  width: '100%',
+  height: '100%',
+  minHeight: '520px',
+  display: 'block',
+};
 
 interface EnvironmentalMapProps {
-  hasApiKey: boolean;
-  activeLocation: ActiveLocation;
-  pendingViewport: google.maps.LatLngBounds | null;
-  mapType: MapLayerType;
+  selectedLocation: SelectedLocation;
+  mapType: 'roadmap' | 'hybrid';
   showAqiLayer: boolean;
-  solarBoundingBox?: SolarBoundingBox;
-  onMapCoordinateSelect: (location: ActiveLocation) => void;
-  onViewportConsumed: () => void;
-}
-
-function MapEffectsHandler({
-  activeLocation,
-  pendingViewport,
-  showAqiLayer,
-  solarBoundingBox,
-  onViewportConsumed,
-}: {
-  activeLocation: ActiveLocation;
-  pendingViewport: google.maps.LatLngBounds | null;
-  showAqiLayer: boolean;
-  solarBoundingBox?: SolarBoundingBox;
-  onViewportConsumed: () => void;
-}) {
-  const map = useMap();
-  const mapsLibrary = useMapsLibrary('maps');
-  const lastCoordsRef = useRef<string>('');
-
-  // Pan / fitBounds when location or viewport changes
-  useEffect(() => {
-    if (!map) return;
-    const coordKey = `${activeLocation.lat.toFixed(6)},${activeLocation.lng.toFixed(6)},${activeLocation.source}`;
-    if (pendingViewport) {
-      map.fitBounds(pendingViewport);
-      lastCoordsRef.current = coordKey;
-      onViewportConsumed();
-      return;
-    }
-
-    if (lastCoordsRef.current === coordKey) return;
-    lastCoordsRef.current = coordKey;
-
-    map.panTo({ lat: activeLocation.lat, lng: activeLocation.lng });
-    if (activeLocation.source === 'seed') {
-      map.setZoom(16);
-    }
-  }, [map, activeLocation, pendingViewport, onViewportConsumed]);
-
-  // Native WebGL-free ImageMapType overlay for US_AQI heatmap tiles
-  useEffect(() => {
-    if (!map || !mapsLibrary || !showAqiLayer) return;
-
-    const aqiTileLayer = new google.maps.ImageMapType({
-      name: 'US_AQI',
-      tileSize: new google.maps.Size(256, 256),
-      maxZoom: 16,
-      minZoom: 0,
-      opacity: 0.58,
-      getTileUrl: (coord, zoom) => {
-        if (zoom < 0 || zoom > 16) return '';
-        const maxTile = 1 << zoom;
-        if (coord.y < 0 || coord.y >= maxTile) return '';
-        const normX = ((coord.x % maxTile) + maxTile) % maxTile;
-        return `/api/air-quality/tiles?mapType=US_AQI&zoom=${zoom}&x=${normX}&y=${coord.y}`;
-      },
-    });
-
-    map.overlayMapTypes.push(aqiTileLayer);
-
-    return () => {
-      const idx = map.overlayMapTypes.getArray().indexOf(aqiTileLayer);
-      if (idx !== -1) {
-        map.overlayMapTypes.removeAt(idx);
-      }
-    };
-  }, [map, mapsLibrary, showAqiLayer]);
-
-  // Solar building bounding box highlight
-  useEffect(() => {
-    if (!map || !mapsLibrary || !solarBoundingBox) return;
-
-    const buildingBoundsRect = new google.maps.Rectangle({
-      map,
-      bounds: {
-        south: solarBoundingBox.sw.latitude,
-        west: solarBoundingBox.sw.longitude,
-        north: solarBoundingBox.ne.latitude,
-        east: solarBoundingBox.ne.longitude,
-      },
-      strokeColor: '#d97706',
-      strokeOpacity: 0.95,
-      strokeWeight: 2,
-      fillColor: '#f59e0b',
-      fillOpacity: 0.22,
-      clickable: false,
-    });
-
-    return () => {
-      buildingBoundsRect.setMap(null);
-    };
-  }, [map, mapsLibrary, solarBoundingBox]);
-
-  return null;
+  solarData: SolarBuildingInsightsResponse | null;
+  onSelectLocation: (location: SelectedLocation) => void;
 }
 
 export function EnvironmentalMap({
-  hasApiKey,
-  activeLocation,
-  pendingViewport,
+  selectedLocation,
   mapType,
   showAqiLayer,
-  solarBoundingBox,
-  onMapCoordinateSelect,
-  onViewportConsumed,
+  solarData,
+  onSelectLocation,
 }: EnvironmentalMapProps) {
-  const geocodingLibrary = useMapsLibrary('geocoding');
-  const clickSeqRef = useRef(0);
+  const { ImageMapType, Rectangle } = useMapsLibrary('maps');
+  const { Size } = useMapsLibrary('core');
+  const { Geocoder } = useMapsLibrary('geocoding');
 
-  const handleMapClick = useCallback(
-    async (event: MapMouseEvent) => {
-      const latLng = event.detail?.latLng;
-      if (!latLng) return;
+  const mapRef = useRef<google.maps.MapElement>(null);
+  const [innerMap, setInnerMap] = useState<google.maps.Map | null>(null);
 
-      const lat = latLng.lat;
-      const lng = latLng.lng;
-      const seq = ++clickSeqRef.current;
+  const onSelectLocationRef = useRef(onSelectLocation);
+  onSelectLocationRef.current = onSelectLocation;
 
-      onMapCoordinateSelect({
-        lat,
-        lng,
-        name: 'Selected Building / Point',
-        formattedAddress: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-        source: 'map-click',
-      });
+  const geocoderRef = useRef<google.maps.Geocoder | null>(null);
+  const solarRectRef = useRef<google.maps.Rectangle | null>(null);
+  const aqiLayerRef = useRef<google.maps.ImageMapType | null>(null);
 
-      if (!geocodingLibrary) return;
+  const { lat, lng, name } = selectedLocation;
 
-      try {
-        const geocoder = new geocodingLibrary.Geocoder();
-        const response = await geocoder.geocode({ location: { lat, lng } });
-        if (seq !== clickSeqRef.current) return;
-
-        const best = response.results?.[0];
-        if (best?.formatted_address) {
-          const shortTitle =
-            best.address_components?.[0]?.short_name && best.address_components?.[1]?.short_name
-              ? `${best.address_components[0].short_name} ${best.address_components[1].short_name}`
-              : best.formatted_address.split(',')[0];
-
-          onMapCoordinateSelect({
-            lat,
-            lng,
-            name: shortTitle || 'Inspected Location',
-            formattedAddress: best.formatted_address,
-            placeId: best.place_id,
-            source: 'map-click',
-          });
-        }
-      } catch {
-        // Gracefully keep coordinate label when reverse geocoding has no street address (e.g. parks/water)
-      }
-    },
-    [geocodingLibrary, onMapCoordinateSelect]
+  const markerPosition = useMemo<google.maps.LatLngLiteral>(
+    () => ({ lat, lng }),
+    [lat, lng],
   );
 
+  // Obtain underlying google.maps.Map once <gmp-map> upgrades
+  useEffect(() => {
+    let rafId = 0;
+    let cancelled = false;
+
+    const resolveInnerMap = () => {
+      if (cancelled) return;
+      const instance = mapRef.current?.innerMap;
+      if (instance) {
+        instance.setOptions({
+          clickableIcons: true,
+          streetViewControl: false,
+          mapTypeControl: false,
+          fullscreenControl: true,
+        });
+        setInnerMap(instance);
+      } else {
+        rafId = window.requestAnimationFrame(resolveInnerMap);
+      }
+    };
+
+    resolveInnerMap();
+
+    return () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  // Attach map click listener for building / coordinate inspection + reverse geocoding
+  useEffect(() => {
+    if (!innerMap) return;
+
+    if (!geocoderRef.current) {
+      geocoderRef.current = new Geocoder();
+    }
+
+    const listener = innerMap.addListener(
+      'click',
+      async (event: google.maps.MapMouseEvent) => {
+        if (!event.latLng) return;
+
+        const clickedLat = event.latLng.lat();
+        const clickedLng = event.latLng.lng();
+
+        let resolvedName = 'Inspected Building / Point';
+        let resolvedAddress = `${clickedLat.toFixed(5)}, ${clickedLng.toFixed(5)}`;
+        let resolvedPlaceId: string | undefined;
+
+        try {
+          const response = await geocoderRef.current?.geocode({
+            location: { lat: clickedLat, lng: clickedLng },
+          });
+          const topResult = response?.results?.[0];
+          if (topResult) {
+            resolvedAddress = topResult.formatted_address || resolvedAddress;
+            const streetPart = topResult.formatted_address?.split(',')[0]?.trim();
+            resolvedName = streetPart || resolvedName;
+            resolvedPlaceId = topResult.place_id;
+          }
+        } catch {
+          // Graceful fallback to coordinates when reverse geocoding is unavailable
+        }
+
+        onSelectLocationRef.current({
+          name: resolvedName,
+          formattedAddress: resolvedAddress,
+          lat: clickedLat,
+          lng: clickedLng,
+          placeId: resolvedPlaceId,
+          source: 'map-click',
+        });
+      },
+    );
+
+    return () => {
+      listener.remove();
+    };
+  }, [innerMap, Geocoder]);
+
+  // Imperatively pan map when selected coordinates change (uncontrolled camera)
+  useEffect(() => {
+    if (!innerMap) return;
+    innerMap.panTo({ lat, lng });
+    if (selectedLocation.source !== 'map-click') {
+      const currentZoom = innerMap.getZoom() ?? INITIAL_MAP_ZOOM;
+      if (currentZoom < 15) {
+        innerMap.setZoom(INITIAL_MAP_ZOOM);
+      }
+    }
+  }, [innerMap, lat, lng, selectedLocation.source]);
+
+  // Sync roadmap vs hybrid satellite mode
+  useEffect(() => {
+    if (!innerMap) return;
+    innerMap.setMapTypeId(mapType);
+  }, [innerMap, mapType]);
+
+  // Manage WebGL-free ImageMapType US_AQI heatmap overlay
+  useEffect(() => {
+    if (!innerMap) return;
+
+    const removeExistingOverlay = () => {
+      if (!aqiLayerRef.current) return;
+      const overlays = innerMap.overlayMapTypes;
+      for (let i = overlays.getLength() - 1; i >= 0; i--) {
+        if (overlays.getAt(i) === aqiLayerRef.current) {
+          overlays.removeAt(i);
+        }
+      }
+      aqiLayerRef.current = null;
+    };
+
+    if (!showAqiLayer) {
+      removeExistingOverlay();
+      return;
+    }
+
+    const tileLayer = new ImageMapType({
+      getTileUrl: (coord: google.maps.Point, zoom: number): string => {
+        if (zoom < 0 || zoom > 16) return '';
+        const tileRange = 1 << zoom;
+        if (coord.y < 0 || coord.y >= tileRange) return '';
+        const normalizedX = ((coord.x % tileRange) + tileRange) % tileRange;
+        return `/api/air-quality/tiles?mapType=US_AQI&z=${zoom}&x=${normalizedX}&y=${coord.y}`;
+      },
+      tileSize: new Size(256, 256),
+      maxZoom: 16,
+      minZoom: 0,
+      opacity: 0.56,
+      name: 'US AQI Heatmap',
+    });
+
+    removeExistingOverlay();
+    aqiLayerRef.current = tileLayer;
+    innerMap.overlayMapTypes.insertAt(0, tileLayer);
+
+    return () => {
+      removeExistingOverlay();
+    };
+  }, [innerMap, showAqiLayer, ImageMapType, Size]);
+
+  // Highlight inspected Solar building bounding box
+  useEffect(() => {
+    if (solarRectRef.current) {
+      solarRectRef.current.setMap(null);
+      solarRectRef.current = null;
+    }
+
+    if (!innerMap || !solarData?.boundingBox) return;
+
+    const { sw, ne } = solarData.boundingBox;
+    const rect = new Rectangle({
+      map: innerMap,
+      clickable: false,
+      strokeColor: '#f59e0b',
+      strokeOpacity: 0.95,
+      strokeWeight: 2,
+      fillColor: '#fbbf24',
+      fillOpacity: 0.18,
+      bounds: {
+        north: ne.latitude,
+        south: sw.latitude,
+        east: ne.longitude,
+        west: sw.longitude,
+      },
+    });
+
+    solarRectRef.current = rect;
+
+    return () => {
+      rect.setMap(null);
+      if (solarRectRef.current === rect) {
+        solarRectRef.current = null;
+      }
+    };
+  }, [innerMap, solarData, Rectangle]);
+
   return (
-    <section
-      data-testid="map-container"
-      className="map-panel"
-      aria-label="Interactive Google Map for environmental and rooftop solar inspection"
-    >
-      {hasApiKey ? (
-        <Map
-          mapId="DEMO_MAP_ID"
-          internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-          defaultCenter={{ lat: 33.4484, lng: -112.074 }}
-          defaultZoom={16}
-          mapTypeId={mapType}
-          gestureHandling="greedy"
-          clickableIcons={false}
-          style={{ width: '100%', height: '100%', minHeight: '520px' }}
-          onClick={handleMapClick}
-        >
-          <AdvancedMarker
-            position={{ lat: activeLocation.lat, lng: activeLocation.lng }}
-            title={activeLocation.name}
-          >
-            <Pin background="#0f766e" borderColor="#134e4a" glyphColor="#ffffff" />
-          </AdvancedMarker>
-
-          <MapEffectsHandler
-            activeLocation={activeLocation}
-            pendingViewport={pendingViewport}
-            showAqiLayer={showAqiLayer}
-            solarBoundingBox={solarBoundingBox}
-            onViewportConsumed={onViewportConsumed}
-          />
-        </Map>
-      ) : (
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            minHeight: '520px',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px',
-            textAlign: 'center',
-            color: '#334155',
-          }}
-        >
-          <p style={{ fontWeight: 700, fontSize: '16px', marginBottom: '6px' }}>
-            Google Maps Platform API Key Required
-          </p>
-          <p style={{ maxWidth: '460px', fontSize: '13px', color: '#475569', margin: 0 }}>
-            Add <code>NEXT_PUBLIC_GOOGLE_MAPS_API_KEY</code> to <code>.env.local</code> and restart
-            the server to render the interactive 2D map, Places Autocomplete, Weather, Air Quality,
-            Pollen, and Rooftop Solar layers.
-          </p>
-        </div>
-      )}
-
-      <div className="map-overlay-card">
-        <div style={{ fontWeight: 600, color: '#0f172a' }}>
-          Click any building or rooftop to inspect
-        </div>
-        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-          Amber highlight marks the Solar API building footprint when covered.
-        </div>
-        {showAqiLayer && (
-          <div style={{ marginTop: '8px' }}>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: '#0f766e' }}>
-              US AQI Heatmap Overlay Active
-            </div>
-            <div className="aqi-legend-bar" />
-            <div className="aqi-legend-labels">
-              <span>Good</span>
-              <span>Moderate</span>
-              <span>Unhealthy</span>
-              <span>Hazardous</span>
-            </div>
+    <div className="map-container-inner">
+      <gmp-map
+        ref={mapRef}
+        mapId="DEMO_MAP_ID"
+        center={PHOENIX_SEED_CENTER}
+        zoom={INITIAL_MAP_ZOOM}
+        internalUsageAttributionIds={ATTRIBUTION_IDS}
+        style={MAP_ELEMENT_STYLE}
+      >
+        <gmp-advanced-marker position={markerPosition} title={name}>
+          <div className="map-pin-badge">
+            <span className="map-pin-dot" aria-hidden="true" />
+            <span>{name}</span>
           </div>
-        )}
-      </div>
-    </section>
+        </gmp-advanced-marker>
+      </gmp-map>
+    </div>
   );
 }

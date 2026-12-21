@@ -2,17 +2,16 @@
 
 > **Category:** Travel, Navigation & Itineraries | **Solution ID:** `itinerary-planner` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Shared architecture blueprint for the Multi-Day Trip Itinerary Planner, Hotels & Time Zone Hub across all 8 web stacks. Pre-seeds Tokyo on load with live Places API (New) discovery results (attractions, restaurants, hotels), a live Time Zone API destination clock and UTC offset hub, Day 1 and Day 2 itinerary tabs with numbered day-colored AdvancedMarkerElement pins, multi-stop route polylines and waypoint optimization via the Routes API, and an embedded Street View preview panel (StreetViewPanorama + StreetViewService). Pure client stacks use Maps JS importLibrary() (Place, PlaceAutocompleteElement, Route.computeRoutes, AdvancedMarkerElement, StreetViewPanorama) and Time Zone REST with graceful Place.utcOffsetMinutes fallback; full-stack stacks (Next.js, FastAPI, Node.js Express) additionally route Places, Routes, and Time Zone calls through secure 127.0.0.1 BFF proxy endpoints with explicit X-Goog-Api-Key and X-Goog-FieldMask headers.
+A multi-day city trip planner and hotel and attraction discovery app set in Tokyo, with standalone implementations in 9 web frameworks. Use it as a starting point for travel apps where visitors discover places, organize daily schedules, and preview stops before going.
+
+With this sample, users can:
+
+- Search a destination city or landmark to browse top-rated attractions, restaurants, and nearby hotels with live ratings, photos, and opening hours.
+- Organize stops into separate Day 1 and Day 2 itinerary tabs.
+- Check the destination's local time and UTC offset.
+- Follow numbered, day-colored markers with optimized multi-stop routes and preview selected hotels or landmarks in Street View.
 
 > **Google Cloud Billing Key Required:** Uses APIs not covered by the free Maps Demo Key (**Time Zone API**). Enable these APIs on a billed Google Cloud project and restrict your key via [API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-## Verified Capabilities
-
-- Destination search and multi-day itinerary tabs are visible and pre-seeded with real Tokyo places
-- Local time and timezone offset from the Time Zone API are displayed
-- Numbered Advanced Markers and multi-stop route polylines render for the selected itinerary day
-- Hotel and attraction cards show live Places details with a working Street View preview
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -38,6 +37,7 @@ Shared architecture blueprint for the Multi-Day Trip Itinerary Planner, Hotels &
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client + Local Server Proxy (`server.mjs`) | `GOOGLE_MAPS_API_KEY` | 1 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 1 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 1 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 6 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Full-Stack Server BFF | `PUBLIC_GOOGLE_MAPS_API_KEY` | 1 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK + Browser CORS REST | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -46,6 +46,17 @@ Shared architecture blueprint for the Multi-Day Trip Itinerary Planner, Hotels &
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 6 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Destination search and multi-day itinerary tabs are visible and pre-seeded with real Tokyo places
+- Local time and timezone offset from the Time Zone API are displayed
+- Numbered Advanced Markers and multi-stop route polylines render for the selected itinerary day
+- Hotel and attraction cards show live Places details with a working Street View preview
+- No console errors
+
+</details>
 
 ---
 

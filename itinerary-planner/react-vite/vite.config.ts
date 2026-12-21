@@ -1,118 +1,130 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type ViteDevServer, type PreviewServer } from 'vite';
 import react from '@vitejs/plugin-react';
 
-function createTimeZoneProxyMiddleware(apiKey: string) {
-  return async (
-    req: IncomingMessage,
-    res: ServerResponse,
-    next: () => void,
-  ) => {
-    if (req.url === '/favicon.ico') {
-      res.statusCode = 204;
-      res.end();
-      return;
-    }
+interface TimeZoneUpstreamResponse {
+  status?: string;
+  errorMessage?: string;
+  timeZoneId?: string;
+  timeZoneName?: string;
+  rawOffset?: number;
+  dstOffset?: number;
+}
 
-    if (!req.url || !req.url.startsWith('/api/timezone')) {
+function createTimeZoneMiddleware(apiKey: string) {
+  return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    const reqUrl = req.url ?? '';
+    if (!reqUrl.startsWith('/api/timezone')) {
       next();
       return;
     }
 
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
     try {
-      const requestUrl = new URL(req.url, 'http://127.0.0.1');
-      const lat = requestUrl.searchParams.get('lat');
-      const lng = requestUrl.searchParams.get('lng');
-      const timestamp =
-        requestUrl.searchParams.get('timestamp') ??
-        String(Math.floor(Date.now() / 1000));
+      const parsed = new URL(reqUrl, 'http://127.0.0.1');
+      const lat = Number(parsed.searchParams.get('lat'));
+      const lng = Number(parsed.searchParams.get('lng'));
+      const rawTimestamp = parsed.searchParams.get('timestamp');
+      const timestamp = rawTimestamp ? Number(rawTimestamp) : Math.floor(Date.now() / 1000);
 
-      if (!lat || !lng) {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(timestamp)) {
         res.statusCode = 400;
-        res.end(
-          JSON.stringify({
-            status: 'INVALID_REQUEST',
-            errorMessage: 'lat and lng query parameters are required.',
-          }),
-        );
+        res.end(JSON.stringify({ ok: false, status: 'INVALID_REQUEST', errorMessage: 'Invalid coordinates or timestamp.' }));
         return;
       }
 
-      if (!apiKey) {
+      if (!apiKey || apiKey === 'your_google_maps_api_key_here') {
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: false, status: 'NO_API_KEY', errorMessage: 'Missing VITE_GOOGLE_MAPS_API_KEY.' }));
+        return;
+      }
+
+      const upstream = new URL('https://maps.googleapis.com/maps/api/timezone/json');
+      upstream.searchParams.set('location', `${lat},${lng}`);
+      upstream.searchParams.set('timestamp', String(Math.floor(timestamp)));
+      upstream.searchParams.set('language', 'en');
+      upstream.searchParams.set('key', apiKey);
+
+      const upstreamRes = await fetch(upstream.toString());
+      if (!upstreamRes.ok) {
         res.statusCode = 200;
         res.end(
           JSON.stringify({
-            status: 'KEY_MISSING',
-            errorMessage: 'VITE_GOOGLE_MAPS_API_KEY is not configured.',
+            ok: false,
+            status: `HTTP_${upstreamRes.status}`,
+            errorMessage: 'Time Zone API request failed.',
           }),
         );
         return;
       }
 
-      const upstreamUrl = new URL(
-        'https://maps.googleapis.com/maps/api/timezone/json',
-      );
-      upstreamUrl.searchParams.set('location', `${lat},${lng}`);
-      upstreamUrl.searchParams.set('timestamp', timestamp);
-      upstreamUrl.searchParams.set('key', apiKey);
+      const payload = (await upstreamRes.json()) as TimeZoneUpstreamResponse;
+      if (payload.status === 'OK' && payload.timeZoneId && payload.timeZoneName) {
+        res.statusCode = 200;
+        res.end(
+          JSON.stringify({
+            ok: true,
+            status: 'OK',
+            timeZoneId: payload.timeZoneId,
+            timeZoneName: payload.timeZoneName,
+            rawOffset: payload.rawOffset ?? 0,
+            dstOffset: payload.dstOffset ?? 0,
+          }),
+        );
+        return;
+      }
 
-      const upstreamRes = await fetch(upstreamUrl.toString());
-      const payload = await upstreamRes.json();
-      res.statusCode = 200;
-      res.end(JSON.stringify(payload));
-    } catch (error) {
       res.statusCode = 200;
       res.end(
         JSON.stringify({
-          status: 'UPSTREAM_ERROR',
-          errorMessage:
-            error instanceof Error ? error.message : 'Time Zone request failed',
+          ok: false,
+          status: payload.status ?? 'UNKNOWN_ERROR',
+          errorMessage: payload.errorMessage ?? 'Time Zone API returned non-OK status.',
+        }),
+      );
+    } catch {
+      res.statusCode = 200;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          status: 'PROXY_ERROR',
+          errorMessage: 'Unable to reach Time Zone API.',
         }),
       );
     }
   };
 }
 
-function gmpTimeZoneProxyPlugin(apiKey: string): Plugin {
-  const middleware = createTimeZoneProxyMiddleware(apiKey);
+function timeZoneProxyPlugin(apiKey: string): Plugin {
   return {
     name: 'gmp-timezone-proxy',
-    configureServer(server) {
-      server.middlewares.use(middleware);
-      server.middlewares.use((_req, res, next) => {
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-        next();
-      });
+    configureServer(server: ViteDevServer) {
+      server.middlewares.use(createTimeZoneMiddleware(apiKey));
     },
-    configurePreviewServer(server) {
-      server.middlewares.use(middleware);
-      server.middlewares.use((_req, res, next) => {
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-        next();
-      });
+    configurePreviewServer(server: PreviewServer) {
+      server.middlewares.use(createTimeZoneMiddleware(apiKey));
     },
   };
 }
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const apiKey = env.VITE_GOOGLE_MAPS_API_KEY ?? '';
+  const apiKey = env.VITE_GOOGLE_MAPS_API_KEY ?? process.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
 
   return {
-    plugins: [react(), gmpTimeZoneProxyPlugin(apiKey)],
+    plugins: [react(), timeZoneProxyPlugin(apiKey)],
     server: {
       host: '127.0.0.1',
       port: 5173,
+      strictPort: false,
     },
     preview: {
       host: '127.0.0.1',
       port: 4173,
+      strictPort: false,
     },
   };
 });

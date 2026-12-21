@@ -1,351 +1,394 @@
 import { useState } from 'react';
 import {
+  BatteryCharging,
   ChevronDown,
   ChevronUp,
   Clock,
   ExternalLink,
   Navigation,
   Phone,
-  RefreshCw,
   Route as RouteIcon,
   Star,
   Wrench,
   X,
-  Zap,
 } from 'lucide-react';
+import { RADIUS_OPTIONS_KM, type RadiusKm } from '../constants/mapsConfig';
 import type {
-  ActiveDispatchRoute,
-  DispatchProvider,
-  RadiusKm,
+  ActiveRouteInfo,
+  CategoryFilter,
+  ProviderItem,
 } from '../types/dispatch';
-import { formatManeuverLabel } from '../utils/formatters';
+import {
+  formatDistanceMeters,
+  formatDurationMillis,
+  formatManeuverLabel,
+  getManeuverBadge,
+} from '../utils/mapsHelpers';
 
 interface DispatchSidebarProps {
-  providers: DispatchProvider[];
-  selectedProviderId: string | null;
-  activeRoute: ActiveDispatchRoute | null;
-  isDiscovering: boolean;
-  isComputingRoute: boolean;
-  usedLiveMatrix: boolean;
+  providers: ProviderItem[];
+  totalDiscovered: number;
+  categoryFilter: CategoryFilter;
   radiusKm: RadiusKm;
+  selectedProviderId: string | null;
+  activeRoute: ActiveRouteInfo | null;
+  isSearching: boolean;
+  isRouting: boolean;
   errorMessage: string | null;
-  onSelectProvider: (provider: DispatchProvider) => void;
-  onDispatchRoute: (provider: DispatchProvider) => void;
+  onCategoryChange: (filter: CategoryFilter) => void;
+  onRadiusChange: (radiusKm: RadiusKm) => void;
+  onSelectProvider: (provider: ProviderItem) => void;
+  onRouteToProvider: (provider: ProviderItem) => void;
   onClearRoute: () => void;
-  onRefresh: () => void;
 }
 
 export function DispatchSidebar({
   providers,
+  totalDiscovered,
+  categoryFilter,
+  radiusKm,
   selectedProviderId,
   activeRoute,
-  isDiscovering,
-  isComputingRoute,
-  usedLiveMatrix,
-  radiusKm,
+  isSearching,
+  isRouting,
   errorMessage,
+  onCategoryChange,
+  onRadiusChange,
   onSelectProvider,
-  onDispatchRoute,
+  onRouteToProvider,
   onClearRoute,
-  onRefresh,
 }: DispatchSidebarProps) {
   const [stepsExpanded, setStepsExpanded] = useState(true);
 
   return (
-    <aside className="dispatch-sidebar" aria-label="Nearby EV stations and mechanics">
-      <div className="sidebar-status-bar">
-        <div className="sidebar-count-group">
-          <span className="provider-count">
-            {isDiscovering
-              ? 'Scanning Seattle...'
-              : `${providers.length} ${providers.length === 1 ? 'option' : 'options'} within ${radiusKm} km`}
-          </span>
-          <span className="sort-badge">
-            {usedLiveMatrix ? 'Ranked by Live Driving ETA' : 'Ranked by Distance'}
-          </span>
-        </div>
-        <button
-          type="button"
-          className="icon-refresh-btn"
-          onClick={onRefresh}
-          disabled={isDiscovering}
-          title="Refresh nearby stations & mechanics"
-          aria-label="Refresh nearby providers"
-        >
-          <RefreshCw size={15} className={isDiscovering ? 'spin' : ''} />
-        </button>
-      </div>
-
-      {errorMessage && (
-        <div className="sidebar-alert" role="alert">
-          {errorMessage}
-        </div>
-      )}
-
-      {activeRoute && (
-        <section
-          id="route-summary-panel"
-          data-testid="route-summary-panel"
-          className="route-summary-card"
-          aria-label="Active dispatch route summary"
-        >
-          <div className="route-summary-header">
-            <div className="route-summary-title-wrap">
-              <span
-                className={`category-chip ${
-                  activeRoute.providerCategory === 'ev_charging' ? 'ev' : 'repair'
-                }`}
-              >
-                {activeRoute.providerCategory === 'ev_charging'
-                  ? 'EV Dispatch'
-                  : 'Service Dispatch'}
-              </span>
-              <h2 className="route-destination-name">{activeRoute.providerName}</h2>
-            </div>
+    <aside className="dispatch-sidebar" aria-label="Nearby Dispatch Providers">
+      <div className="sidebar-controls">
+        <div className="control-section">
+          <span className="control-label">Service Category</span>
+          <div className="filter-pills" role="group" aria-label="Category filter">
             <button
-              id="clear-route-btn"
-              data-testid="clear-route-btn"
+              id="category-filter-all"
+              data-testid="category-filter-all"
               type="button"
-              className="btn-clear-route"
-              onClick={onClearRoute}
-              title="Clear active route"
+              className={`filter-pill ${categoryFilter === 'all' ? 'active' : ''}`}
+              onClick={() => onCategoryChange('all')}
             >
-              <X size={15} />
-              <span>Clear</span>
+              All ({totalDiscovered})
+            </button>
+            <button
+              id="category-filter-ev"
+              data-testid="category-filter-ev"
+              type="button"
+              className={`filter-pill ev ${categoryFilter === 'ev_charging' ? 'active' : ''}`}
+              onClick={() => onCategoryChange('ev_charging')}
+            >
+              <BatteryCharging size={14} aria-hidden="true" />
+              <span>EV Charging</span>
+            </button>
+            <button
+              id="category-filter-repair"
+              data-testid="category-filter-repair"
+              type="button"
+              className={`filter-pill repair ${categoryFilter === 'auto_repair' ? 'active' : ''}`}
+              onClick={() => onCategoryChange('auto_repair')}
+            >
+              <Wrench size={14} aria-hidden="true" />
+              <span>Auto Repair</span>
             </button>
           </div>
+        </div>
 
-          <div className="route-metrics-row">
-            <div className="route-metric">
-              <Clock size={15} />
-              <span>{activeRoute.durationText}</span>
-            </div>
-            <div className="route-metric">
-              <RouteIcon size={15} />
-              <span>{activeRoute.distanceText}</span>
-            </div>
+        <div className="control-section">
+          <div className="radius-header">
+            <span className="control-label">Dispatch Radius</span>
+            <span className="results-status">
+              {isSearching
+                ? 'Searching & ranking ETAs...'
+                : `${providers.length} option${providers.length === 1 ? '' : 's'} ranked by ETA`}
+            </span>
           </div>
-
-          {activeRoute.steps.length > 0 && (
-            <div className="steps-wrapper">
+          <div
+            id="radius-select"
+            data-testid="radius-select"
+            className="radius-pills"
+            role="group"
+            aria-label="Search radius"
+          >
+            {RADIUS_OPTIONS_KM.map((km) => (
               <button
+                key={km}
+                id={`radius-${km}km`}
+                data-testid={`radius-${km}km`}
                 type="button"
-                className="steps-toggle-btn"
-                onClick={() => setStepsExpanded((prev) => !prev)}
-                aria-expanded={stepsExpanded}
+                className={`radius-pill ${radiusKm === km ? 'active' : ''}`}
+                onClick={() => onRadiusChange(km)}
               >
-                <span>
-                  Turn-by-Turn Directions ({activeRoute.steps.length} steps)
-                </span>
-                {stepsExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                {km} km
               </button>
-
-              {stepsExpanded && (
-                <ol
-                  id="turn-by-turn-steps"
-                  data-testid="turn-by-turn-steps"
-                  className="turn-by-turn-list"
-                >
-                  {activeRoute.steps.map((step, index) => (
-                    <li key={`${index}-${step.instruction}`} className="turn-step-item">
-                      <span className="step-index">{index + 1}</span>
-                      <div className="step-body">
-                        <p className="step-instruction">{step.instruction}</p>
-                        <p className="step-meta">
-                          {step.maneuver
-                            ? `${formatManeuverLabel(step.maneuver)} • `
-                            : ''}
-                          {step.distanceText} • {step.durationText}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      <div
-        id="provider-list"
-        data-testid="provider-list"
-        className="provider-list"
-      >
-        {isDiscovering && providers.length === 0 ? (
-          <div className="loading-skeletons" aria-busy="true">
-            {[0, 1, 2, 3].map((item) => (
-              <div key={item} className="skeleton-card">
-                <div className="skeleton-line wide" />
-                <div className="skeleton-line medium" />
-                <div className="skeleton-line short" />
-              </div>
             ))}
           </div>
-        ) : providers.length === 0 ? (
-          <div className="empty-state">
-            <p className="empty-title">No stations or repair providers found</p>
-            <p className="empty-subtitle">
-              Try expanding the search radius to 15 km or dragging your breakdown
-              pin closer to downtown Seattle.
-            </p>
-          </div>
-        ) : (
-          providers.map((provider, index) => {
-            const isSelected = selectedProviderId === provider.id;
-            const isRouted = activeRoute?.providerId === provider.id;
+        </div>
+      </div>
 
-            return (
-              <article
-                key={provider.id}
-                id={`provider-card-${index}`}
-                data-testid={`provider-card-${index}`}
-                className={`provider-card ${isSelected ? 'selected' : ''} ${
-                  isRouted ? 'routed' : ''
-                }`}
-                onClick={() => onSelectProvider(provider)}
+      <div className="sidebar-scroll">
+        {errorMessage && (
+          <div className="inline-alert" role="status">
+            {errorMessage}
+          </div>
+        )}
+
+        {activeRoute && (
+          <section
+            id="route-summary-panel"
+            data-testid="route-summary-panel"
+            className="route-summary-panel"
+            aria-label="Active Dispatch Route"
+          >
+            <div className="route-summary-header">
+              <div className="route-summary-title-row">
+                <RouteIcon size={16} className="route-icon" aria-hidden="true" />
+                <div>
+                  <span className="route-eyebrow">Active Dispatch Route</span>
+                  <h3>{activeRoute.providerName}</h3>
+                </div>
+              </div>
+              <button
+                id="clear-route-btn"
+                data-testid="clear-route-btn"
+                type="button"
+                className="icon-close-btn"
+                onClick={onClearRoute}
+                aria-label="Clear active route"
+                title="Clear route"
               >
-                <div className="card-top-row">
-                  <div className="card-badges">
-                    <span className="rank-badge">#{index + 1}</span>
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="route-metrics-row">
+              <div className="route-metric">
+                <span className="metric-value">{activeRoute.durationText}</span>
+                <span className="metric-label">Live Driving ETA</span>
+              </div>
+              <div className="route-metric">
+                <span className="metric-value">{activeRoute.distanceText}</span>
+                <span className="metric-label">Route Distance</span>
+              </div>
+              {activeRoute.googleMapsUri && (
+                <a
+                  href={activeRoute.googleMapsUri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="maps-external-link"
+                >
+                  <span>Google Maps</span>
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="steps-toggle-btn"
+              onClick={() => setStepsExpanded((prev) => !prev)}
+              aria-expanded={stepsExpanded}
+            >
+              <span>
+                Turn-by-Turn Maneuvers ({activeRoute.steps.length})
+              </span>
+              {stepsExpanded ? (
+                <ChevronUp size={15} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={15} aria-hidden="true" />
+              )}
+            </button>
+
+            {stepsExpanded && (
+              <ol
+                id="turn-by-turn-steps"
+                data-testid="turn-by-turn-steps"
+                className="turn-by-turn-steps"
+              >
+                {activeRoute.steps.length === 0 ? (
+                  <li className="step-item">
+                    <span className="step-instruction">
+                      Follow highlighted route polyline to destination.
+                    </span>
+                  </li>
+                ) : (
+                  activeRoute.steps.map((step) => (
+                    <li key={step.index} className="step-item">
+                      <span className="step-maneuver" aria-hidden="true">
+                        {getManeuverBadge(step.maneuver)}
+                      </span>
+                      <div className="step-body">
+                        <span className="step-instruction">
+                          {step.instructions || formatManeuverLabel(step.maneuver)}
+                        </span>
+                        <span className="step-meta">
+                          {formatDistanceMeters(step.distanceMeters)}
+                          {step.durationText ? ` · ${step.durationText}` : ''}
+                        </span>
+                      </div>
+                    </li>
+                  ))
+                )}
+              </ol>
+            )}
+          </section>
+        )}
+
+        <div
+          id="provider-list"
+          data-testid="provider-list"
+          className="provider-list"
+        >
+          {isSearching && providers.length === 0 ? (
+            <div className="empty-state">
+              <p>Scanning Seattle EV chargers &amp; roadside mechanics within {radiusKm} km...</p>
+            </div>
+          ) : providers.length === 0 ? (
+            <div className="empty-state">
+              <p>
+                No providers matched in this {radiusKm} km ring. Try expanding the
+                dispatch radius to 15 km or switching category filters.
+              </p>
+            </div>
+          ) : (
+            providers.map((provider, index) => {
+              const isSelected = selectedProviderId === provider.id;
+              const isRouted = activeRoute?.providerId === provider.id;
+              const isEv = provider.category === 'ev_charging';
+              const etaText = formatDurationMillis(provider.durationMillis);
+              const distText = formatDistanceMeters(
+                provider.distanceMeters ?? provider.straightLineMeters,
+              );
+
+              return (
+                <article
+                  key={provider.id}
+                  id={`provider-card-${index}`}
+                  data-testid={`provider-card-${index}`}
+                  className={`provider-card ${isSelected ? 'selected' : ''} ${isRouted ? 'routed' : ''}`}
+                  onClick={() => onSelectProvider(provider)}
+                >
+                  <div className="card-top-row">
+                    <div className="card-badges">
+                      <span className="rank-badge">#{index + 1}</span>
+                      <span
+                        className={`category-badge ${isEv ? 'ev' : 'repair'}`}
+                      >
+                        {isEv ? (
+                          <BatteryCharging size={12} aria-hidden="true" />
+                        ) : (
+                          <Wrench size={12} aria-hidden="true" />
+                        )}
+                        <span>{isEv ? 'EV Fast Charging' : 'Auto Repair'}</span>
+                      </span>
+                    </div>
+
+                    <div className="eta-pill" title="Live driving ETA">
+                      <Clock size={12} aria-hidden="true" />
+                      <span>{etaText}</span>
+                    </div>
+                  </div>
+
+                  <h3 className="provider-name">{provider.name}</h3>
+                  <p className="provider-address">{provider.address}</p>
+
+                  <div className="provider-meta-row">
+                    {provider.rating !== null && (
+                      <span className="rating-chip">
+                        <Star size={12} className="star-icon" aria-hidden="true" />
+                        <strong>{provider.rating.toFixed(1)}</strong>
+                        {provider.userRatingCount !== null && (
+                          <span className="rating-count">
+                            ({provider.userRatingCount.toLocaleString()})
+                          </span>
+                        )}
+                      </span>
+                    )}
+
                     <span
-                      className={`category-chip ${
-                        provider.category === 'ev_charging' ? 'ev' : 'repair'
+                      className={`status-chip ${
+                        provider.openStatus.isOpen === true
+                          ? 'open'
+                          : provider.openStatus.isOpen === false
+                            ? 'closed'
+                            : 'neutral'
                       }`}
                     >
-                      {provider.category === 'ev_charging' ? (
-                        <>
-                          <Zap size={12} />
-                          <span>EV Charging</span>
-                        </>
-                      ) : (
-                        <>
-                          <Wrench size={12} />
-                          <span>Auto Repair</span>
-                        </>
-                      )}
+                      {provider.openStatus.badgeText}
                     </span>
+
+                    <span className="distance-chip">{distText}</span>
                   </div>
 
-                  <div className="eta-pill" title="Driving ETA and distance">
-                    <Clock size={13} />
-                    <span>
-                      {provider.durationText ?? '—'} •{' '}
-                      {provider.distanceText ?? '—'}
-                    </span>
-                  </div>
-                </div>
-
-                <h3 className="provider-name">{provider.name}</h3>
-                <p className="provider-address">{provider.address}</p>
-
-                <div className="provider-meta-row">
-                  {provider.rating !== null ? (
-                    <span className="rating-badge">
-                      <Star size={13} fill="currentColor" />
-                      <span>{provider.rating.toFixed(1)}</span>
-                      {provider.userRatingCount !== null && (
-                        <span className="rating-count">
-                          ({provider.userRatingCount.toLocaleString()})
+                  {isEv && provider.evSummary && (
+                    <div className="ev-details-box">
+                      <div className="ev-summary-line">
+                        <span>
+                          {provider.evSummary.totalAvailable !== null
+                            ? `${provider.evSummary.totalAvailable}/${provider.evSummary.totalConnectors} bays available`
+                            : `${provider.evSummary.totalConnectors} charging port${provider.evSummary.totalConnectors === 1 ? '' : 's'}`}
                         </span>
+                        {provider.evSummary.maxKw > 0 && (
+                          <span className="kw-badge">
+                            Up to {provider.evSummary.maxKw} kW
+                          </span>
+                        )}
+                      </div>
+                      {provider.evSummary.connectors.length > 0 && (
+                        <div className="connector-tags">
+                          {provider.evSummary.connectors.slice(0, 3).map((conn, cIdx) => (
+                            <span key={`${conn.typeLabel}-${cIdx}`} className="connector-tag">
+                              {conn.typeLabel} ×{conn.count}
+                              {conn.maxChargeRateKw > 0
+                                ? ` (${conn.maxChargeRateKw} kW)`
+                                : ''}
+                            </span>
+                          ))}
+                        </div>
                       )}
-                    </span>
-                  ) : (
-                    <span className="rating-muted">New / Unrated</span>
-                  )}
-
-                  <span
-                    className={`status-badge status-${provider.openingStatus.state}`}
-                    title={provider.openingStatus.todayHours ?? undefined}
-                  >
-                    {provider.openingStatus.label}
-                  </span>
-                </div>
-
-                {provider.category === 'ev_charging' &&
-                  (provider.evTotalConnectors !== null ||
-                    provider.evConnectors.length > 0) && (
-                    <div className="ev-specs-row">
-                      {provider.evAvailableConnectors !== null &&
-                      provider.evTotalConnectors !== null ? (
-                        <span className="ev-avail-badge">
-                          {provider.evAvailableConnectors}/
-                          {provider.evTotalConnectors} connectors available
-                        </span>
-                      ) : provider.evTotalConnectors !== null ? (
-                        <span className="ev-avail-badge neutral">
-                          {provider.evTotalConnectors} connectors
-                        </span>
-                      ) : null}
-
-                      {provider.evMaxKw !== null && (
-                        <span className="ev-kw-badge">
-                          Up to {Math.round(provider.evMaxKw)} kW
-                        </span>
-                      )}
-
-                      {provider.evConnectors.slice(0, 3).map((conn, idx) => (
-                        <span
-                          key={`${conn.type}-${idx}`}
-                          className="connector-tag"
-                        >
-                          {conn.label}
-                          {conn.count > 0 ? ` ×${conn.count}` : ''}
-                        </span>
-                      ))}
                     </div>
                   )}
 
-                <div className="card-actions-row">
-                  <button
-                    type="button"
-                    data-testid="dispatch-route-btn"
-                    className={`btn-dispatch ${isRouted ? 'active' : ''}`}
-                    disabled={isComputingRoute}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDispatchRoute(provider);
-                    }}
-                  >
-                    <Navigation size={14} />
-                    <span>
-                      {isComputingRoute && isSelected
-                        ? 'Computing...'
-                        : isRouted
-                          ? 'Active Route'
-                          : 'Route Here'}
-                    </span>
-                  </button>
+                  {!isEv && provider.openStatus.todayHours && (
+                    <p className="hours-subtext">{provider.openStatus.todayHours}</p>
+                  )}
 
-                  <div className="secondary-links">
+                  <div className="card-actions-row">
                     {provider.phoneNumber && (
                       <a
                         href={`tel:${provider.phoneNumber}`}
-                        className="icon-link-btn"
-                        title={`Call ${provider.phoneNumber}`}
+                        className="phone-link"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <Phone size={14} />
+                        <Phone size={12} aria-hidden="true" />
+                        <span>{provider.phoneNumber}</span>
                       </a>
                     )}
-                    {provider.googleMapsUri && (
-                      <a
-                        href={provider.googleMapsUri}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="icon-link-btn"
-                        title="Open in Google Maps"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <ExternalLink size={14} />
-                      </a>
-                    )}
+
+                    <button
+                      id={index === 0 ? 'dispatch-route-btn' : `dispatch-route-btn-${index}`}
+                      data-testid={index === 0 ? 'dispatch-route-btn' : `dispatch-route-btn-${index}`}
+                      type="button"
+                      className={`route-btn ${isRouted ? 'active' : ''}`}
+                      disabled={isRouting}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRouteToProvider(provider);
+                      }}
+                    >
+                      <Navigation size={13} aria-hidden="true" />
+                      <span>{isRouted ? 'Route Active' : 'Route Here'}</span>
+                    </button>
                   </div>
-                </div>
-              </article>
-            );
-          })
-        )}
+                </article>
+              );
+            })
+          )}
+        </div>
       </div>
     </aside>
   );

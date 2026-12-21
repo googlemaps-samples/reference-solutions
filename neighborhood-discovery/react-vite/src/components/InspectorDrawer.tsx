@@ -1,549 +1,441 @@
-import React, { useEffect, useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   Clock,
-  Crosshair,
   ExternalLink,
-  GitCompare,
+  GitCompareArrows,
   Globe,
+  Loader2,
   MapPin,
-  MessageSquareQuote,
+  Navigation,
   Phone,
   Pin,
-  Radar,
   Star,
   X,
 } from 'lucide-react';
-import {
-  CATEGORY_META,
-  CommunitySpot,
-  LatLngPoint,
-  PlaceItem,
-  ReverseGeocodeResult,
-  VenueCategory,
+import { CATEGORY_META } from '../constants/london';
+import type {
+  InspectorState,
+  NormalizedPlace,
 } from '../types/neighborhood';
-import { formatDistance, formatPriceLevel } from '../utils/placeMapper';
-import { renderCategoryIcon } from './DirectorySidebar';
+import {
+  formatDistanceFromCenter,
+  formatPriceLevel,
+  getTodayWeekdayIndex,
+} from '../utils/placesFormat';
 
 interface InspectorDrawerProps {
-  selectedPlace: PlaceItem | null;
+  inspector: InspectorState;
+  place: NormalizedPlace | null;
   isLoadingDetails: boolean;
   isCompared: boolean;
-  comparisonFull: boolean;
-  reverseGeocodeResult: ReverseGeocodeResult | null;
-  isReverseGeocoding: boolean;
-  selectedCommunitySpot: CommunitySpot | null;
+  compareFull: boolean;
+  searchCenter: google.maps.LatLngLiteral;
   onClose: () => void;
-  onToggleCompare: (place: PlaceItem) => void;
-  onSearchAroundPoint: (center: LatLngPoint, label: string) => void;
-  onSaveCommunitySpot: (spot: {
+  onToggleCompare: (placeId: string) => void;
+  onSaveCommunitySpot: (payload: {
     name: string;
-    category: VenueCategory | 'community';
     note: string;
+    category: string;
+    position: google.maps.LatLngLiteral;
     formattedAddress: string;
-    location: LatLngPoint;
   }) => void;
+  onSearchFromCoordinates: (
+    center: google.maps.LatLngLiteral,
+    label: string,
+  ) => void;
 }
 
-export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
-  selectedPlace,
+export function InspectorDrawer({
+  inspector,
+  place,
   isLoadingDetails,
   isCompared,
-  comparisonFull,
-  reverseGeocodeResult,
-  isReverseGeocoding,
-  selectedCommunitySpot,
+  compareFull,
+  searchCenter,
   onClose,
   onToggleCompare,
-  onSearchAroundPoint,
   onSaveCommunitySpot,
-}) => {
-  const [showPinForm, setShowPinForm] = useState(false);
+  onSearchFromCoordinates,
+}: InspectorDrawerProps) {
   const [spotName, setSpotName] = useState('');
-  const [spotCategory, setSpotCategory] = useState<VenueCategory | 'community'>(
-    'community'
-  );
   const [spotNote, setSpotNote] = useState('');
+  const [spotCategory, setSpotCategory] = useState('Local Gem');
 
-  useEffect(() => {
-    if (reverseGeocodeResult) {
-      setShowPinForm(false);
-      setSpotName('');
-      setSpotNote('');
-      setSpotCategory('community');
-    }
-  }, [reverseGeocodeResult]);
-
-  if (
-    !selectedPlace &&
-    !reverseGeocodeResult &&
-    !isReverseGeocoding &&
-    !selectedCommunitySpot
-  ) {
+  if (inspector.mode === 'closed') {
     return null;
   }
 
-  // 1. Reverse-Geocode Map Click Inspector Mode
-  if (reverseGeocodeResult || isReverseGeocoding) {
+  if (inspector.mode === 'reverse-geocode') {
+    const { loading, error, result, pendingPosition } = inspector;
+    const coordsLabel = `${pendingPosition.lat.toFixed(5)}, ${pendingPosition.lng.toFixed(5)}`;
+
+    const handleSubmitSpot = (e: FormEvent) => {
+      e.preventDefault();
+      const trimmedName = spotName.trim();
+      if (!trimmedName) {
+        return;
+      }
+      onSaveCommunitySpot({
+        name: trimmedName,
+        note: spotNote.trim(),
+        category: spotCategory,
+        position: result?.position ?? pendingPosition,
+        formattedAddress: result?.formattedAddress ?? coordsLabel,
+      });
+      setSpotName('');
+      setSpotNote('');
+    };
+
     return (
       <aside
         className="inspector-drawer"
         data-testid="reverse-geocode-inspector"
-        aria-label="Reverse Geocode Inspector"
+        aria-label="Map Point Reverse Geocode Inspector"
       >
         <div className="drawer-header">
-          <div className="drawer-badge-row">
-            <span className="drawer-pill drawer-pill-rose">
-              <Crosshair size={13} />
-              <span>Map Pin &amp; Reverse Geocode</span>
-            </span>
+          <div className="drawer-header-badge">
+            <MapPin size={15} />
+            <span>Map Pin &amp; Reverse Geocode</span>
           </div>
           <button
             type="button"
-            className="drawer-close-btn"
+            className="icon-btn"
             onClick={onClose}
             aria-label="Close inspector"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
 
         <div className="drawer-body">
-          {isReverseGeocoding && !reverseGeocodeResult ? (
+          {loading ? (
             <div className="drawer-loading">
-              <div className="spinner" />
-              <p>Resolving street address via Geocoding API…</p>
+              <Loader2 size={20} className="spin" />
+              <span>Resolving street address for {coordsLabel}...</span>
             </div>
+          ) : error ? (
+            <div className="inline-alert inline-alert--error">{error}</div>
           ) : (
-            reverseGeocodeResult && (
-              <>
-                <h2 className="drawer-title">
-                  {reverseGeocodeResult.neighborhood}
-                </h2>
-                <p className="drawer-address">
-                  {reverseGeocodeResult.formattedAddress}
+            <>
+              <div className="geocode-card">
+                <span className="geocode-card__eyebrow">Resolved Street Address</span>
+                <h3 className="geocode-card__address">
+                  {result?.formattedAddress ?? 'Address unavailable'}
+                </h3>
+
+                <dl className="geocode-meta-grid">
+                  <div>
+                    <dt>Coordinates</dt>
+                    <dd className="mono-value">{coordsLabel}</dd>
+                  </div>
+                  {result?.neighborhood && (
+                    <div>
+                      <dt>Area / District</dt>
+                      <dd>{result.neighborhood}</dd>
+                    </div>
+                  )}
+                  {result?.postalCode && (
+                    <div>
+                      <dt>Postcode</dt>
+                      <dd>{result.postalCode}</dd>
+                    </div>
+                  )}
+                  {result?.plusCode && (
+                    <div>
+                      <dt>Plus Code</dt>
+                      <dd className="mono-value">{result.plusCode}</dd>
+                    </div>
+                  )}
+                </dl>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-full"
+                  onClick={() =>
+                    onSearchFromCoordinates(
+                      result?.position ?? pendingPosition,
+                      result?.neighborhood ??
+                        result?.formattedAddress?.split(',')[0] ??
+                        'Selected Location',
+                    )
+                  }
+                >
+                  <Navigation size={14} />
+                  <span>Discover places within 5 km of this point</span>
+                </button>
+              </div>
+
+              <form className="community-spot-form" onSubmit={handleSubmitSpot}>
+                <h4>
+                  <Pin size={14} />
+                  <span>Pin a Community Spot Here</span>
+                </h4>
+                <p className="form-help">
+                  Save a local landmark, hidden courtyard, or meetup point for this
+                  browser session.
                 </p>
 
-                <div className="geocode-coords-box">
-                  <div className="coord-row">
-                    <span className="coord-label">Coordinates</span>
-                    <code className="coord-value">
-                      {reverseGeocodeResult.location.lat.toFixed(5)},{' '}
-                      {reverseGeocodeResult.location.lng.toFixed(5)}
-                    </code>
-                  </div>
-                  {reverseGeocodeResult.postalCode && (
-                    <div className="coord-row">
-                      <span className="coord-label">Postcode</span>
-                      <span className="coord-value">
-                        {reverseGeocodeResult.postalCode}
-                      </span>
-                    </div>
-                  )}
-                  {reverseGeocodeResult.plusCode && (
-                    <div className="coord-row">
-                      <span className="coord-label">Plus Code</span>
-                      <code className="coord-value">
-                        {reverseGeocodeResult.plusCode}
-                      </code>
-                    </div>
-                  )}
-                  {reverseGeocodeResult.placeId && (
-                    <div className="coord-row">
-                      <span className="coord-label">Place ID</span>
-                      <code className="coord-value coord-truncate">
-                        {reverseGeocodeResult.placeId}
-                      </code>
-                    </div>
-                  )}
-                </div>
+                <label className="field-label">
+                  <span>Spot Name *</span>
+                  <input
+                    type="text"
+                    required
+                    className="text-input"
+                    data-testid="community-spot-name-input"
+                    placeholder="e.g., Neal's Yard Quiet Bench"
+                    value={spotName}
+                    onChange={(e) => setSpotName(e.target.value)}
+                  />
+                </label>
 
-                <div className="drawer-cta-stack">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-full"
-                    onClick={() =>
-                      onSearchAroundPoint(
-                        reverseGeocodeResult.location,
-                        reverseGeocodeResult.neighborhood
-                      )
-                    }
+                <label className="field-label">
+                  <span>Category Tag</span>
+                  <select
+                    className="text-input"
+                    value={spotCategory}
+                    onChange={(e) => setSpotCategory(e.target.value)}
                   >
-                    <Radar size={15} />
-                    <span>Search 5 km Around This Point</span>
-                  </button>
+                    <option value="Local Gem">Local Gem</option>
+                    <option value="Scenic View">Scenic View</option>
+                    <option value="Work-Friendly">Work-Friendly</option>
+                    <option value="Community Space">Community Space</option>
+                  </select>
+                </label>
 
-                  {!showPinForm && (
-                    <button
-                      type="button"
-                      data-testid="pin-community-spot-button"
-                      className="btn btn-primary btn-full"
-                      onClick={() => setShowPinForm(true)}
-                    >
-                      <Pin size={15} />
-                      <span>Pin as Community Spot</span>
-                    </button>
-                  )}
-                </div>
+                <label className="field-label">
+                  <span>Notes / Tip</span>
+                  <textarea
+                    rows={3}
+                    className="text-input"
+                    data-testid="community-spot-note-input"
+                    placeholder="Why is this spot worth visiting?"
+                    value={spotNote}
+                    onChange={(e) => setSpotNote(e.target.value)}
+                  />
+                </label>
 
-                {showPinForm && (
-                  <form
-                    className="community-form"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!spotName.trim()) return;
-                      onSaveCommunitySpot({
-                        name: spotName.trim(),
-                        category: spotCategory,
-                        note: spotNote.trim(),
-                        formattedAddress: reverseGeocodeResult.formattedAddress,
-                        location: reverseGeocodeResult.location,
-                      });
-                      setShowPinForm(false);
-                    }}
-                  >
-                    <h3 className="form-heading">New Community Spot</h3>
-
-                    <label className="form-field">
-                      <span>Spot Name</span>
-                      <input
-                        type="text"
-                        data-testid="community-spot-name-input"
-                        placeholder="e.g., Hidden Courtyard Bench"
-                        value={spotName}
-                        onChange={(e) => setSpotName(e.target.value)}
-                        required
-                      />
-                    </label>
-
-                    <label className="form-field">
-                      <span>Category</span>
-                      <select
-                        value={spotCategory}
-                        onChange={(e) =>
-                          setSpotCategory(
-                            e.target.value as VenueCategory | 'community'
-                          )
-                        }
-                      >
-                        <option value="community">Community Gem</option>
-                        <option value="restaurant">Restaurant</option>
-                        <option value="cafe">Cafe</option>
-                        <option value="museum">Museum</option>
-                        <option value="park">Park</option>
-                      </select>
-                    </label>
-
-                    <label className="form-field">
-                      <span>Community Note</span>
-                      <textarea
-                        data-testid="community-spot-note-input"
-                        rows={3}
-                        placeholder="Why should neighbors check out this spot?"
-                        value={spotNote}
-                        onChange={(e) => setSpotNote(e.target.value)}
-                      />
-                    </label>
-
-                    <div className="form-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => setShowPinForm(false)}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        data-testid="save-community-spot-button"
-                        className="btn btn-primary"
-                      >
-                        Save Spot
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </>
-            )
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-full"
+                  data-testid="save-community-spot-button"
+                  disabled={!spotName.trim()}
+                >
+                  <Pin size={14} />
+                  <span>Save Community Spot</span>
+                </button>
+              </form>
+            </>
           )}
         </div>
       </aside>
     );
   }
 
-  // 2. Community Spot Inspector Mode
-  if (selectedCommunitySpot) {
-    const meta = CATEGORY_META[selectedCommunitySpot.category];
-    return (
-      <aside
-        className="inspector-drawer"
-        data-testid="place-details-drawer"
-        aria-label="Community Spot Details"
-      >
-        <div className="drawer-header">
-          <div className="drawer-badge-row">
-            <span
-              className="drawer-pill"
-              style={{ backgroundColor: meta.bgTint, color: meta.textTint }}
-            >
-              <Pin size={13} />
-              <span>Session Community Spot</span>
-            </span>
-          </div>
-          <button
-            type="button"
-            className="drawer-close-btn"
-            onClick={onClose}
-            aria-label="Close drawer"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="drawer-body">
-          <h2 className="drawer-title">{selectedCommunitySpot.name}</h2>
-          <p className="drawer-address">
-            <MapPin size={14} />
-            <span>{selectedCommunitySpot.formattedAddress}</span>
-          </p>
-
-          <div className="geocode-coords-box">
-            <div className="coord-row">
-              <span className="coord-label">Coordinates</span>
-              <code className="coord-value">
-                {selectedCommunitySpot.location.lat.toFixed(5)},{' '}
-                {selectedCommunitySpot.location.lng.toFixed(5)}
-              </code>
-            </div>
-            <div className="coord-row">
-              <span className="coord-label">Category</span>
-              <span className="coord-value">{meta.label}</span>
-            </div>
-          </div>
-
-          {selectedCommunitySpot.note && (
-            <div className="drawer-section">
-              <h3>Neighbor Note</h3>
-              <p className="community-note-body">
-                {selectedCommunitySpot.note}
-              </p>
-            </div>
-          )}
-        </div>
-      </aside>
-    );
+  if (!place) {
+    return null;
   }
 
-  // 3. Place Details Drawer Mode
-  if (!selectedPlace) return null;
-
-  const meta = CATEGORY_META[selectedPlace.category];
-  const price = formatPriceLevel(selectedPlace.priceLevel);
+  const meta = CATEGORY_META[place.category];
+  const price = formatPriceLevel(place.priceLevel);
+  const todayIdx = getTodayWeekdayIndex();
+  const distanceLabel = formatDistanceFromCenter(searchCenter, place.position);
 
   return (
     <aside
       className="inspector-drawer"
       data-testid="place-details-drawer"
-      aria-label="Place Details"
+      aria-label={`Details for ${place.displayName}`}
     >
       <div className="drawer-header">
-        <div className="drawer-badge-row">
-          <span
-            className="drawer-pill"
-            style={{ backgroundColor: meta.bgTint, color: meta.textTint }}
-          >
-            {renderCategoryIcon(selectedPlace.category, 13)}
-            <span>
-              {selectedPlace.primaryTypeDisplayName ?? meta.label}
-            </span>
-          </span>
-          <span className="drawer-distance">
-            {formatDistance(selectedPlace.distanceMeters)} away
-          </span>
-        </div>
+        <span
+          className="category-badge"
+          style={{
+            color: meta.color,
+            backgroundColor: meta.bgTint,
+            borderColor: meta.borderColor,
+          }}
+        >
+          {place.primaryTypeLabel}
+        </span>
         <button
           type="button"
-          className="drawer-close-btn"
+          className="icon-btn"
           onClick={onClose}
-          aria-label="Close place details"
+          aria-label="Close details drawer"
         >
-          <X size={18} />
+          <X size={16} />
         </button>
       </div>
 
       <div className="drawer-body">
-        {selectedPlace.photoUri && (
+        {place.photoUrl && (
           <div className="drawer-photo-wrap">
             <img
-              src={selectedPlace.photoUri}
-              alt={selectedPlace.displayName}
+              src={place.photoUrl}
+              alt={place.displayName}
               className="drawer-photo"
+              loading="lazy"
             />
-            {selectedPlace.photoAttribution && (
-              <span className="photo-credit">
-                Photo: {selectedPlace.photoAttribution}
+            {place.photoAttribution && (
+              <span className="drawer-photo-credit">
+                Photo: {place.photoAttribution}
               </span>
             )}
           </div>
         )}
 
-        <h2 className="drawer-title">{selectedPlace.displayName}</h2>
-
-        <div className="drawer-metrics-bar">
-          {selectedPlace.rating !== null ? (
-            <div className="drawer-rating">
-              <Star size={15} className="star-icon" />
-              <strong>{selectedPlace.rating.toFixed(1)}</strong>
-              {selectedPlace.userRatingCount !== null && (
-                <span>
-                  ({selectedPlace.userRatingCount.toLocaleString()} reviews)
-                </span>
-              )}
-            </div>
-          ) : (
-            <span className="muted-count">No ratings yet</span>
-          )}
-
-          {price.symbols !== '—' && (
-            <span className="drawer-price-tag">
-              {price.symbols} · {price.label}
-            </span>
-          )}
+        <div className="drawer-title-block">
+          <h2 className="drawer-place-title">{place.displayName}</h2>
+          <p className="drawer-place-address">{place.formattedAddress}</p>
         </div>
 
-        <p className="drawer-address">
-          <MapPin size={14} />
-          <span>{selectedPlace.formattedAddress}</span>
-        </p>
+        <div className="drawer-stats-row">
+          {place.rating !== null && (
+            <div className="drawer-stat">
+              <Star size={14} fill="#F59E0B" stroke="#F59E0B" />
+              <strong>{place.rating.toFixed(1)}</strong>
+              {place.userRatingCount !== null && (
+                <span>({place.userRatingCount.toLocaleString()} reviews)</span>
+              )}
+            </div>
+          )}
 
-        <div className="drawer-actions-row">
+          {price && (
+            <div className="drawer-stat">
+              <strong>{price.symbol}</strong>
+              <span>{price.label}</span>
+            </div>
+          )}
+
+          <div className="drawer-stat">
+            <span>{distanceLabel} away</span>
+          </div>
+        </div>
+
+        {place.editorialSummary && (
+          <p className="drawer-editorial">{place.editorialSummary}</p>
+        )}
+
+        <div className="drawer-action-bar">
           <button
             type="button"
+            className={`btn ${
+              isCompared ? 'btn-compare-active' : 'btn-primary'
+            } btn-full`}
             data-testid="drawer-compare-button"
-            className={`btn ${isCompared ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => onToggleCompare(selectedPlace)}
-            disabled={!isCompared && comparisonFull}
+            disabled={!isCompared && compareFull}
+            onClick={() => onToggleCompare(place.id)}
           >
-            <GitCompare size={15} />
+            <GitCompareArrows size={15} />
             <span>
               {isCompared
-                ? 'In Comparison'
-                : comparisonFull
-                  ? 'Compare Full (3/3)'
-                  : 'Compare Place'}
+                ? 'In Side-by-Side Comparison'
+                : compareFull
+                  ? 'Comparison Full (3/3)'
+                  : 'Add to Comparison'}
             </span>
           </button>
+        </div>
 
-          {selectedPlace.googleMapsUri && (
+        {isLoadingDetails && !place.detailsLoaded && (
+          <div className="drawer-loading-inline">
+            <Loader2 size={14} className="spin" />
+            <span>Fetching live opening hours, contact &amp; reviews...</span>
+          </div>
+        )}
+
+        <div className="drawer-links-list">
+          {place.internationalPhoneNumber && (
             <a
-              href={selectedPlace.googleMapsUri}
+              href={`tel:${place.internationalPhoneNumber}`}
+              className="drawer-info-row"
+            >
+              <Phone size={14} />
+              <span>{place.internationalPhoneNumber}</span>
+            </a>
+          )}
+          {place.websiteURI && (
+            <a
+              href={place.websiteURI}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-secondary"
+              className="drawer-info-row"
             >
-              <ExternalLink size={14} />
-              <span>Google Maps</span>
+              <Globe size={14} />
+              <span>Official Website</span>
+              <ExternalLink size={12} className="ml-auto" />
+            </a>
+          )}
+          {place.googleMapsURI && (
+            <a
+              href={place.googleMapsURI}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="drawer-info-row"
+            >
+              <MapPin size={14} />
+              <span>View on Google Maps</span>
+              <ExternalLink size={12} className="ml-auto" />
             </a>
           )}
         </div>
 
-        {/* Contact links */}
-        {(selectedPlace.websiteUri || selectedPlace.internationalPhoneNumber) && (
-          <div className="drawer-links-row">
-            {selectedPlace.websiteUri && (
-              <a
-                href={selectedPlace.websiteUri}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="drawer-meta-link"
-              >
-                <Globe size={14} />
-                <span>Official Website</span>
-              </a>
-            )}
-            {selectedPlace.internationalPhoneNumber && (
-              <span className="drawer-meta-link">
-                <Phone size={14} />
-                <span>{selectedPlace.internationalPhoneNumber}</span>
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Opening Hours */}
-        <section className="drawer-section">
-          <div className="section-title-row">
-            <Clock size={14} />
-            <h3>Opening Hours</h3>
-            <span
-              className={`hours-status-pill ${
-                selectedPlace.isOpenNow === true
-                  ? 'pill-open'
-                  : selectedPlace.isOpenNow === false
-                    ? 'pill-closed'
-                    : 'pill-neutral'
-              }`}
-            >
-              {selectedPlace.openStatusLabel}
-            </span>
-          </div>
-
-          {selectedPlace.weekdayDescriptions.length > 0 ? (
+        {place.weekdayDescriptions.length > 0 && (
+          <section className="drawer-section">
+            <h3 className="drawer-section-title">
+              <Clock size={14} />
+              <span>Weekly Opening Hours</span>
+            </h3>
             <ul className="hours-list">
-              {selectedPlace.weekdayDescriptions.map((line) => (
-                <li key={line}>{line}</li>
+              {place.weekdayDescriptions.map((line, idx) => (
+                <li
+                  key={line}
+                  className={`hours-list__item ${
+                    idx === todayIdx ? 'is-today' : ''
+                  }`}
+                >
+                  {line}
+                </li>
               ))}
             </ul>
-          ) : (
-            <p className="muted-text">
-              Opening hours are not published for this location.
-            </p>
-          )}
-        </section>
+          </section>
+        )}
 
-        {/* Live Reviews */}
         <section className="drawer-section">
-          <div className="section-title-row">
-            <MessageSquareQuote size={14} />
-            <h3>Customer Reviews</h3>
-          </div>
+          <h3 className="drawer-section-title">
+            <Star size={14} />
+            <span>Customer Reviews</span>
+          </h3>
 
-          {isLoadingDetails && selectedPlace.reviews.length === 0 ? (
-            <div className="drawer-loading-inline">
-              <div className="spinner-sm" />
-              <span>Loading live reviews…</span>
-            </div>
-          ) : selectedPlace.reviews.length > 0 ? (
-            <div className="reviews-list">
-              {selectedPlace.reviews.slice(0, 5).map((rev, idx) => (
-                <article
-                  key={`${rev.authorName}-${idx}`}
-                  className="review-card"
-                >
-                  <div className="review-header">
-                    <span className="review-author">{rev.authorName}</span>
-                    <div className="review-meta">
+          {place.reviews.length === 0 ? (
+            <p className="muted-meta">
+              {isLoadingDetails
+                ? 'Loading reviews...'
+                : 'No written reviews returned for this place.'}
+            </p>
+          ) : (
+            <div className="reviews-stack">
+              {place.reviews.map((rev) => (
+                <article key={rev.id} className="review-card">
+                  <div className="review-card__header">
+                    <strong>{rev.authorName}</strong>
+                    <div className="review-card__meta">
                       {rev.rating !== null && (
-                        <span className="review-rating">
-                          <Star size={12} className="star-icon" />
+                        <span className="review-stars">
+                          <Star size={11} fill="#F59E0B" stroke="#F59E0B" />
                           {rev.rating.toFixed(1)}
                         </span>
                       )}
-                      {rev.relativeTime && (
-                        <span className="review-time">{rev.relativeTime}</span>
-                      )}
+                      {rev.relativeTime && <span>{rev.relativeTime}</span>}
                     </div>
                   </div>
-                  {rev.text && <p className="review-text">{rev.text}</p>}
+                  {rev.text && <p className="review-card__text">{rev.text}</p>}
                 </article>
               ))}
             </div>
-          ) : (
-            <p className="muted-text">
-              No individual reviews available for this place.
-            </p>
           )}
         </section>
       </div>
     </aside>
   );
-};
+}

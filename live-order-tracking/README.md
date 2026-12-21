@@ -2,17 +2,16 @@
 
 > **Category:** Logistics, Dispatch & Tracking | **Solution ID:** `live-order-tracking` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Shared shared architecture for an end-to-end Chicago restaurant and grocery delivery checkout and live order-tracking web app across all 8 stacks. Anchored at a Fulton Market kitchen hub (41.8868, -87.6486) and seeded with a live Chicago customer address (401 N Michigan Ave, Chicago, IL 60611), the app combines Places API (New) PlaceAutocompleteElement (gmp-select + event.placePrediction.toPlace().fetchFields) with Address Validation API deliverability/granularity checks (weekly-safe verdict fields: validationGranularity, geocodeGranularity, addressComplete, hasUnconfirmedComponents, hasInferredComponents, hasReplacedComponents, metadata, and USPS data). It verifies eligibility against both a Chicago delivery zone Polygon (google.maps.geometry.poly.containsLocation) and an 8 km road-distance cap computed via Routes API (Route.computeRoutes on pure-client stacks; /api/routes/compute BFF on Next.js, FastAPI, and Node.js Express), calculates tiered delivery fees ($2.99 <= 3 km, $4.99 <= 5.5 km, $6.99 <= 8 km) and traffic-aware ETA, renders custom AdvancedMarkerElement pins (Kitchen, Customer, and smoothly animated Courier interpolated along the decoded route polyline via requestAnimationFrame), and generates an Order Receipt Card embedding a live Maps Static API route summary image. Zero legacy/deprecated APIs are used, mapId="DEMO_MAP_ID" and internalUsageAttributionIds=["gmp_git_agentsamples_v1.0.0"] are enforced everywhere, and all servers bind strictly to 127.0.0.1 with security headers.
+A restaurant and grocery delivery checkout and live order-tracking app set in Chicago, with standalone implementations in 9 web frameworks. Use it as a starting point for delivery flows that validate addresses, price trips by distance, and show order progress in real time.
+
+With this sample, users can:
+
+- Enter a delivery address with autocomplete suggestions and verify whether it is complete and deliverable.
+- Check if the drop-off falls inside the delivery zone and 8 km road-distance limit, with tiered delivery fees and estimated arrival time.
+- Follow a live tracking map showing the kitchen, customer, and a courier moving smoothly along the delivery route.
+- View an order receipt card featuring a static route summary map.
 
 > **Google Cloud Billing Key Required:** Uses APIs not covered by the free Maps Demo Key (**Address Validation API, Maps Static API**). Enable these APIs on a billed Google Cloud project and restrict your key via [API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-## Verified Capabilities
-
-- Places Autocomplete and Address Validation API deliverability results are displayed
-- Delivery polygon zone, route polyline, delivery fee, and ETA are visible on the map
-- Courier Advanced Marker animates smoothly along the computed delivery route
-- Order receipt section renders a valid Maps Static API route preview image
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -34,7 +33,8 @@ Shared shared architecture for an end-to-end Chicago restaurant and grocery deli
 | Framework | Transport Mode (Code-Detected) | Env Var | BFF Routes | Docs & Code | Screenshot |
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client + Local Server Proxy (`server.mjs`) | `GOOGLE_MAPS_API_KEY` | 3 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
-| [`react-vite`](./react-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 1 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react-vite`](./react-vite/) | Client JS SDK + Browser CORS REST | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK + Browser CORS REST | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 3 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Full-Stack Server BFF | `PUBLIC_GOOGLE_MAPS_API_KEY` | 3 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK + Browser CORS REST | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -43,6 +43,17 @@ Shared shared architecture for an end-to-end Chicago restaurant and grocery deli
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 3 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Places Autocomplete and Address Validation API deliverability results are displayed
+- Delivery polygon zone, route polyline, delivery fee, and ETA are visible on the map
+- Courier Advanced Marker animates smoothly along the computed delivery route
+- Order receipt section renders a valid Maps Static API route preview image
+- No console errors
+
+</details>
 
 ---
 

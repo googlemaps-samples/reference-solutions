@@ -2,17 +2,16 @@
 
 > **Category:** Advanced Spatial Analytics & 3D | **Solution ID:** `3d-trail-explorer` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Reference architecture for a Photorealistic 3D Lake Tahoe Trail Explorer & Camera Tour application across all 8 web framework stacks. Uses the Maps JavaScript API maps3d library (Map3DElement / <gmp-map-3d> with mode SATELLITE or HYBRID and internalUsageAttributionIds=['gmp_git_agentsamples_v1.0.0']), renders an extruded bright-red 3D hiking trail route (Polyline3DElement with strokeColor: 'rgb(255, 0, 0)', strokeWidth: 8, altitudeMode: 'RELATIVE_TO_GROUND', extruded: true), interactive 3D trailhead and viewpoint markers (Marker3DInteractiveElement with PinElement using glyphText and gmp-click listeners), smooth 3D camera storytelling animations (map3d.flyCameraTo adjusting center, tilt, heading, and range), live Elevation API path sampling for the interactive elevation profile chart and gain/loss metrics (ElevationService.getElevationAlongPath on client stacks; /api/elevation/profile BFF proxy on full-stack stacks), and live Places API (New) landmark search (PlaceAutocompleteElement listening to gmp-select + Place.searchByText for the initial seed search 'Emerald Bay State Park, Lake Tahoe'). Strictly enforces zero deprecated APIs, explicit non-zero map dimensions, and ToS/security compliance.
+An interactive 3D trail explorer and guided camera tour set in Lake Tahoe, with standalone implementations in 9 web frameworks. Use it as a starting point to let visitors inspect realistic terrain, follow a hiking route, and move through a guided set of viewpoints.
+
+With this sample, users can:
+
+- Explore photorealistic 3D terrain with a highlighted hiking route and clickable trailhead and viewpoint markers.
+- Step through guided tour stops or turn on auto-play to move smoothly across scenic overlooks.
+- Check an interactive elevation chart with trail distance, minimum and maximum altitude, and total climb and descent.
+- Search for any landmark to jump straight to it and view live place details.
 
 > **Google Cloud Billing Key Required:** Uses APIs not covered by the free Maps Demo Key (**Elevation API (REST)**). Enable these APIs on a billed Google Cloud project and restrict your key via [API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-## Verified Capabilities
-
-- True Photorealistic 3D map (<gmp-map-3d> / Map3DElement) is rendered
-- 3D hiking route polyline is visible in red color RGB(255, 0, 0) with 3D viewpoint markers
-- Camera tour preset controls smoothly update 3D camera position, tilt, and heading
-- Elevation profile or trail metrics and landmark search are functional
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -35,6 +34,7 @@ Reference architecture for a Photorealistic 3D Lake Tahoe Trail Explorer & Camer
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client JS SDK | `GOOGLE_MAPS_API_KEY` | 0 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 3 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Full-Stack Server BFF | `PUBLIC_GOOGLE_MAPS_API_KEY` | 3 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -43,6 +43,17 @@ Reference architecture for a Photorealistic 3D Lake Tahoe Trail Explorer & Camer
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 3 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- True Photorealistic 3D map (`<gmp-map-3d>` / Map3DElement) is rendered
+- 3D hiking route polyline is visible in red color RGB(255, 0, 0) with 3D viewpoint markers
+- Camera tour preset controls smoothly update 3D camera position, tilt, and heading
+- Elevation profile or trail metrics and landmark search are functional
+- No console errors
+
+</details>
 
 ---
 

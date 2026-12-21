@@ -2,17 +2,16 @@
 
 > **Category:** Advanced Spatial Analytics & 3D | **Solution ID:** `spatial-intelligence` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Enterprise Web GIS spatial analytics workbench centered on New York City (40.73061, -73.98661) integrating a 2D/Vector Google Map (mapId: DEMO_MAP_ID, internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']) with a live basemap switcher (roadmap, satellite, hybrid, terrain), a GeoJSON Data Layer rendering NYC infrastructure districts styled by capacity metrics with smooth fitBounds zoom-on-select, a WebGL-accelerated deck.gl GoogleMapsOverlay (ScatterplotLayer and HexagonLayer toggleable for ~2,400 infrastructure sensor points with graceful WebGL2 availability checks so headless environments emit zero console errors), an interactive Terra Draw polygon toolbar (terra-draw + terra-draw-google-maps-adapter) for custom study-zone filtering and point-in-polygon metrics computation, live Elevation API terrain profiling (ElevationService on client-only stacks; /api/elevation BFF proxy on full-stack frameworks), and live Places API (New) civic reference anchors (Place.searchByText / PlaceAutocompleteElement on client-only stacks; /api/places/search BFF proxy on full-stack frameworks) rendered via AdvancedMarkerElement.
+A spatial analytics workbench for exploring infrastructure districts and sensor data in New York City, with standalone implementations in 9 web frameworks. Use it as a starting point for mapping tools where analysts filter dense point datasets and compare regional metrics.
+
+With this sample, users can:
+
+- Switch between roadmap, satellite, hybrid, and terrain basemaps.
+- Inspect district boundary overlays styled by capacity metrics, and select a district to zoom in and view its summary analytics.
+- Visualize thousands of infrastructure sensor points as toggleable point or density overlays.
+- Draw a custom study zone on the map to filter sensors inside that area, recalculate summary metrics, and inspect terrain elevation.
 
 > **Google Cloud Billing Key Required:** Uses APIs not covered by the free Maps Demo Key (**Elevation API (REST)**). Enable these APIs on a billed Google Cloud project and restrict your key via [API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-## Verified Capabilities
-
-- Map renders GeoJSON district polygons and high-density deck.gl spatial layers
-- Basemap type switcher (roadmap, satellite, terrain) is functional
-- Terra Draw toolbar allows drawing a custom polygon zone to filter spatial metrics in the sidebar
-- Selecting a district zooms/fits the map bounds smoothly and displays zone analytics
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -34,6 +33,7 @@ Enterprise Web GIS spatial analytics workbench centered on New York City (40.730
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client + Local Server Proxy (`server.mjs`) | `GOOGLE_MAPS_API_KEY` | 2 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 2 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Full-Stack Server BFF | `PUBLIC_GOOGLE_MAPS_API_KEY` | 2 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -42,6 +42,17 @@ Enterprise Web GIS spatial analytics workbench centered on New York City (40.730
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 2 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Map renders GeoJSON district polygons and high-density deck.gl spatial layers
+- Basemap type switcher (roadmap, satellite, terrain) is functional
+- Terra Draw toolbar allows drawing a custom polygon zone to filter spatial metrics in the sidebar
+- Selecting a district zooms/fits the map bounds smoothly and displays zone analytics
+- No console errors
+
+</details>
 
 ---
 

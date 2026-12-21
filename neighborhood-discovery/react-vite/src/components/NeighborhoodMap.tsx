@@ -1,251 +1,213 @@
-import React, { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useMapsLibrary } from '@googlemaps/react';
+import { Crosshair, MapPin } from 'lucide-react';
 import {
-  AdvancedMarker,
-  Circle,
-  InfoWindow,
-  Map as GoogleMap,
-  Pin,
-  useMap,
-} from '@vis.gl/react-google-maps';
-import { Crosshair, MapPin, Star } from 'lucide-react';
-import {
+  ATTRIBUTION_IDS,
   CATEGORY_META,
-  CommunitySpot,
-  DEFAULT_CENTER,
-  DEFAULT_ZOOM,
-  LatLngPoint,
-  PlaceItem,
-  ReverseGeocodeResult,
+  INITIAL_CENTER,
+  INITIAL_ZOOM,
+  ORDERED_CATEGORIES,
   SEARCH_RADIUS_METERS,
-} from '../types/neighborhood';
-import { renderCategoryIcon } from './DirectorySidebar';
-import { formatPriceLevel } from '../utils/placeMapper';
+} from '../constants/london';
+import type { CommunitySpot, NormalizedPlace } from '../types/neighborhood';
+import { CommunitySpotMarker, PlaceMarker } from './PlaceMarker';
 
-export interface CameraRequest {
-  id: number;
-  center: LatLngPoint;
+export interface CameraFocusTarget {
+  position: google.maps.LatLngLiteral;
   zoom?: number;
+  seq: number;
 }
 
 interface NeighborhoodMapProps {
-  searchCenter: LatLngPoint;
-  cameraRequest: CameraRequest | null;
-  showRadiusCircle: boolean;
-  places: PlaceItem[];
+  searchCenter: google.maps.LatLngLiteral;
+  focusTarget: CameraFocusTarget | null;
+  places: NormalizedPlace[];
   selectedPlaceId: string | null;
-  infoWindowPlace: PlaceItem | null;
+  compareIds: string[];
   communitySpots: CommunitySpot[];
-  reverseGeocodeResult: ReverseGeocodeResult | null;
-  onMapClick: (latLng: LatLngPoint) => void;
-  onMarkerClick: (place: PlaceItem) => void;
-  onCloseInfoWindow: () => void;
-  onCommunitySpotClick: (spot: CommunitySpot) => void;
+  reverseGeocodePosition: google.maps.LatLngLiteral | null;
+  showRadiusCircle: boolean;
+  onSelectPlace: (placeId: string) => void;
+  onSelectCommunitySpot: (spot: CommunitySpot) => void;
+  onMapClick: (position: google.maps.LatLngLiteral) => void;
 }
 
-const CameraController: React.FC<{
-  cameraRequest: CameraRequest | null;
-}> = ({ cameraRequest }) => {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!map || !cameraRequest) return;
-    map.panTo(cameraRequest.center);
-    if (typeof cameraRequest.zoom === 'number') {
-      map.setZoom(cameraRequest.zoom);
-    }
-  }, [map, cameraRequest]);
-
-  return null;
-};
-
-export const NeighborhoodMap: React.FC<NeighborhoodMapProps> = ({
+export function NeighborhoodMap({
   searchCenter,
-  cameraRequest,
-  showRadiusCircle,
+  focusTarget,
   places,
   selectedPlaceId,
-  infoWindowPlace,
+  compareIds,
   communitySpots,
-  reverseGeocodeResult,
+  reverseGeocodePosition,
+  showRadiusCircle,
+  onSelectPlace,
+  onSelectCommunitySpot,
   onMapClick,
-  onMarkerClick,
-  onCloseInfoWindow,
-  onCommunitySpotClick,
-}) => {
-  return (
-    <div className="map-canvas-shell" data-testid="map-canvas">
-      <GoogleMap
-        id="main-map"
-        mapId="DEMO_MAP_ID"
-        internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-        defaultCenter={DEFAULT_CENTER}
-        defaultZoom={DEFAULT_ZOOM}
-        gestureHandling="greedy"
-        clickableIcons={false}
-        mapTypeControl={false}
-        streetViewControl={true}
-        fullscreenControl={true}
-        style={{ width: '100%', height: '100%' }}
-        onClick={(ev) => {
-          if (ev.detail.latLng) {
-            onMapClick({
-              lat: ev.detail.latLng.lat,
-              lng: ev.detail.latLng.lng,
-            });
+}: NeighborhoodMapProps) {
+  const mapsLib = useMapsLibrary('maps');
+  useMapsLibrary('marker');
+
+  const mapRef = useRef<google.maps.MapElement | null>(null);
+  const circleRef = useRef<google.maps.Circle | null>(null);
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
+
+  const initialShowRadiusRef = useRef(showRadiusCircle);
+  initialShowRadiusRef.current = showRadiusCircle;
+
+  const initialCenterRef = useRef(searchCenter);
+  initialCenterRef.current = searchCenter;
+
+  useEffect(() => {
+    let cancelled = false;
+    let rafId = 0;
+    let clickListener: google.maps.MapsEventListener | null = null;
+
+    const attachMap = () => {
+      if (cancelled) return;
+      const innerMap = mapRef.current?.innerMap;
+      if (!innerMap) {
+        rafId = requestAnimationFrame(attachMap);
+        return;
+      }
+
+      innerMap.setOptions({
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: true,
+        clickableIcons: true,
+      });
+
+      circleRef.current = new mapsLib.Circle({
+        map: initialShowRadiusRef.current ? innerMap : null,
+        center: initialCenterRef.current,
+        radius: SEARCH_RADIUS_METERS,
+        strokeColor: '#2563EB',
+        strokeOpacity: 0.65,
+        strokeWeight: 2,
+        fillColor: '#3B82F6',
+        fillOpacity: 0.08,
+        clickable: false,
+      });
+
+      clickListener = innerMap.addListener(
+        'click',
+        (event: google.maps.MapMouseEvent) => {
+          if (!event.latLng) return;
+          if (
+            'placeId' in event &&
+            typeof (event as google.maps.IconMouseEvent).stop === 'function'
+          ) {
+            (event as google.maps.IconMouseEvent).stop();
           }
-        }}
+          onMapClickRef.current({
+            lat: event.latLng.lat(),
+            lng: event.latLng.lng(),
+          });
+        },
+      );
+    };
+
+    attachMap();
+
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      clickListener?.remove();
+      circleRef.current?.setMap(null);
+      circleRef.current = null;
+    };
+  }, [mapsLib]);
+
+  const centerLat = searchCenter.lat;
+  const centerLng = searchCenter.lng;
+
+  useEffect(() => {
+    const circle = circleRef.current;
+    const innerMap = mapRef.current?.innerMap;
+    if (!circle || !innerMap) return;
+    circle.setCenter({ lat: centerLat, lng: centerLng });
+    circle.setMap(showRadiusCircle ? innerMap : null);
+  }, [centerLat, centerLng, showRadiusCircle]);
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    const innerMap = mapRef.current?.innerMap;
+    if (!innerMap) return;
+    innerMap.panTo(focusTarget.position);
+    if (typeof focusTarget.zoom === 'number') {
+      innerMap.setZoom(focusTarget.zoom);
+    }
+  }, [focusTarget]);
+
+  return (
+    <div className="map-canvas-wrap">
+      <gmp-map
+        ref={mapRef}
+        id="map-canvas"
+        data-testid="map-canvas"
+        mapId="DEMO_MAP_ID"
+        center={INITIAL_CENTER}
+        zoom={INITIAL_ZOOM}
+        internalUsageAttributionIds={ATTRIBUTION_IDS}
+        style={{ width: '100%', height: '100%' }}
       >
-        <CameraController cameraRequest={cameraRequest} />
-
-        <Circle
-          center={searchCenter}
-          radius={SEARCH_RADIUS_METERS}
-          visible={showRadiusCircle}
-          clickable={false}
-          strokeColor="#2563eb"
-          strokeOpacity={0.7}
-          strokeWeight={2}
-          fillColor="#3b82f6"
-          fillOpacity={0.07}
-        />
-
-        {/* Active Search Center Anchor */}
-        <AdvancedMarker
-          position={searchCenter}
-          title="Active 5 km Search Center"
-          zIndex={5}
-        >
-          <div className="search-center-dot" aria-label="Search center">
-            <span className="search-center-core" />
-          </div>
-        </AdvancedMarker>
-
-        {/* Categorized Nearby Places Markers */}
-        {places.map((place) => {
-          const meta = CATEGORY_META[place.category];
-          const isSelected = place.id === selectedPlaceId;
-          return (
-            <AdvancedMarker
-              key={place.id}
-              position={place.location}
-              title={place.displayName}
-              zIndex={isSelected ? 40 : 15}
-              onClick={() => onMarkerClick(place)}
-            >
-              <Pin
-                background={meta.color}
-                borderColor={isSelected ? '#0f172a' : meta.borderColor}
-                glyphColor="#ffffff"
-                scale={isSelected ? 1.28 : 1.0}
-              >
-                {renderCategoryIcon(place.category, 14)}
-              </Pin>
-            </AdvancedMarker>
-          );
-        })}
-
-        {/* Session Community Spot Markers */}
-        {communitySpots.map((spot) => (
-          <AdvancedMarker
-            key={spot.id}
-            position={spot.location}
-            title={`Community Spot: ${spot.name}`}
-            zIndex={35}
-            onClick={() => onCommunitySpotClick(spot)}
-          >
-            <Pin
-              background="#0d9488"
-              borderColor="#115e59"
-              glyphColor="#ffffff"
-              scale={1.12}
-            >
-              <MapPin size={14} strokeWidth={2.4} />
-            </Pin>
-          </AdvancedMarker>
+        {places.map((place) => (
+          <PlaceMarker
+            key={place.id}
+            place={place}
+            isSelected={selectedPlaceId === place.id}
+            isCompared={compareIds.includes(place.id)}
+            onSelect={onSelectPlace}
+          />
         ))}
 
-        {/* Reverse-Geocode Click Inspector Pin */}
-        {reverseGeocodeResult && (
-          <AdvancedMarker
-            position={reverseGeocodeResult.location}
-            title={reverseGeocodeResult.formattedAddress}
-            zIndex={50}
-          >
-            <Pin
-              background="#e11d48"
-              borderColor="#9f1239"
-              glyphColor="#ffffff"
-              scale={1.2}
-            >
-              <Crosshair size={14} strokeWidth={2.4} />
-            </Pin>
-          </AdvancedMarker>
-        )}
+        {communitySpots.map((spot) => (
+          <CommunitySpotMarker
+            key={spot.id}
+            spot={spot}
+            isSelected={false}
+            onSelect={onSelectCommunitySpot}
+          />
+        ))}
 
-        {/* Lightweight InfoWindow anchored above selected marker */}
-        {infoWindowPlace && (
-          <InfoWindow
-            position={infoWindowPlace.location}
-            pixelOffset={[0, -38]}
-            onCloseClick={onCloseInfoWindow}
+        {reverseGeocodePosition && (
+          <gmp-advanced-marker
+            position={reverseGeocodePosition}
+            title="Selected Map Location"
+            zIndex={260}
           >
-            <div className="map-infowindow">
-              <div className="infowindow-category">
-                {infoWindowPlace.primaryTypeDisplayName ??
-                  CATEGORY_META[infoWindowPlace.category].label}
-              </div>
-              <div className="infowindow-title">
-                {infoWindowPlace.displayName}
-              </div>
-              <div className="infowindow-meta">
-                {infoWindowPlace.rating !== null && (
-                  <span className="infowindow-rating">
-                    <Star size={12} className="star-icon" />
-                    {infoWindowPlace.rating.toFixed(1)}
-                    {infoWindowPlace.userRatingCount !== null &&
-                      ` (${infoWindowPlace.userRatingCount.toLocaleString()})`}
-                  </span>
-                )}
-                {formatPriceLevel(infoWindowPlace.priceLevel).symbols !==
-                  '—' && (
-                  <span>
-                    {' · '}
-                    {formatPriceLevel(infoWindowPlace.priceLevel).symbols}
-                  </span>
-                )}
-              </div>
-              <div className="infowindow-address">
-                {infoWindowPlace.formattedAddress}
-              </div>
+            <div className="reverse-pin">
+              <Crosshair size={16} strokeWidth={2.5} />
             </div>
-          </InfoWindow>
+          </gmp-advanced-marker>
         )}
-      </GoogleMap>
+      </gmp-map>
 
-      {/* Bottom-left Map Legend & Click Tip */}
-      <div className="map-legend-overlay" aria-label="Map marker legend">
-        <div className="legend-items">
-          {(['restaurant', 'cafe', 'museum', 'park'] as const).map((cat) => (
+      <div className="map-overlay-legend" aria-label="Map marker legend">
+        {ORDERED_CATEGORIES.map((cat) => {
+          const meta = CATEGORY_META[cat];
+          return (
             <span key={cat} className="legend-item">
               <span
-                className="legend-swatch"
-                style={{ backgroundColor: CATEGORY_META[cat].color }}
+                className="legend-dot"
+                style={{ backgroundColor: meta.color }}
               />
-              <span>{CATEGORY_META[cat].pluralLabel}</span>
+              <span>{meta.label}</span>
             </span>
-          ))}
-          <span className="legend-item">
-            <span
-              className="legend-swatch"
-              style={{ backgroundColor: '#0d9488' }}
-            />
-            <span>Community</span>
-          </span>
-        </div>
-        <div className="legend-tip">
-          Click anywhere on the map to reverse-geocode &amp; pin a spot
-        </div>
+          );
+        })}
+        <span className="legend-item">
+          <span className="legend-dot legend-dot--community" />
+          <span>Community Spots</span>
+        </span>
+      </div>
+
+      <div className="map-click-hint">
+        <MapPin size={13} />
+        <span>Click anywhere on the map to reverse-geocode &amp; pin a spot</span>
       </div>
     </div>
   );
-};
+}

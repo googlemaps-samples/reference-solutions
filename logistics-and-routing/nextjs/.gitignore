@@ -1,12 +1,20 @@
+# Dependencies
 node_modules/
+
+# Build artifacts
 dist/
 build/
 .next/
 .svelte-kit/
 .venv/
+out/
+
+# Environment variables (never commit API keys)
 .env
 .env.local
 .env.*.local
-next-env.d.ts
-*.tsbuildinfo
+
+# OS / Editor
 .DS_Store
+*.tsbuildinfo
+next-env.d.ts

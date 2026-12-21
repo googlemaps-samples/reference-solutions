@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+.npmrc
+*.tgz
+*.tar.gz
 
 # OS / Editor
 .DS_Store

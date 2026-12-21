@@ -2,6 +2,13 @@
   "solution_id": "live-order-tracking",
   "solution_title": "On-Demand Delivery Checkout, Zone Validation & Live Tracker",
   "summary": "Shared Phase 2 architecture for an end-to-end Chicago restaurant and grocery delivery checkout and live order-tracking web app across all 8 stacks. Anchored at a Fulton Market kitchen hub (41.8868, -87.6486) and seeded with a live Chicago customer address (401 N Michigan Ave, Chicago, IL 60611), the app combines Places API (New) PlaceAutocompleteElement (gmp-select + event.placePrediction.toPlace().fetchFields) with Address Validation API deliverability/granularity checks (weekly-safe verdict fields: validationGranularity, geocodeGranularity, addressComplete, hasUnconfirmedComponents, hasInferredComponents, hasReplacedComponents, metadata, and USPS data). It verifies eligibility against both a Chicago delivery zone Polygon (google.maps.geometry.poly.containsLocation) and an 8 km road-distance cap computed via Routes API (Route.computeRoutes on pure-client stacks; /api/routes/compute BFF on Next.js, FastAPI, and Node.js Express), calculates tiered delivery fees ($2.99 <= 3 km, $4.99 <= 5.5 km, $6.99 <= 8 km) and traffic-aware ETA, renders custom AdvancedMarkerElement pins (Kitchen, Customer, and smoothly animated Courier interpolated along the decoded route polyline via requestAnimationFrame), and generates an Order Receipt Card embedding a live Maps Static API route summary image. Zero legacy/deprecated APIs are used, mapId=\"DEMO_MAP_ID\" and internalUsageAttributionIds=[\"gmp_git_agentsamples_v1.0.0\"] are enforced everywhere, and all servers bind strictly to 127.0.0.1 with security headers.",
+  "readme_summary": "A restaurant and grocery delivery checkout and live order-tracking app set in Chicago, with standalone implementations in 8 web frameworks. Use it as a starting point for delivery flows that validate addresses, price trips by distance, and show order progress in real time.",
+  "readme_highlights": [
+    "Enter a delivery address with autocomplete suggestions and verify whether it is complete and deliverable.",
+    "Check if the drop-off falls inside the delivery zone and 8 km road-distance limit, with tiered delivery fees and estimated arrival time.",
+    "Follow a live tracking map showing the kitchen, customer, and a courier moving smoothly along the delivery route.",
+    "View an order receipt card featuring a static route summary map."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API",
     "Places API (New)",

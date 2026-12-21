@@ -1,298 +1,276 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useMapsLibrary } from '@googlemaps/react';
 import {
-  AdvancedMarker,
-  InfoWindow,
-  Map as GoogleMap,
-  Pin,
-  useMap,
-} from '@vis.gl/react-google-maps';
-import { Star } from 'lucide-react';
-import { DAY_COLORS } from '../constants/destinations';
-import type { ItineraryDay, LatLngPoint, PlaceItem } from '../types/itinerary';
+  ATTRIBUTION_IDS,
+  DAY_META,
+  INITIAL_TOKYO_CENTER,
+  INITIAL_ZOOM,
+} from '../constants/maps';
+import type {
+  ComputedDayRoute,
+  DestinationPreset,
+  ItineraryDayId,
+  PlaceCardItem,
+} from '../types/itinerary';
+
+const MAP_ELEMENT_STYLE: CSSProperties = {
+  width: '100%',
+  height: '100%',
+  display: 'block',
+};
 
 interface MapWorkspaceProps {
-  center: LatLngPoint;
-  zoom: number;
-  activeDay: ItineraryDay;
-  activeStops: PlaceItem[];
-  otherDayStops: PlaceItem[];
-  routes: google.maps.routes.Route[];
-  selectedPlace: PlaceItem | null;
-  infoWindowOpen: boolean;
-  onSelectPlace: (place: PlaceItem, openInfo?: boolean) => void;
-  onCloseInfoWindow: () => void;
+  destination: DestinationPreset;
+  activeDay: ItineraryDayId;
+  stops: PlaceCardItem[];
+  activeRoute: ComputedDayRoute | null;
+  selectedPlace: PlaceCardItem | null;
+  onSelectPlace: (place: PlaceCardItem) => void;
+  onInnerMapReady: (innerMap: google.maps.Map) => void;
 }
 
-function MapViewportAndRouteOverlay({
-  center,
-  zoom,
+export function MapWorkspace({
+  destination,
   activeDay,
-  activeStops,
-  routes,
+  stops,
+  activeRoute,
   selectedPlace,
-}: {
-  center: LatLngPoint;
-  zoom: number;
-  activeDay: ItineraryDay;
-  activeStops: PlaceItem[];
-  routes: google.maps.routes.Route[];
-  selectedPlace: PlaceItem | null;
-}) {
-  const map = useMap();
+  onSelectPlace,
+  onInnerMapReady,
+}: MapWorkspaceProps) {
+  const mapElementRef = useRef<google.maps.MapElement>(null);
   const polylinesRef = useRef<google.maps.Polyline[]>([]);
+  const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
+  const lastFitKeyRef = useRef<string>('');
 
-  // Pan/zoom smoothly when destination changes
+  const { InfoWindow } = useMapsLibrary('maps');
+  const { LatLngBounds } = useMapsLibrary('core');
+
+  const dayMeta = DAY_META[activeDay];
+
+  // Map lookup for stable marker click callback without inline closures
+  const markerLookup = useMemo(() => {
+    const map = new Map<string, { place: PlaceCardItem; stopNumber: number | null }>();
+    stops.forEach((stop, index) => {
+      map.set(stop.id, { place: stop, stopNumber: index + 1 });
+    });
+    if (selectedPlace && !map.has(selectedPlace.id)) {
+      map.set(selectedPlace.id, { place: selectedPlace, stopNumber: null });
+    }
+    return map;
+  }, [stops, selectedPlace]);
+
+  const markerLookupRef = useRef(markerLookup);
+  markerLookupRef.current = markerLookup;
+
+  const onSelectPlaceRef = useRef(onSelectPlace);
+  onSelectPlaceRef.current = onSelectPlace;
+
+  // Expose innerMap once mounted and set clean UI options
   useEffect(() => {
-    if (!map) return;
-    map.setCenter(center);
-    map.setZoom(zoom);
-  }, [map, center.lat, center.lng, zoom]);
+    const innerMap = mapElementRef.current?.innerMap;
+    if (!innerMap) return;
+    innerMap.setOptions({
+      mapTypeControl: false,
+      fullscreenControl: true,
+      streetViewControl: true,
+      gestureHandling: 'greedy',
+    });
+    onInnerMapReady(innerMap);
+  }, [onInnerMapReady]);
 
-  // Fit bounds to active day's stops when switching day or updating stops
+  // Draw active day's Routes API polyline(s) on innerMap
   useEffect(() => {
-    if (!map || activeStops.length === 0) return;
+    const innerMap = mapElementRef.current?.innerMap;
+    if (!innerMap) return;
 
-    if (activeStops.length === 1) {
-      map.panTo(activeStops[0].location);
+    // Clear previous polylines
+    polylinesRef.current.forEach((poly) => poly.setMap(null));
+    polylinesRef.current = [];
+
+    if (!activeRoute || activeRoute.routes.length === 0) {
       return;
     }
 
-    const bounds = new google.maps.LatLngBounds();
-    for (const stop of activeStops) {
-      bounds.extend(stop.location);
-    }
-    map.fitBounds(bounds, { top: 64, right: 48, bottom: 48, left: 48 });
-  }, [map, activeDay, activeStops]);
-
-  // Pan smoothly to inspected place if user clicks a discovery card outside current bounds
-  useEffect(() => {
-    if (!map || !selectedPlace) return;
-    map.panTo(selectedPlace.location);
-  }, [map, selectedPlace]);
-
-  // Render Routes API polylines via Route.createPolylines()
-  useEffect(() => {
-    for (const poly of polylinesRef.current) {
-      poly.setMap(null);
-    }
-    polylinesRef.current = [];
-
-    if (!map || routes.length === 0) return;
-
-    const strokeColor = DAY_COLORS[activeDay].hex;
     const created: google.maps.Polyline[] = [];
-
-    for (const route of routes) {
-      try {
-        const routePolylines = route.createPolylines({
-          polylineOptions: {
-            strokeColor,
-            strokeOpacity: 0.9,
-            strokeWeight: 5,
-          },
-        });
-        for (const poly of routePolylines) {
-          poly.setMap(map);
-          created.push(poly);
-        }
-      } catch {
-        if (route.path && route.path.length > 1) {
-          const fallbackPoly = new google.maps.Polyline({
-            path: route.path,
-            strokeColor,
-            strokeOpacity: 0.9,
-            strokeWeight: 5,
-            map,
-          });
-          created.push(fallbackPoly);
-        }
+    for (const routeObj of activeRoute.routes) {
+      const routePolylines = routeObj.createPolylines({
+        polylineOptions: {
+          strokeColor: dayMeta.color,
+          strokeOpacity: 0.92,
+          strokeWeight: 5,
+        },
+      });
+      for (const poly of routePolylines) {
+        poly.setMap(innerMap);
+        created.push(poly);
       }
     }
 
     polylinesRef.current = created;
 
     return () => {
-      for (const poly of created) {
-        poly.setMap(null);
-      }
-      polylinesRef.current = [];
+      created.forEach((poly) => poly.setMap(null));
     };
-  }, [map, routes, activeDay]);
+  }, [activeRoute, dayMeta.color]);
 
-  return null;
-}
+  // Fit bounds when destination, active day, or stop list changes (primitive key prevents camera snap-back)
+  const fitKey = `${destination.id}:${activeDay}:${stops.map((s) => s.id).join(',')}`;
+  useEffect(() => {
+    const innerMap = mapElementRef.current?.innerMap;
+    if (!innerMap || lastFitKeyRef.current === fitKey) return;
+    lastFitKeyRef.current = fitKey;
 
-export function MapWorkspace({
-  center,
-  zoom,
-  activeDay,
-  activeStops,
-  otherDayStops,
-  routes,
-  selectedPlace,
-  infoWindowOpen,
-  onSelectPlace,
-  onCloseInfoWindow,
-}: MapWorkspaceProps) {
-  const activeColor = DAY_COLORS[activeDay].hex;
-  const otherDay: ItineraryDay = activeDay === 1 ? 2 : 1;
-  const otherColor = DAY_COLORS[otherDay].hex;
+    if (stops.length === 0) {
+      innerMap.panTo(destination.center);
+      innerMap.setZoom(destination.zoom);
+      return;
+    }
 
-  const activeIds = new Set(activeStops.map((s) => s.id));
-  const otherIds = new Set(otherDayStops.map((s) => s.id));
-  const showStandaloneSelectedPin =
-    selectedPlace !== null &&
-    !activeIds.has(selectedPlace.id) &&
-    !otherIds.has(selectedPlace.id);
+    if (stops.length === 1) {
+      innerMap.panTo(stops[0].location);
+      innerMap.setZoom(14);
+      return;
+    }
+
+    const bounds = new LatLngBounds();
+    for (const stop of stops) {
+      bounds.extend(stop.location);
+    }
+    innerMap.fitBounds(bounds, { top: 48, right: 48, bottom: 48, left: 48 });
+  }, [fitKey, destination.center, destination.zoom, stops, LatLngBounds]);
+
+  // Pan gently when user inspects a discovery place outside the active day stops
+  useEffect(() => {
+    const innerMap = mapElementRef.current?.innerMap;
+    if (!innerMap || !selectedPlace) return;
+    const isInActiveStops = stops.some((s) => s.id === selectedPlace.id);
+    if (!isInActiveStops) {
+      innerMap.panTo(selectedPlace.location);
+    }
+  }, [selectedPlace, stops]);
+
+  const handleMarkerClick = useCallback(
+    (event: google.maps.marker.AdvancedMarkerClickEvent) => {
+      const markerEl = event.currentTarget as HTMLElement | null;
+      const placeId = markerEl?.dataset?.placeId;
+      if (!placeId) return;
+
+      const entry = markerLookupRef.current.get(placeId);
+      if (!entry) return;
+
+      onSelectPlaceRef.current(entry.place);
+
+      const innerMap = mapElementRef.current?.innerMap;
+      if (!innerMap || !markerEl) return;
+
+      if (!infoWindowRef.current) {
+        infoWindowRef.current = new InfoWindow();
+      }
+
+      // Build InfoWindow content safely via DOM APIs (zero innerHTML)
+      const container = document.createElement('div');
+      container.className = 'map-infowindow';
+
+      const heading = document.createElement('div');
+      heading.className = 'map-infowindow-title';
+      heading.textContent =
+        entry.stopNumber !== null
+          ? `#${entry.stopNumber} · ${entry.place.displayName}`
+          : entry.place.displayName;
+      container.appendChild(heading);
+
+      if (entry.place.primaryTypeDisplayName || entry.place.rating !== null) {
+        const sub = document.createElement('div');
+        sub.className = 'map-infowindow-meta';
+        const parts: string[] = [];
+        if (entry.place.primaryTypeDisplayName) {
+          parts.push(entry.place.primaryTypeDisplayName);
+        }
+        if (entry.place.rating !== null) {
+          parts.push(`★ ${entry.place.rating.toFixed(1)}`);
+        }
+        sub.textContent = parts.join(' · ');
+        container.appendChild(sub);
+      }
+
+      if (entry.place.formattedAddress) {
+        const addr = document.createElement('div');
+        addr.className = 'map-infowindow-address';
+        addr.textContent = entry.place.formattedAddress;
+        container.appendChild(addr);
+      }
+
+      infoWindowRef.current.setContent(container);
+      infoWindowRef.current.open({
+        map: innerMap,
+        anchor: markerEl as unknown as google.maps.marker.AdvancedMarkerElement,
+      });
+    },
+    [InfoWindow],
+  );
+
+  const showPreviewPin =
+    selectedPlace !== null && !stops.some((stop) => stop.id === selectedPlace.id);
 
   return (
-    <div data-testid="map-container" className="map-container-wrap">
-      <div className="map-legend-overlay">
-        <span>
-          <span
-            className="legend-dot"
-            style={{ backgroundColor: activeColor }}
-          />
-          Day {activeDay} Route ({activeStops.length})
-        </span>
-        {otherDayStops.length > 0 && (
-          <span style={{ opacity: 0.72 }}>
-            <span
-              className="legend-dot"
-              style={{ backgroundColor: otherColor }}
-            />
-            Day {otherDay} ({otherDayStops.length})
-          </span>
-        )}
-      </div>
-
-      <GoogleMap
+    <div className="map-pane" data-testid="map-container">
+      <gmp-map
+        ref={mapElementRef}
         mapId="DEMO_MAP_ID"
-        internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-        defaultCenter={center}
-        defaultZoom={zoom}
-        gestureHandling="greedy"
-        mapTypeControl={false}
-        streetViewControl={true}
-        fullscreenControl={true}
-        style={{ width: '100%', height: '100%' }}
+        center={INITIAL_TOKYO_CENTER}
+        zoom={INITIAL_ZOOM}
+        internalUsageAttributionIds={ATTRIBUTION_IDS}
+        style={MAP_ELEMENT_STYLE}
       >
-        <MapViewportAndRouteOverlay
-          center={center}
-          zoom={zoom}
-          activeDay={activeDay}
-          activeStops={activeStops}
-          routes={routes}
-          selectedPlace={selectedPlace}
-        />
-
-        {/* Secondary muted pins for the inactive itinerary day */}
-        {otherDayStops
-          .filter((stop) => !activeIds.has(stop.id))
-          .map((stop, idx) => (
-            <AdvancedMarker
-              key={`other-${otherDay}-${stop.id}`}
-              position={stop.location}
-              title={`Day ${otherDay} · Stop ${idx + 1}: ${stop.displayName}`}
-              zIndex={10 + idx}
-              onClick={() => onSelectPlace(stop, true)}
-            >
-              <Pin
-                background={otherColor}
-                borderColor="#ffffff"
-                glyphColor="#ffffff"
-                glyphText={String(idx + 1)}
-                scale={0.85}
-              />
-            </AdvancedMarker>
-          ))}
-
-        {/* Primary numbered day-colored Advanced Markers for the active day */}
-        {activeStops.map((stop, idx) => {
+        {stops.map((stop, index) => {
           const isSelected = selectedPlace?.id === stop.id;
           return (
-            <AdvancedMarker
-              key={`active-${activeDay}-${stop.id}`}
+            <gmp-advanced-marker
+              key={`${activeDay}-${stop.id}`}
+              data-place-id={stop.id}
               position={stop.location}
-              title={`Day ${activeDay} · Stop ${idx + 1}: ${stop.displayName}`}
-              zIndex={100 + idx + (isSelected ? 50 : 0)}
-              onClick={() => onSelectPlace(stop, true)}
+              title={`${dayMeta.label} Stop ${index + 1}: ${stop.displayName}`}
+              zIndex={isSelected ? 200 : 100 - index}
+              gmpClickable
+              ongmp-click={handleMarkerClick}
             >
-              <Pin
-                background={activeColor}
-                borderColor="#ffffff"
-                glyphColor="#ffffff"
-                glyphText={String(idx + 1)}
-                scale={isSelected ? 1.25 : 1.1}
-              />
-            </AdvancedMarker>
+              <div
+                className={`numbered-pin ${isSelected ? 'is-selected' : ''}`}
+                style={{
+                  backgroundColor: dayMeta.color,
+                  borderColor: isSelected ? '#0F172A' : '#FFFFFF',
+                }}
+              >
+                <span className="numbered-pin-index">{index + 1}</span>
+              </div>
+            </gmp-advanced-marker>
           );
         })}
 
-        {/* Selected discovery place pin when not already in Day 1 / Day 2 */}
-        {showStandaloneSelectedPin && selectedPlace && (
-          <AdvancedMarker
-            key={`selected-${selectedPlace.id}`}
+        {showPreviewPin && selectedPlace && (
+          <gmp-advanced-marker
+            key={`preview-${selectedPlace.id}`}
+            data-place-id={selectedPlace.id}
             position={selectedPlace.location}
-            title={selectedPlace.displayName}
-            zIndex={200}
-            onClick={() => onSelectPlace(selectedPlace, true)}
+            title={`Preview: ${selectedPlace.displayName}`}
+            zIndex={250}
+            gmpClickable
+            ongmp-click={handleMarkerClick}
           >
-            <Pin
-              background="#4f46e5"
-              borderColor="#ffffff"
-              glyphColor="#ffffff"
-              glyphText="★"
-              scale={1.15}
-            />
-          </AdvancedMarker>
-        )}
-
-        {infoWindowOpen && selectedPlace && (
-          <InfoWindow
-            position={selectedPlace.location}
-            pixelOffset={[0, -34]}
-            onCloseClick={onCloseInfoWindow}
-          >
-            <div className="map-infowindow">
-              {selectedPlace.photoUrl && (
-                <img
-                  src={selectedPlace.photoUrl}
-                  alt={selectedPlace.displayName}
-                />
-              )}
-              <h4>{selectedPlace.displayName}</h4>
-              {selectedPlace.rating !== null && (
-                <p>
-                  <Star
-                    size={11}
-                    fill="#d97706"
-                    color="#d97706"
-                    style={{ verticalAlign: '-1px', marginRight: 3 }}
-                  />
-                  <strong>{selectedPlace.rating.toFixed(1)}</strong>
-                  {selectedPlace.userRatingCount !== null
-                    ? ` (${selectedPlace.userRatingCount.toLocaleString()})`
-                    : ''}
-                  {selectedPlace.primaryTypeDisplayName
-                    ? ` · ${selectedPlace.primaryTypeDisplayName}`
-                    : ''}
-                </p>
-              )}
-              {selectedPlace.formattedAddress && (
-                <p>{selectedPlace.formattedAddress}</p>
-              )}
-              <button
-                type="button"
-                className="infowindow-btn"
-                onClick={() => onSelectPlace(selectedPlace, true)}
-              >
-                Focused in Street View
-              </button>
+            <div className="preview-pin">
+              <span>Preview</span>
             </div>
-          </InfoWindow>
+          </gmp-advanced-marker>
         )}
-      </GoogleMap>
+      </gmp-map>
+
+      <div className="map-legend-overlay" aria-hidden="true">
+        <span className="legend-dot" style={{ backgroundColor: dayMeta.color }} />
+        <span>
+          {dayMeta.label} Route ({stops.length} {stops.length === 1 ? 'stop' : 'stops'})
+        </span>
+      </div>
     </div>
   );
 }

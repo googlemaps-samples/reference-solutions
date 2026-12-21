@@ -2,6 +2,13 @@
   "solution_id": "ridesharing-and-tracker",
   "solution_title": "Rideshare Booking, Fare Estimator & Live Driver Tracking",
   "summary": "Cross-framework Los Angeles rideshare booking, transparent fare estimation, eco-friendly route comparison, and live driver-dispatch simulation blueprint built exclusively with modern, zero-deprecation Google Maps Platform APIs (Maps JS API, AdvancedMarkerElement, PlaceAutocompleteElement, Place.searchByText, and Routes API v2 with TRAFFIC_AWARE_OPTIMAL, FUEL_EFFICIENT, and FUEL_CONSUMPTION). On initial load, pre-seeded Los Angeles pickup and drop-off locations resolve live via Places API (New), trigger dual fastest vs. eco-friendly route computation, render transparent Economy/Comfort/Green fares and fuel/CO2 savings, dispatch the closest simulated candidate vehicle, and smoothly animate its custom AdvancedMarkerElement along the pickup and trip polylines with live ETA updates.",
+  "readme_summary": "A rideshare booking, fare estimator, and live driver-tracking app set in Los Angeles, with standalone implementations in 8 web frameworks. Use it as a starting point for mobility apps that quote trip options, compare routes, and track pickups live.",
+  "readme_highlights": [
+    "Enter pickup and drop-off locations to plan a trip immediately on the map.",
+    "Compare the fastest traffic-aware route against an eco-friendly route, including estimated fuel or energy savings.",
+    "Review transparent Economy, Comfort, and Green fare estimates calculated from trip distance and duration.",
+    "Follow a simulated dispatch of the closest nearby driver as it moves along the pickup and trip route with live arrival time updates."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API (2D Vector Map with mapId DEMO_MAP_ID & AdvancedMarkerElement)",
     "Places API (New) (PlaceAutocompleteElement with gmp-select, Place.searchByText, and places:searchText)",

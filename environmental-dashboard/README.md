@@ -2,17 +2,16 @@
 
 > **Category:** Environmental & Civic Intelligence | **Solution ID:** `environmental-dashboard` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Reference architecture for the Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard pre-seeded in Downtown Phoenix (Phoenix City Hall). Uses zero-deprecation Maps JS API v2 (2D Vector Map with mapId='DEMO_MAP_ID', AdvancedMarkerElement, PlaceAutocompleteElement with gmp-select, Place.searchByText, Geocoder for map-click reverse geocoding, and native ImageMapType for WebGL-free AQI heatmap tiles) paired with live Weather, Air Quality, Pollen, and Solar APIs—via direct browser calls on client-only stacks and secure /api/* BFF proxies with X-Goog-Api-Key and X-Goog-FieldMask on full-stack frameworks.
+A hyperlocal weather, air quality, pollen, and rooftop solar dashboard set in Phoenix, with standalone implementations in 9 web frameworks. Use it as a starting point for environmental monitoring or property sustainability apps.
+
+With this sample, users can:
+
+- Search for any address or city, or click a building on the map, to inspect local conditions.
+- Check current weather conditions and multi-day forecasts.
+- Review the local Air Quality Index, dominant pollutant, health guidance, an optional air quality map overlay, and tree, grass, and weed pollen levels.
+- Inspect rooftop solar panel capacity and annual sunshine hours for the selected building, with a clear status message when coverage is unavailable.
 
 > **Google Cloud Billing Key Required:** Uses APIs not covered by the free Maps Demo Key (**Air Quality API, Pollen API, Solar API**). Enable these APIs on a billed Google Cloud project and restrict your key via [API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-## Verified Capabilities
-
-- Interactive map and Places Autocomplete location search are visible and pre-seeded
-- Live Weather API current conditions and forecast metrics are displayed
-- Live Air Quality API index/health guidance and Pollen API indicators are rendered
-- Solar API rooftop sunshine/panel potential metrics (or graceful non-coverage status) are displayed for the selected building
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -38,7 +37,8 @@ Reference architecture for the Hyperlocal Weather, Air Quality, Pollen & Solar D
 | Framework | Transport Mode (Code-Detected) | Env Var | BFF Routes | Docs & Code | Screenshot |
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client + Local Server Proxy (`server.mjs`) | `GOOGLE_MAPS_API_KEY` | 8 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
-| [`react-vite`](./react-vite/) | Client JS SDK + Browser CORS REST | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react-vite`](./react-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 8 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 7 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 7 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Full-Stack Server BFF | `PUBLIC_GOOGLE_MAPS_API_KEY` | 7 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK + Browser CORS REST | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -47,6 +47,17 @@ Reference architecture for the Hyperlocal Weather, Air Quality, Pollen & Solar D
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 8 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Interactive map and Places Autocomplete location search are visible and pre-seeded
+- Live Weather API current conditions and forecast metrics are displayed
+- Live Air Quality API index/health guidance and Pollen API indicators are rendered
+- Solar API rooftop sunshine/panel potential metrics (or graceful non-coverage status) are displayed for the selected building
+- No console errors
+
+</details>
 
 ---
 

@@ -1,72 +1,71 @@
-export interface LatLngPoint {
-  lat: number;
-  lng: number;
-}
-
-export interface OrderItem {
-  id: string;
-  name: string;
-  category: 'Kitchen' | 'Grocery';
-  quantity: number;
-  unitPrice: number;
-}
+export type ValidationStatus = 'idle' | 'loading' | 'success' | 'error';
 
 export interface AddressValidationSummary {
   inputAddress: string;
   formattedAddress: string;
   placeId: string | null;
-  location: LatLngPoint;
-  verdict: {
-    inputGranularity?: string;
-    validationGranularity?: string;
-    geocodeGranularity?: string;
-    addressComplete?: boolean;
-    hasUnconfirmedComponents?: boolean;
-    hasInferredComponents?: boolean;
-    hasReplacedComponents?: boolean;
-  };
-  metadata: {
-    business?: boolean;
-    residential?: boolean;
-    poBox?: boolean;
-  };
-  uspsData: {
-    dpvConfirmation?: string;
-    carrierRoute?: string;
-    standardizedAddressLine?: string;
-    cityStateZipLine?: string;
-  };
+  location: google.maps.LatLngLiteral | null;
+  inputGranularity: string;
+  validationGranularity: string;
+  geocodeGranularity: string;
+  addressComplete: boolean;
+  hasUnconfirmedComponents: boolean;
+  hasInferredComponents: boolean;
+  hasReplacedComponents: boolean;
+  missingComponentTypes: string[];
+  unconfirmedComponentTypes: string[];
+  propertyType: 'Residential' | 'Business' | 'PO Box' | 'Unclassified';
+  uspsDpvConfirmation: string | null;
+  uspsStandardizedLine: string | null;
+  uspsCarrierRoute: string | null;
+  uspsCassProcessed: boolean;
   isDeliverableGranularity: boolean;
-  source: 'address-validation-api' | 'places-geocoding-fallback';
-  note?: string;
+  warningMessage: string | null;
 }
 
-export interface DeliveryRouteSummary {
+export interface RouteStepSummary {
+  instruction: string;
+  maneuver: string;
   distanceMeters: number;
-  durationSeconds: number;
-  staticDurationSeconds: number;
-  encodedPolyline: string;
-  path: LatLngPoint[];
-  steps: Array<{
-    instruction: string;
-    distanceMeters: number;
-    durationText: string;
-  }>;
 }
 
-export interface DeliveryEligibility {
-  inPolygonZone: boolean;
+export interface DeliveryFeeTier {
+  label: string;
+  maxKm: number;
+  feeUsd: number;
+}
+
+export interface RouteEvaluation {
+  inPolygon: boolean;
   withinDistanceLimit: boolean;
   isEligible: boolean;
-  tierLabel: string;
-  deliveryFee: number | null;
-  reason: string;
+  distanceMeters: number;
+  distanceKm: number;
+  durationMillis: number;
+  etaMinutes: number;
+  localizedDistance: string;
+  localizedDuration: string;
+  deliveryFeeUsd: number | null;
+  feeTierLabel: string;
+  path: google.maps.LatLngLiteral[];
+  encodedPolyline: string;
+  steps: RouteStepSummary[];
 }
 
-export type OrderStatus =
-  | 'draft'
-  | 'validated'
-  | 'dispatched'
-  | 'en-route'
-  | 'arriving'
-  | 'delivered';
+export interface CartItem {
+  id: string;
+  name: string;
+  category: 'Kitchen' | 'Grocery';
+  quantity: number;
+  unitPriceUsd: number;
+}
+
+export interface CourierProgress {
+  status: 'standby' | 'en_route' | 'paused' | 'delivered';
+  fraction: number;
+  remainingMeters: number;
+  remainingMinutes: number;
+  currentStepIndex: number;
+  currentInstruction: string;
+  headingDegrees: number;
+}

@@ -1,34 +1,45 @@
-# Agent Guidelines — Dallas Fleet Telematics & Dispatch Console (Next.js)
+# AGENTS.md — Next.js Fleet Telematics & Dispatch Dashboard
 
-This repository implements the **Fleet Telematics, Road-Snapped GPS & Dispatch Dashboard** using **Next.js App Router + TypeScript**, `@vis.gl/react-google-maps`, and server-side Next.js Route Handlers.
+This repository implements the **Fleet Telematics, Road-Snapped GPS & Dispatch Dashboard** (`logistics-and-routing`) using Next.js App Router, React 19, TypeScript, and `@googlemaps/react`.
 
 ## Modern Google Maps Platform APIs Used
 
-- **Maps JavaScript API (Vector Map):** `<APIProvider>` and `<Map>` from `@vis.gl/react-google-maps` with `mapId="DEMO_MAP_ID"`, `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`, `clickableIcons={false}`, and `google.maps.TrafficLayer`.
-- **Markers & Overlays:** `<AdvancedMarker>` and `<Pin>` (`AdvancedMarkerElement`, `PinElement` with `glyphText`), `<InfoWindow>`, and `google.maps.Polyline`.
-- **Places API (New):**
-  - Client-side `PlaceAutocompleteElement` mounted imperatively via `useRef` + `useEffect` listening to `gmp-select` (`event.placePrediction.toPlace().fetchFields(...)`).
-  - Server-side BFF proxy `POST /api/places/search` calling `https://places.googleapis.com/v1/places:searchText` with explicit `X-Goog-FieldMask`.
-- **Roads API:** Server-side BFF proxy `POST /api/roads/snap` calling `https://roads.googleapis.com/v1/snapToRoads` with `interpolate=true` and `X-Goog-Maps-Solution-ID: gmp_git_agentsamples_v1.0.0`.
+- **Maps JavaScript API (Vector Map & Overlays):** `<gmp-map>` (`mapId="DEMO_MAP_ID"`), `innerMap.setOptions({ clickableIcons: false })`, `google.maps.Polyline`, `google.maps.TrafficLayer`, `google.maps.InfoWindow`
+- **Markers Library:** `<gmp-advanced-marker>` (`AdvancedMarkerElement`, `gmpClickable`, `ongmp-click`)
+- **Places Library & Places API (New):**
+  - Client: `<gmp-place-autocomplete>` (`PlaceAutocompleteElement`, `ongmp-select`, `event.placePrediction.toPlace()`, `place.fetchFields()`)
+  - Server BFF: `POST https://places.googleapis.com/v1/places:searchText` with `X-Goog-FieldMask`
+- **Roads API:** `GET https://roads.googleapis.com/v1/snapToRoads` via server BFF (`interpolate=true`, `X-Goog-Maps-Solution-ID: gmp_git_agentsamples_v1.0.0`)
 - **Routes API v2:**
-  - Server-side BFF proxy `POST /api/routes/compute` calling `https://routes.googleapis.com/directions/v2:computeRoutes` with explicit `X-Goog-FieldMask` and optional `optimizeWaypointOrder`.
-  - Server-side BFF proxy `POST /api/routes/matrix` calling `https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix` with explicit `X-Goog-FieldMask`.
-- **Geometry Library:** `encoding.decodePath()` from `useMapsLibrary('geometry')`.
+  - `POST https://routes.googleapis.com/directions/v2:computeRoutes` via server BFF with `X-Goog-FieldMask` and optional `optimizeWaypointOrder`
+  - `POST https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix` via server BFF with `X-Goog-FieldMask`
+- **Geometry Library:** `google.maps.geometry.encoding.decodePath()`
+- **Usage Attribution:** `solutionChannel: 'gmp_git_agentsamples_v1.0.0'` in `<MapsSetup>`, `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` on `<gmp-map>` and `<gmp-place-autocomplete>`, and `X-Goog-Maps-Solution-ID: gmp_git_agentsamples_v1.0.0` on server proxy requests.
 
-## Strictly Forbidden Legacy / Deprecated APIs
+## Key Implementation Files
 
-Future coding agents MUST NEVER introduce any of the following deprecated, disabled, or insecure patterns:
+- [`app/layout.tsx`](app/layout.tsx) — `force-dynamic` root layout rendering self-closing `<MapsSetup />` with runtime `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`.
+- [`app/page.tsx`](app/page.tsx) — `force-dynamic` entry page passing key availability into the dashboard.
+- [`app/globals.css`](app/globals.css) — Viewport-locked split-screen layout (`height: 100vh; overflow: hidden`) and responsive mobile styling.
+- [`components/FleetDispatchDashboard.tsx`](components/FleetDispatchDashboard.tsx) — Main client console coordinating status filters, vehicle selection, Roads API snap metrics, and multi-stop dispatch & matrix views.
+- [`components/DispatchMapCanvas.tsx`](components/DispatchMapCanvas.tsx) — `<gmp-map>`, `<gmp-advanced-marker>`, `TrafficLayer`, decoded `Polyline` layers, and DOM-safe `InfoWindow`.
+- [`components/HubAutocomplete.tsx`](components/HubAutocomplete.tsx) — `<gmp-place-autocomplete>` wrapped in `<MapsLibraryLoader>` and `<MapsErrorBoundary>`.
+- [`components/MapsErrorBoundary.tsx`](components/MapsErrorBoundary.tsx) — React Error Boundary for Maps library loading failures.
+- [`app/api/places/search/route.ts`](app/api/places/search/route.ts) — Places API (New) Text Search BFF proxy.
+- [`app/api/roads/snap/route.ts`](app/api/roads/snap/route.ts) — Roads API Snap to Roads BFF proxy.
+- [`app/api/routes/compute/route.ts`](app/api/routes/compute/route.ts) — Routes API v2 `computeRoutes` BFF proxy.
+- [`app/api/routes/matrix/route.ts`](app/api/routes/matrix/route.ts) — Routes API v2 `computeRouteMatrix` BFF proxy.
+- [`lib/fleet-data.ts`](lib/fleet-data.ts) — Dallas fleet telemetry dataset and geospatial/duration formatting utilities.
+- [`lib/server-maps.ts`](lib/server-maps.ts) — Server-side API key lookup and sanitized error responses.
+- [`lib/types.ts`](lib/types.ts) — Shared TypeScript domain models.
 
-- **NEVER** use `google.maps.Marker` or `@vis.gl/react-google-maps` `<Marker>` — always use `<AdvancedMarker>` / `AdvancedMarkerElement` with a `mapId`.
-- **NEVER** use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` — always use `PlaceAutocompleteElement`, `Place`, or `places:searchText`.
-- **NEVER** listen to retired `gmp-placeselect` — always listen to `gmp-select`.
-- **NEVER** use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` — always use Routes API v2 (`computeRoutes` / `computeRouteMatrix` or `Route.computeRoutes`).
-- **NEVER** use `PinElement.element` or `PinElement.glyph` — pass `PinElement` directly and use `glyphText` / `glyphSrc`.
-- **NEVER** use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-- **NEVER** install banned wrappers (`@react-google-maps/api`, `google-map-react`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, `@googlemaps/extended-component-library` `<gmpx-*>`).
-- **NEVER** call `routes.googleapis.com`, `places.googleapis.com`, or `roads.googleapis.com` directly from browser `fetch()` — route REST requests through `/api/...` Next.js Route Handlers.
-- **NEVER** hardcode API keys or use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`.
-- **NEVER** call `new Map()` in files that import `Map` from `@vis.gl/react-google-maps` (alias `Map as GoogleMap` and use `Record<string, T>`).
+## Strict Guardrails for Future Coding Agents
+
+1. **NEVER introduce deprecated Google Maps APIs:** Do not use `google.maps.Marker`, `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, `DirectionsService`, `DirectionsRenderer`, `DistanceMatrixService`, `google.maps.visualization.HeatmapLayer`, `google.maps.drawing`, `PinElement.element`, `PinElement.glyph`, or retired `gmp-placeselect`.
+2. **NEVER install banned wrapper packages:** Do not install `@vis.gl/react-google-maps`, `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
+3. **NEVER call CORS-restricted `googleapis.com` endpoints from client-side `fetch()`:** Always route REST calls through Next.js Route Handlers under `app/api/`.
+4. **NEVER hardcode API keys or use `innerHTML`:** Read keys exclusively from environment variables (`NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` / `GOOGLE_MAPS_API_KEY`), and build DOM nodes with `document.createElement()` and `.textContent`.
+5. **Preserve `@googlemaps/react` React 19 patterns:** Keep `<MapsSetup />` self-closing, wrap `<gmp-*>` elements in `<MapsLibraryLoader>` + `<MapsErrorBoundary>`, use camelCase JSX props (`mapId`, `internalUsageAttributionIds`), and pass module-scope/memoized object & callback references to custom elements.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -36,20 +47,20 @@ Future coding agents MUST NEVER introduce any of the following deprecated, disab
 ## Quick Reference Metadata (Auto-Extracted)
 
 - **Solution:** `logistics-and-routing` — Fleet Telematics, Road-Snapped GPS & Dispatch Dashboard (Logistics, Dispatch & Tracking)
-- **Framework:** `nextjs` (Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers))
+- **Framework:** `nextjs` (Next.js App Router + TypeScript (@googlemaps/react + Route Handlers))
 - **Transport Mode:** Full-Stack Server BFF
 - **API Key Tier:** Billed Google Cloud key required (Roads API)
 - **Environment Variable:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` in `.env.local`
-- **Detected JS Libraries:** `geometry`, `maps`, `marker`, `places`
+- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Geo Libraries:** None
 - **Server `/api/*` Proxy Routes:** `/api/places/search`, `/api/roads/snap`, `/api/routes/compute`, `/api/routes/matrix`
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/components/MapOverlays.tsx`](./src/components/MapOverlays.tsx)
-- **Places, Routes & Geo Services:** [`src/components/FleetDashboardClient.tsx`](./src/components/FleetDashboardClient.tsx), [`src/components/PlaceAutocompleteBox.tsx`](./src/components/PlaceAutocompleteBox.tsx)
-- **Backend API Proxy:** [`src/app/api/places/search/route.ts`](./src/app/api/places/search/route.ts), [`src/app/api/roads/snap/route.ts`](./src/app/api/roads/snap/route.ts), [`src/app/api/routes/compute/route.ts`](./src/app/api/routes/compute/route.ts), [`src/app/api/routes/matrix/route.ts`](./src/app/api/routes/matrix/route.ts)
-- **App Entry & Config:** [`next.config.ts`](./next.config.ts), [`src/app/page.tsx`](./src/app/page.tsx)
+- **Map & Markers:** [`components/DispatchMapCanvas.tsx`](./components/DispatchMapCanvas.tsx)
+- **Places, Routes & Geo Services:** [`components/FleetDispatchDashboard.tsx`](./components/FleetDispatchDashboard.tsx), [`components/HubAutocomplete.tsx`](./components/HubAutocomplete.tsx)
+- **Backend API Proxy:** [`app/api/places/search/route.ts`](./app/api/places/search/route.ts), [`app/api/roads/snap/route.ts`](./app/api/roads/snap/route.ts), [`app/api/routes/compute/route.ts`](./app/api/routes/compute/route.ts), [`app/api/routes/matrix/route.ts`](./app/api/routes/matrix/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./app/page.tsx), [`next.config.ts`](./next.config.ts)
 
 ### Verified Commands
 
@@ -68,5 +79,5 @@ npx next start --hostname 127.0.0.1 --port 4173
 
 - **Parent Solution:** [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../verification_report.md`](../verification_report.md)
 - **Catalog Routers:** [`../../AGENTS.md`](../../AGENTS.md) · [`../../BY_API.md`](../../BY_API.md) · [`../../BY_FRAMEWORK.md`](../../BY_FRAMEWORK.md) · [`../../INDEX.md`](../../INDEX.md)
-- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
+- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`react18-vite`](../react18-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
 <!-- END GMP-AGENT-REFERENCE -->

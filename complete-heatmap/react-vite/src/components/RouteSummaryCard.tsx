@@ -1,152 +1,108 @@
-import { useState } from 'react';
-import {
-  AlertCircle,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  Route as RouteIcon,
-  ShieldCheck,
-} from 'lucide-react';
-import type { EvacuationRouteState } from '../types/hazard';
+import { AlertTriangle, CheckCircle2, Route as RouteIcon, ShieldCheck } from 'lucide-react';
+import type { EvacuationRouteSummary } from '../types/hazard';
+import { formatDistance, formatDuration } from '../utils/geometry';
 
 interface RouteSummaryCardProps {
-  route: EvacuationRouteState | null;
-  routingLoading: boolean;
+  routeSummary: EvacuationRouteSummary | null;
+  routeLoading: boolean;
   routeError: string | null;
-  avoidFloodEnabled: boolean;
-  onToggleAvoidFlood: (enabled: boolean) => void;
+  avoidFloodZones: boolean;
+  onToggleAvoidFloodZones: () => void;
 }
 
 export function RouteSummaryCard({
-  route,
-  routingLoading,
+  routeSummary,
+  routeLoading,
   routeError,
-  avoidFloodEnabled,
-  onToggleAvoidFlood,
+  avoidFloodZones,
+  onToggleAvoidFloodZones,
 }: RouteSummaryCardProps) {
-  const [showSteps, setShowSteps] = useState(false);
-
   return (
     <section
       id="route-summary-card"
       data-testid="route-summary-card"
       className="sidebar-card"
-      aria-labelledby="route-panel-heading"
+      aria-label="Safe Shelter Evacuation Route Summary"
     >
       <div className="card-header">
         <div className="card-title-row">
-          <RouteIcon size={17} className="text-emerald" />
-          <h2 id="route-panel-heading">Evacuation Route Summary</h2>
+          <RouteIcon size={16} className="card-icon accent-emerald" />
+          <h2>Evacuation Route Summary</h2>
         </div>
 
-        <label className="avoid-toggle-label" htmlFor="avoid-flood-toggle">
+        <label className="switch-label" htmlFor="avoid-flood-toggle">
           <input
             id="avoid-flood-toggle"
             data-testid="avoid-flood-toggle"
             type="checkbox"
-            checked={avoidFloodEnabled}
-            onChange={(e) => onToggleAvoidFlood(e.target.checked)}
+            checked={avoidFloodZones}
+            onChange={onToggleAvoidFloodZones}
           />
           <span>Avoid Flood Zones</span>
         </label>
       </div>
 
-      {routingLoading && (
-        <div className="route-loading-box">
-          Computing flood-zone-safe evacuation route via Routes API...
-        </div>
-      )}
-
-      {routeError && !routingLoading && (
-        <div className="route-error-box" role="alert">
-          <AlertCircle size={15} />
+      {routeLoading ? (
+        <div className="loading-inline">Computing safest evacuation route via Routes API...</div>
+      ) : routeError ? (
+        <div className="error-inline" role="alert">
+          <AlertTriangle size={14} />
           <span>{routeError}</span>
         </div>
-      )}
-
-      {route && !routingLoading ? (
+      ) : routeSummary ? (
         <div className="route-details">
-          <div className="route-destination-name">{route.destination.displayName}</div>
-          <div className="route-destination-addr">{route.destination.formattedAddress}</div>
-
-          <div className="route-metrics-row">
-            <div className="route-metric">
-              <Clock size={14} className="text-sky" />
-              <span>
-                <strong>{route.durationText}</strong> ETA
-              </span>
+          <div className="route-endpoints">
+            <div className="endpoint-row">
+              <span className="endpoint-tag origin">FROM</span>
+              <span className="endpoint-text">{routeSummary.originLabel}</span>
             </div>
-            <div className="route-metric">
-              <RouteIcon size={14} className="text-sky" />
-              <span>
-                <strong>{route.distanceText}</strong>
-              </span>
+            <div className="endpoint-row">
+              <span className="endpoint-tag dest">TO</span>
+              <span className="endpoint-text">{routeSummary.shelter.name}</span>
             </div>
           </div>
 
-          <div
-            className={`route-safety-badge ${
-              route.intersectsFloodZone ? 'is-warning' : 'is-safe'
-            }`}
-          >
-            {route.intersectsFloodZone ? (
-              <>
-                <AlertCircle size={15} />
-                <span>
-                  Direct path crosses active flood zone — enable Avoid Flood Zones to detour.
-                </span>
-              </>
-            ) : route.bypassedFloodZone ? (
-              <>
-                <ShieldCheck size={15} />
-                <span>
-                  Flood-Zone Bypass Verified ({route.bypassWaypoints.length} perimeter via-waypoint)
-                </span>
-              </>
-            ) : (
-              <>
-                <CheckCircle2 size={15} />
-                <span>Clear Evacuation Corridor — No Flood Zone Intersections</span>
-              </>
-            )}
+          <div className="route-metrics">
+            <div className="metric-box">
+              <span className="metric-label">Est. Drive Time</span>
+              <span className="metric-value">{formatDuration(routeSummary.durationMillis)}</span>
+            </div>
+            <div className="metric-box">
+              <span className="metric-label">Route Distance</span>
+              <span className="metric-value">{formatDistance(routeSummary.distanceMeters)}</span>
+            </div>
           </div>
 
-          {route.steps.length > 0 && (
-            <div className="route-steps-section">
-              <button
-                type="button"
-                className="steps-toggle-btn"
-                onClick={() => setShowSteps((prev) => !prev)}
-              >
-                <span>Turn-by-Turn Instructions ({route.steps.length})</span>
-                {showSteps ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-              </button>
-
-              {showSteps && (
-                <ol className="route-steps-list">
-                  {route.steps.slice(0, 6).map((step, idx) => (
-                    <li key={`step-${idx}`}>
-                      <span className="step-text">{step.instruction}</span>
-                      {step.distance && (
-                        <span className="step-meta">
-                          {step.distance} {step.duration ? `(${step.duration})` : ''}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ol>
+          {routeSummary.remainingFloodIntersections.length === 0 ? (
+            <div className="bypass-badge safe">
+              {routeSummary.detourApplied ? (
+                <>
+                  <ShieldCheck size={15} />
+                  <span>
+                    Flood Zone Bypassed ({routeSummary.intersectionsDetected.join(', ')})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={15} />
+                  <span>Verified Clear of Active Flood Zones</span>
+                </>
               )}
+            </div>
+          ) : (
+            <div className="bypass-badge warn">
+              <AlertTriangle size={15} />
+              <span>
+                Crosses {routeSummary.remainingFloodIntersections.join(', ')}
+                {!routeSummary.avoidFloodEnabled ? ' (Bypass toggle is OFF)' : ' — perimeter detour partially clipped'}
+              </span>
             </div>
           )}
         </div>
       ) : (
-        !routingLoading &&
-        !routeError && (
-          <div className="empty-state-box">
-            Click <strong>Find Safe Shelter</strong> or select a shelter below to calculate a flood-avoiding evacuation route.
-          </div>
-        )
+        <div className="empty-state-box">
+          Click <strong>Find Safe Shelter</strong> or select <strong>Route Here</strong> on any nearby shelter below to compute an evacuation path.
+        </div>
       )}
     </section>
   );

@@ -1,366 +1,420 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
-import { Header } from './components/Header';
-import { RideshareMap } from './components/RideshareMap';
-import { Sidebar } from './components/Sidebar';
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  MapsLibraryLoader,
+  MapsSetup,
+  useMapsLibrary,
+} from '@googlemaps/react';
+import { MapsErrorBoundary } from './components/MapsErrorBoundary';
+import { RideshareHeader } from './components/RideshareHeader';
+import { RideshareMap } from './components/RideshareMap';
+import { TripSidebar } from './components/TripSidebar';
+import {
+  CANDIDATE_DRIVERS,
   SEED_DROPOFF_QUERY,
   SEED_PICKUP_QUERY,
-  SIMULATED_CANDIDATE_DRIVERS,
-} from './data/drivers';
-import {
-  computeDriverApproachRoute,
-  computeRideshareRoutes,
-  rankCandidateDrivers,
-  resolvePlaceByText,
-} from './services/mapsService';
+  calculateEcoSavings,
+  calculateFareEstimates,
+  computeDualTripRoutes,
+  evaluateClosestDriverAndApproach,
+  interpolateAlongPath,
+  resolvePlaceByQuery,
+} from './services/rideshareApi';
 import type {
   CandidateDriver,
-  DriverLiveState,
+  ComputedRouteOption,
+  DriverSimulationState,
   EmissionType,
+  FareTierId,
   ResolvedPlace,
-  RideTierId,
-  RouteComparisonResult,
-  RouteKind,
+  RouteVariant,
 } from './types/rideshare';
-import { buildPathMeasure, sampleAlongPath } from './utils/geometry';
 
-const INITIAL_DRIVER_STATE: DriverLiveState = {
-  driver: null,
-  phase: 'idle',
-  position: null,
-  heading: 0,
-  remainingSeconds: 0,
-  remainingMeters: 0,
-  progressPct: 0,
-  isPaused: false,
-  approachPath: [],
-  approachDurationMillis: 0,
-  approachDistanceMeters: 0,
+const API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
+
+const MAPS_OPTIONS = {
+  key: API_KEY,
+  v: 'weekly',
+  solutionChannel: 'gmp_git_agentsamples_v1.0.0',
+  language: 'en',
+  region: 'US',
 };
 
-const APPROACH_SIM_DURATION_MS = 9000;
-const BOARDING_PAUSE_MS = 1200;
-const TRIP_SIM_DURATION_MS = 22000;
+const LIBRARIES: (keyof google.maps.ImportLibraryMap)[] = [
+  'core',
+  'maps',
+  'marker',
+  'places',
+  'routes',
+  'geometry',
+];
 
-interface RideshareWorkspaceProps {
-  hasApiKey: boolean;
-}
+const EMPTY_SIMULATION: DriverSimulationState = {
+  phase: 'idle',
+  isPaused: false,
+  dispatchedDriver: null,
+  approachPath: [],
+  approachDurationSeconds: 0,
+  approachDistanceMeters: 0,
+  tripPath: [],
+  tripDurationSeconds: 0,
+  tripDistanceMeters: 0,
+  currentPosition: null,
+  currentHeading: 0,
+  remainingEtaSeconds: 0,
+  remainingDistanceMeters: 0,
+  progressPercent: 0,
+};
 
-function RideshareWorkspace({ hasApiKey }: RideshareWorkspaceProps) {
+function RideshareWorkspace() {
   const placesLib = useMapsLibrary('places');
   const routesLib = useMapsLibrary('routes');
-  useMapsLibrary('geometry');
+  const geometryLib = useMapsLibrary('geometry');
 
-  const [pickupText, setPickupText] = useState(SEED_PICKUP_QUERY);
-  const [dropoffText, setDropoffText] = useState(SEED_DROPOFF_QUERY);
+  const placesLibRef = useRef(placesLib);
+  const routesLibRef = useRef(routesLib);
+  const geometryLibRef = useRef(geometryLib);
+  placesLibRef.current = placesLib;
+  routesLibRef.current = routesLib;
+  geometryLibRef.current = geometryLib;
+
   const [pickup, setPickup] = useState<ResolvedPlace | null>(null);
   const [dropoff, setDropoff] = useState<ResolvedPlace | null>(null);
-
   const [emissionType, setEmissionType] = useState<EmissionType>('HYBRID');
-  const [selectedRouteKind, setSelectedRouteKind] =
-    useState<RouteKind>('fastest');
-  const [selectedTier, setSelectedTier] = useState<RideTierId>('economy');
-  const [routeComparison, setRouteComparison] =
-    useState<RouteComparisonResult | null>(null);
-  const [isLoadingRoutes, setIsLoadingRoutes] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [selectedRouteVariant, setSelectedRouteVariant] =
+    useState<RouteVariant>('eco');
+  const [selectedFareTier, setSelectedFareTier] = useState<FareTierId>('green');
 
-  const [candidateDrivers, setCandidateDrivers] = useState<CandidateDriver[]>(
-    SIMULATED_CANDIDATE_DRIVERS
+  const [fastestRoute, setFastestRoute] = useState<ComputedRouteOption | null>(
+    null,
   );
-  const [driverState, setDriverState] =
-    useState<DriverLiveState>(INITIAL_DRIVER_STATE);
+  const [ecoRoute, setEcoRoute] = useState<ComputedRouteOption | null>(null);
+  const [candidateDrivers, setCandidateDrivers] =
+    useState<CandidateDriver[]>(CANDIDATE_DRIVERS);
+  const [simulation, setSimulation] =
+    useState<DriverSimulationState>(EMPTY_SIMULATION);
 
-  const simRef = useRef<{
+  const [isLoadingRoutes, setIsLoadingRoutes] = useState<boolean>(true);
+  const [routeError, setRouteError] = useState<string | null>(null);
+
+  const driverMarkerRef =
+    useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
+  const driverArrowRef = useRef<HTMLDivElement | null>(null);
+
+  const didSeedRef = useRef(false);
+  const requestCounterRef = useRef(0);
+
+  // Simulation timing refs for smooth 60fps animation without camera resets
+  const simMetaRef = useRef<{
     active: boolean;
-    isPaused: boolean;
+    paused: boolean;
+    runId: number;
+    phase: DriverSimulationState['phase'];
     elapsedMs: number;
-    lastTickTs: number | null;
-    approachPath: google.maps.LatLngLiteral[];
-    approachDurationSec: number;
-    tripPath: google.maps.LatLngLiteral[];
-    tripDurationSec: number;
-    driver: CandidateDriver | null;
+    approachAnimMs: number;
+    dwellAnimMs: number;
+    tripAnimMs: number;
+    approachPath: DriverSimulationState['approachPath'];
+    approachDurationSeconds: number;
+    approachDistanceMeters: number;
+    tripPath: DriverSimulationState['tripPath'];
+    tripDurationSeconds: number;
+    tripDistanceMeters: number;
+    dispatchedDriver: CandidateDriver | null;
   }>({
     active: false,
-    isPaused: false,
+    paused: false,
+    runId: 0,
+    phase: 'idle',
     elapsedMs: 0,
-    lastTickTs: null,
+    approachAnimMs: 14_000,
+    dwellAnimMs: 1_500,
+    tripAnimMs: 24_000,
     approachPath: [],
-    approachDurationSec: 180,
+    approachDurationSeconds: 0,
+    approachDistanceMeters: 0,
     tripPath: [],
-    tripDurationSec: 1200,
-    driver: null,
+    tripDurationSeconds: 0,
+    tripDistanceMeters: 0,
+    dispatchedDriver: null,
   });
 
-  const seededRef = useRef(false);
-
-  // Pre-seed Los Angeles pickup & drop-off locations on initial load
+  // 1. Pre-seed Los Angeles pickup & drop-off via Places API (New)
   useEffect(() => {
-    if (!hasApiKey || !placesLib || seededRef.current) {
-      return;
-    }
-    seededRef.current = true;
-    let cancelled = false;
+    if (didSeedRef.current) return;
+    didSeedRef.current = true;
 
-    void (async () => {
+    let cancelled = false;
+    (async () => {
       try {
         const [resolvedPickup, resolvedDropoff] = await Promise.all([
-          resolvePlaceByText(placesLib, SEED_PICKUP_QUERY),
-          resolvePlaceByText(placesLib, SEED_DROPOFF_QUERY),
+          resolvePlaceByQuery(SEED_PICKUP_QUERY, placesLibRef.current),
+          resolvePlaceByQuery(SEED_DROPOFF_QUERY, placesLibRef.current),
         ]);
         if (cancelled) return;
-        if (resolvedPickup) {
-          setPickup(resolvedPickup);
-          setPickupText(resolvedPickup.address || resolvedPickup.name);
-        }
-        if (resolvedDropoff) {
-          setDropoff(resolvedDropoff);
-          setDropoffText(resolvedDropoff.address || resolvedDropoff.name);
-        }
+        setPickup(resolvedPickup);
+        setDropoff(resolvedDropoff);
       } catch (err) {
-        if (!cancelled) {
-          setErrorMessage(
-            err instanceof Error
-              ? err.message
-              : 'Failed to resolve pre-seeded Los Angeles locations.'
-          );
-        }
+        if (cancelled) return;
+        setRouteError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to resolve initial Los Angeles locations.',
+        );
+        setIsLoadingRoutes(false);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [hasApiKey, placesLib]);
+  }, []);
 
-  // Compute Fastest & Eco-Friendly routes whenever pickup, drop-off, or emissionType changes
+  const startDriverDispatch = useCallback(
+    (
+      driver: CandidateDriver,
+      approach: ComputedRouteOption,
+      trip: ComputedRouteOption,
+    ) => {
+      const firstPos = approach.path[0] ?? driver.location;
+      const initialInterp = interpolateAlongPath(
+        approach.path,
+        0,
+        geometryLibRef.current,
+      );
+
+      const nextRunId = simMetaRef.current.runId + 1;
+      simMetaRef.current = {
+        active: true,
+        paused: false,
+        runId: nextRunId,
+        phase: 'approaching_pickup',
+        elapsedMs: 0,
+        approachAnimMs: 14_000,
+        dwellAnimMs: 1_500,
+        tripAnimMs: 24_000,
+        approachPath: approach.path,
+        approachDurationSeconds: approach.durationSeconds,
+        approachDistanceMeters: approach.distanceMeters,
+        tripPath: trip.path,
+        tripDurationSeconds: trip.durationSeconds,
+        tripDistanceMeters: trip.distanceMeters,
+        dispatchedDriver: driver,
+      };
+
+      setSimulation({
+        phase: 'approaching_pickup',
+        isPaused: false,
+        dispatchedDriver: driver,
+        approachPath: approach.path,
+        approachDurationSeconds: approach.durationSeconds,
+        approachDistanceMeters: approach.distanceMeters,
+        tripPath: trip.path,
+        tripDurationSeconds: trip.durationSeconds,
+        tripDistanceMeters: trip.distanceMeters,
+        currentPosition: firstPos,
+        currentHeading: initialInterp.heading,
+        remainingEtaSeconds: approach.durationSeconds,
+        remainingDistanceMeters: approach.distanceMeters,
+        progressPercent: 0,
+      });
+    },
+    [],
+  );
+
+  // 2. Compute dual Fastest vs. Eco-Friendly routes + candidate driver Route Matrix on primitive deps
+  const pickupKey = pickup
+    ? `${pickup.id}:${pickup.location.lat.toFixed(5)},${pickup.location.lng.toFixed(5)}`
+    : '';
+  const dropoffKey = dropoff
+    ? `${dropoff.id}:${dropoff.location.lat.toFixed(5)},${dropoff.location.lng.toFixed(5)}`
+    : '';
+
+  const selectedRouteVariantRef = useRef(selectedRouteVariant);
+  selectedRouteVariantRef.current = selectedRouteVariant;
+
   useEffect(() => {
-    if (!hasApiKey || !routesLib || !pickup || !dropoff) {
-      return;
-    }
-    let cancelled = false;
+    if (!pickup || !dropoff) return;
+    const reqId = ++requestCounterRef.current;
     setIsLoadingRoutes(true);
-    setErrorMessage(null);
+    setRouteError(null);
 
-    void (async () => {
+    (async () => {
       try {
-        const result = await computeRideshareRoutes(
-          routesLib,
-          pickup.location,
-          dropoff.location,
-          emissionType
+        const [dualRoutes, driverEval] = await Promise.all([
+          computeDualTripRoutes(
+            pickup.location,
+            dropoff.location,
+            emissionType,
+            routesLibRef.current,
+            geometryLibRef.current,
+          ),
+          evaluateClosestDriverAndApproach(
+            CANDIDATE_DRIVERS,
+            pickup.location,
+            routesLibRef.current,
+            geometryLibRef.current,
+          ),
+        ]);
+
+        if (reqId !== requestCounterRef.current) return;
+
+        setFastestRoute(dualRoutes.fastest);
+        setEcoRoute(dualRoutes.eco);
+        setCandidateDrivers(driverEval.evaluatedDrivers);
+
+        const activeTrip =
+          selectedRouteVariantRef.current === 'eco'
+            ? dualRoutes.eco
+            : dualRoutes.fastest;
+        startDriverDispatch(
+          driverEval.closestDriver,
+          driverEval.approachRoute,
+          activeTrip,
         );
-        if (!cancelled) {
-          setRouteComparison(result);
-        }
       } catch (err) {
-        if (!cancelled) {
-          setErrorMessage(
-            err instanceof Error
-              ? err.message
-              : 'Failed to compute routes via Routes API.'
-          );
-        }
+        if (reqId !== requestCounterRef.current) return;
+        setRouteError(
+          err instanceof Error
+            ? err.message
+            : 'Route calculation failed. Check your API key and enabled APIs.',
+        );
       } finally {
-        if (!cancelled) {
+        if (reqId === requestCounterRef.current) {
           setIsLoadingRoutes(false);
         }
       }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickupKey, dropoffKey, emissionType, startDriverDispatch]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [hasApiKey, routesLib, pickup, dropoff, emissionType]);
-
-  const activeRoute = useMemo(() => {
-    if (!routeComparison) return null;
-    return selectedRouteKind === 'eco'
-      ? routeComparison.eco
-      : routeComparison.fastest;
-  }, [routeComparison, selectedRouteKind]);
-
-  const startDriverSimulation = useCallback(
-    async (
-      driver: CandidateDriver,
-      pickupLocation: google.maps.LatLngLiteral,
-      tripRoutePath: google.maps.LatLngLiteral[],
-      tripDurationMillis: number
-    ) => {
-      if (!routesLib || tripRoutePath.length < 2) return;
-
-      const approach = await computeDriverApproachRoute(
-        routesLib,
-        driver.initialLocation,
-        pickupLocation
-      );
-
-      const approachDurationSec = Math.max(
-        30,
-        Math.round(approach.durationMillis / 1000)
-      );
-      const tripDurationSec = Math.max(
-        60,
-        Math.round(tripDurationMillis / 1000)
-      );
-
-      simRef.current = {
-        active: true,
-        isPaused: false,
-        elapsedMs: 0,
-        lastTickTs: performance.now(),
-        approachPath: approach.path,
-        approachDurationSec,
-        tripPath: tripRoutePath,
-        tripDurationSec,
-        driver,
-      };
-
-      setDriverState({
-        driver,
-        phase: 'en_route_pickup',
-        position: approach.path[0] ?? driver.initialLocation,
-        heading: 0,
-        remainingSeconds: approachDurationSec,
-        remainingMeters: approach.distanceMeters,
-        progressPct: 0,
-        isPaused: false,
-        approachPath: approach.path,
-        approachDurationMillis: approach.durationMillis,
-        approachDistanceMeters: approach.distanceMeters,
-      });
-    },
-    [routesLib]
-  );
-
-  // Rank nearby drivers via RouteMatrix & auto-dispatch when pickup and route are ready
+  // Update active trip path in simulation when user toggles Fastest vs. Eco route
   useEffect(() => {
-    if (!hasApiKey || !routesLib || !pickup || !activeRoute) {
-      return;
-    }
-    let cancelled = false;
+    const chosen = selectedRouteVariant === 'eco' ? ecoRoute : fastestRoute;
+    if (!chosen) return;
+    simMetaRef.current.tripPath = chosen.path;
+    simMetaRef.current.tripDurationSeconds = chosen.durationSeconds;
+    simMetaRef.current.tripDistanceMeters = chosen.distanceMeters;
+  }, [selectedRouteVariant, fastestRoute, ecoRoute]);
 
-    void (async () => {
-      try {
-        const ranked = await rankCandidateDrivers(
-          routesLib,
-          SIMULATED_CANDIDATE_DRIVERS,
-          pickup.location
-        );
-        if (cancelled) return;
-        setCandidateDrivers(ranked);
-        if (ranked[0]) {
-          await startDriverSimulation(
-            ranked[0],
-            pickup.location,
-            activeRoute.path,
-            activeRoute.durationMillis
-          );
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setErrorMessage(
-            err instanceof Error
-              ? err.message
-              : 'Failed to evaluate nearby drivers.'
-          );
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [hasApiKey, routesLib, pickup, activeRoute, startDriverSimulation]);
-
-  // Smooth 60fps requestAnimationFrame driver movement along approach + trip polylines
+  // 3. Smooth 60fps requestAnimationFrame loop for driver marker + periodic ETA state sync
   useEffect(() => {
     let rafId = 0;
+    let lastFrameTime = performance.now();
+    let lastStateSyncTime = 0;
 
     const tick = (now: number) => {
-      const sim = simRef.current;
-      if (sim.active && sim.driver && !sim.isPaused) {
-        if (sim.lastTickTs === null) {
-          sim.lastTickTs = now;
-        }
-        const delta = Math.min(100, Math.max(0, now - sim.lastTickTs));
-        sim.lastTickTs = now;
-        sim.elapsedMs += delta;
+      const dt = Math.min(100, now - lastFrameTime);
+      lastFrameTime = now;
 
-        const totalSimMs =
-          APPROACH_SIM_DURATION_MS + BOARDING_PAUSE_MS + TRIP_SIM_DURATION_MS;
+      const meta = simMetaRef.current;
+      if (meta.active && !meta.paused && meta.phase !== 'completed') {
+        meta.elapsedMs += dt;
 
-        if (sim.elapsedMs < APPROACH_SIM_DURATION_MS) {
-          const progress = sim.elapsedMs / APPROACH_SIM_DURATION_MS;
-          const measure = buildPathMeasure(sim.approachPath);
-          const sample = sampleAlongPath(measure, progress);
-          const remainingSeconds = Math.max(
-            0,
-            Math.round(sim.approachDurationSec * (1 - progress))
+        const { approachAnimMs, dwellAnimMs, tripAnimMs } = meta;
+        const totalAnimMs = approachAnimMs + dwellAnimMs + tripAnimMs;
+
+        let nextPhase: DriverSimulationState['phase'] = 'approaching_pickup';
+        let pos = meta.dispatchedDriver?.location ?? null;
+        let heading = 0;
+        let remainingEtaSeconds = 0;
+        let remainingDistanceMeters = 0;
+        let progressPercent = 0;
+
+        if (meta.elapsedMs < approachAnimMs) {
+          nextPhase = 'approaching_pickup';
+          const frac = meta.elapsedMs / approachAnimMs;
+          const interp = interpolateAlongPath(
+            meta.approachPath,
+            frac,
+            geometryLibRef.current,
           );
-
-          setDriverState((prev) => ({
-            ...prev,
-            phase: 'en_route_pickup',
-            position: sample.position,
-            heading: sample.heading,
-            remainingSeconds,
-            remainingMeters: sample.remainingMeters,
-            progressPct: (sim.elapsedMs / totalSimMs) * 100,
-          }));
-        } else if (
-          sim.elapsedMs <
-          APPROACH_SIM_DURATION_MS + BOARDING_PAUSE_MS
-        ) {
-          const pickupPos =
-            sim.tripPath[0] ??
-            sim.approachPath[sim.approachPath.length - 1] ??
-            sim.driver.initialLocation;
-          setDriverState((prev) => ({
-            ...prev,
-            phase: 'arrived_pickup',
-            position: pickupPos,
-            remainingSeconds: sim.tripDurationSec,
-            remainingMeters: buildPathMeasure(sim.tripPath).totalMeters,
-            progressPct: (sim.elapsedMs / totalSimMs) * 100,
-          }));
-        } else if (sim.elapsedMs < totalSimMs) {
-          const tripElapsed =
-            sim.elapsedMs - APPROACH_SIM_DURATION_MS - BOARDING_PAUSE_MS;
-          const progress = tripElapsed / TRIP_SIM_DURATION_MS;
-          const measure = buildPathMeasure(sim.tripPath);
-          const sample = sampleAlongPath(measure, progress);
-          const remainingSeconds = Math.max(
-            0,
-            Math.round(sim.tripDurationSec * (1 - progress))
+          pos = interp.position;
+          heading = interp.heading;
+          remainingEtaSeconds = Math.max(
+            1,
+            Math.round(meta.approachDurationSeconds * (1 - frac)),
           );
-
-          setDriverState((prev) => ({
-            ...prev,
-            phase: 'in_trip',
-            position: sample.position,
-            heading: sample.heading,
-            remainingSeconds,
-            remainingMeters: sample.remainingMeters,
-            progressPct: (sim.elapsedMs / totalSimMs) * 100,
-          }));
+          remainingDistanceMeters = Math.max(
+            0,
+            Math.round(meta.approachDistanceMeters * (1 - frac)),
+          );
+          progressPercent = Math.round((meta.elapsedMs / totalAnimMs) * 100);
+        } else if (meta.elapsedMs < approachAnimMs + dwellAnimMs) {
+          nextPhase = 'arrived_pickup';
+          const interp = interpolateAlongPath(
+            meta.approachPath,
+            1,
+            geometryLibRef.current,
+          );
+          pos = interp.position;
+          heading = interp.heading;
+          remainingEtaSeconds = 0;
+          remainingDistanceMeters = 0;
+          progressPercent = Math.round((meta.elapsedMs / totalAnimMs) * 100);
+        } else if (meta.elapsedMs < totalAnimMs) {
+          nextPhase = 'en_route_dropoff';
+          const tripElapsed = meta.elapsedMs - (approachAnimMs + dwellAnimMs);
+          const frac = tripElapsed / tripAnimMs;
+          const interp = interpolateAlongPath(
+            meta.tripPath,
+            frac,
+            geometryLibRef.current,
+          );
+          pos = interp.position;
+          heading = interp.heading;
+          remainingEtaSeconds = Math.max(
+            1,
+            Math.round(meta.tripDurationSeconds * (1 - frac)),
+          );
+          remainingDistanceMeters = Math.max(
+            0,
+            Math.round(meta.tripDistanceMeters * (1 - frac)),
+          );
+          progressPercent = Math.round((meta.elapsedMs / totalAnimMs) * 100);
         } else {
-          const finalPos =
-            sim.tripPath[sim.tripPath.length - 1] ?? sim.driver.initialLocation;
-          sim.active = false;
-          setDriverState((prev) => ({
+          nextPhase = 'completed';
+          const interp = interpolateAlongPath(
+            meta.tripPath,
+            1,
+            geometryLibRef.current,
+          );
+          pos = interp.position;
+          heading = interp.heading;
+          remainingEtaSeconds = 0;
+          remainingDistanceMeters = 0;
+          progressPercent = 100;
+          meta.active = false;
+        }
+
+        const phaseChanged = meta.phase !== nextPhase;
+        meta.phase = nextPhase;
+
+        // Direct DOM mutation for 60fps smooth gliding without full React tree re-renders
+        if (pos && driverMarkerRef.current) {
+          driverMarkerRef.current.position = pos;
+        }
+        if (driverArrowRef.current) {
+          driverArrowRef.current.style.transform = `rotate(${heading}deg)`;
+        }
+
+        if (phaseChanged || now - lastStateSyncTime >= 250 || nextPhase === 'completed') {
+          lastStateSyncTime = now;
+          setSimulation((prev) => ({
             ...prev,
-            phase: 'completed',
-            position: finalPos,
-            remainingSeconds: 0,
-            remainingMeters: 0,
-            progressPct: 100,
+            phase: nextPhase,
+            currentPosition: pos ?? prev.currentPosition,
+            currentHeading: heading,
+            remainingEtaSeconds,
+            remainingDistanceMeters,
+            progressPercent,
           }));
         }
-      } else {
-        sim.lastTickTs = now;
       }
 
       rafId = requestAnimationFrame(tick);
@@ -370,113 +424,137 @@ function RideshareWorkspace({ hasApiKey }: RideshareWorkspaceProps) {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const handlePickupSelect = useCallback((place: ResolvedPlace) => {
-    setPickup(place);
-    setPickupText(place.address || place.name);
-    setErrorMessage(null);
-  }, []);
-
-  const handleDropoffSelect = useCallback((place: ResolvedPlace) => {
-    setDropoff(place);
-    setDropoffText(place.address || place.name);
-    setErrorMessage(null);
-  }, []);
-
   const handleSwapLocations = useCallback(() => {
-    setPickup(dropoff);
-    setDropoff(pickup);
-    setPickupText(dropoffText);
-    setDropoffText(pickupText);
-  }, [pickup, dropoff, pickupText, dropoffText]);
-
-  const handleSelectPreset = useCallback(
-    async (pickupQuery: string, dropoffQuery: string) => {
-      if (!placesLib) return;
-      setErrorMessage(null);
-      try {
-        const [p, d] = await Promise.all([
-          resolvePlaceByText(placesLib, pickupQuery),
-          resolvePlaceByText(placesLib, dropoffQuery),
-        ]);
-        if (p) {
-          setPickup(p);
-          setPickupText(p.address || p.name);
-        }
-        if (d) {
-          setDropoff(d);
-          setDropoffText(d.address || d.name);
-        }
-      } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : 'Failed to load preset trip.'
-        );
-      }
-    },
-    [placesLib]
-  );
+    if (!pickup || !dropoff) return;
+    const prevPickup = pickup;
+    const prevDropoff = dropoff;
+    setPickup(prevDropoff);
+    setDropoff(prevPickup);
+  }, [pickup, dropoff]);
 
   const handleDispatchDriver = useCallback(() => {
-    if (!pickup || !activeRoute || !candidateDrivers[0]) return;
-    void startDriverSimulation(
-      candidateDrivers[0],
-      pickup.location,
-      activeRoute.path,
-      activeRoute.durationMillis
+    const closest = candidateDrivers[0];
+    const trip =
+      (selectedRouteVariant === 'eco' ? ecoRoute : fastestRoute) ?? fastestRoute;
+    if (!closest || !trip) return;
+
+    startDriverDispatch(
+      closest,
+      {
+        variant: 'fastest',
+        routeLabels: [],
+        distanceMeters:
+          simulation.approachDistanceMeters || closest.matrixDistanceMeters || 1500,
+        durationSeconds:
+          simulation.approachDurationSeconds || closest.matrixDurationSeconds || 180,
+        staticDurationSeconds:
+          simulation.approachDurationSeconds || closest.matrixDurationSeconds || 180,
+        encodedPolyline: '',
+        path:
+          simulation.approachPath.length > 1
+            ? simulation.approachPath
+            : [closest.location, pickup?.location ?? closest.location],
+        fuelConsumptionMicroliters: null,
+        distanceText: '',
+        durationText: '',
+      },
+      trip,
     );
-  }, [pickup, activeRoute, candidateDrivers, startDriverSimulation]);
+  }, [
+    candidateDrivers,
+    selectedRouteVariant,
+    ecoRoute,
+    fastestRoute,
+    startDriverDispatch,
+    simulation.approachDistanceMeters,
+    simulation.approachDurationSeconds,
+    simulation.approachPath,
+    pickup,
+  ]);
 
   const handleToggleSimulation = useCallback(() => {
-    const nextPaused = !simRef.current.isPaused;
-    simRef.current.isPaused = nextPaused;
-    simRef.current.lastTickTs = performance.now();
-    setDriverState((prev) => ({
-      ...prev,
-      isPaused: nextPaused,
-    }));
+    const nextPaused = !simMetaRef.current.paused;
+    simMetaRef.current.paused = nextPaused;
+    setSimulation((prev) => ({ ...prev, isPaused: nextPaused }));
   }, []);
+
+  const handleSelectFareTier = useCallback((tier: FareTierId) => {
+    setSelectedFareTier(tier);
+    if (tier === 'green') {
+      setSelectedRouteVariant('eco');
+      setEmissionType('ELECTRIC');
+    }
+  }, []);
+
+  const activeRoute = useMemo(() => {
+    if (selectedRouteVariant === 'eco' && ecoRoute) return ecoRoute;
+    return fastestRoute ?? ecoRoute;
+  }, [selectedRouteVariant, ecoRoute, fastestRoute]);
+
+  const ecoSavings = useMemo(() => {
+    if (!fastestRoute || !ecoRoute) return null;
+    return calculateEcoSavings(fastestRoute, ecoRoute, emissionType);
+  }, [fastestRoute, ecoRoute, emissionType]);
+
+  const fares = useMemo(() => {
+    if (!activeRoute || !ecoSavings) return [];
+    const pickupEta =
+      candidateDrivers[0]?.matrixDurationSeconds ??
+      simulation.approachDurationSeconds ??
+      240;
+    return calculateFareEstimates(activeRoute, ecoSavings, pickupEta);
+  }, [
+    activeRoute,
+    ecoSavings,
+    candidateDrivers,
+    simulation.approachDurationSeconds,
+  ]);
 
   return (
     <div className="app-shell">
-      <Header
+      <RideshareHeader
         pickup={pickup}
         dropoff={dropoff}
-        driverPhase={driverState.phase}
-        isPaused={driverState.isPaused}
+        selectedRouteVariant={selectedRouteVariant}
+        dispatchPhase={simulation.phase}
+        hasApiKey={Boolean(API_KEY)}
       />
 
-      <main className="app-main">
-        <Sidebar
-          pickupText={pickupText}
-          dropoffText={dropoffText}
-          onPickupSelect={handlePickupSelect}
-          onDropoffSelect={handleDropoffSelect}
+      <main className="workspace">
+        <TripSidebar
+          pickup={pickup}
+          dropoff={dropoff}
+          onPickupSelect={setPickup}
+          onDropoffSelect={setDropoff}
           onSwapLocations={handleSwapLocations}
-          onSelectPreset={handleSelectPreset}
-          routeComparison={routeComparison}
-          selectedRouteKind={selectedRouteKind}
-          onSelectRoute={setSelectedRouteKind}
           emissionType={emissionType}
-          onChangeEmissionType={setEmissionType}
-          selectedTier={selectedTier}
-          onSelectTier={setSelectedTier}
+          onEmissionTypeChange={setEmissionType}
+          fastestRoute={fastestRoute}
+          ecoRoute={ecoRoute}
+          selectedRouteVariant={selectedRouteVariant}
+          onSelectRouteVariant={setSelectedRouteVariant}
+          ecoSavings={ecoSavings}
+          fares={fares}
+          selectedFareTier={selectedFareTier}
+          onSelectFareTier={handleSelectFareTier}
           candidateDrivers={candidateDrivers}
-          driverState={driverState}
+          simulation={simulation}
           onDispatchDriver={handleDispatchDriver}
           onToggleSimulation={handleToggleSimulation}
           isLoadingRoutes={isLoadingRoutes}
-          errorMessage={errorMessage}
-          onAutocompleteError={setErrorMessage}
+          routeError={routeError}
         />
 
         <RideshareMap
           pickup={pickup}
           dropoff={dropoff}
-          routeComparison={routeComparison}
-          selectedRouteKind={selectedRouteKind}
-          onSelectRoute={setSelectedRouteKind}
+          fastestRoute={fastestRoute}
+          ecoRoute={ecoRoute}
+          selectedRouteVariant={selectedRouteVariant}
           candidateDrivers={candidateDrivers}
-          driverState={driverState}
-          hasApiKey={hasApiKey}
+          simulation={simulation}
+          driverMarkerRef={driverMarkerRef}
+          driverArrowRef={driverArrowRef}
         />
       </main>
     </div>
@@ -484,23 +562,24 @@ function RideshareWorkspace({ hasApiKey }: RideshareWorkspaceProps) {
 }
 
 export function App() {
-  const apiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
-  const hasApiKey =
-    apiKey.length > 0 && apiKey !== 'your_google_maps_api_key_here';
-
-  if (!hasApiKey) {
-    return <RideshareWorkspace hasApiKey={false} />;
-  }
-
   return (
-    <APIProvider
-      apiKey={apiKey}
-      libraries={['core', 'maps', 'marker', 'places', 'routes', 'geometry']}
-      language="en"
-      region="US"
-    >
-      <RideshareWorkspace hasApiKey={true} />
-    </APIProvider>
+    <>
+      <MapsSetup options={MAPS_OPTIONS} />
+      <MapsErrorBoundary>
+        <MapsLibraryLoader
+          libraries={LIBRARIES}
+          fallback={
+            <div className="app-loading-shell">
+              <div className="app-loading-card">
+                Loading Los Angeles Rideshare &amp; Dispatch Map...
+              </div>
+            </div>
+          }
+        >
+          <RideshareWorkspace />
+        </MapsLibraryLoader>
+      </MapsErrorBoundary>
+    </>
   );
 }
 

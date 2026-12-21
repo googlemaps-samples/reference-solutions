@@ -1,107 +1,97 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { getServerMapsApiKey } from '@/lib/gmp-server';
-import {
-  buildElevationSummary,
-  decodePolyline,
-  downsamplePath,
-  encodePolyline,
-  type RawElevationResult,
-} from '@/lib/polyline';
+import { decodePolyline, encodePolyline } from '@/lib/polyline';
+import type { LatLngPoint } from '@/types/route';
 
-const ELEVATION_API_URL = 'https://maps.googleapis.com/maps/api/elevation/json';
+export const dynamic = 'force-dynamic';
 
-interface ElevationProfileBody {
+interface ElevationRequestBody {
   encodedPolyline?: string;
+  path?: LatLngPoint[];
   samples?: number;
 }
 
-interface UpstreamElevationResponse {
-  status: string;
-  error_message?: string;
-  results?: Array<{
-    elevation: number;
-    location: { lat: number; lng: number };
-    resolution?: number;
-  }>;
-}
-
-export async function POST(req: NextRequest) {
+export async function POST(request: Request) {
   const apiKey = getServerMapsApiKey();
   if (!apiKey) {
     return NextResponse.json(
-      {
-        error:
-          'Google Maps API key is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY in .env.local.',
-      },
-      { status: 503 }
+      { error: 'Google Maps API key is not configured on the server.' },
+      { status: 503 },
     );
   }
 
-  let body: ElevationProfileBody;
+  let body: ElevationRequestBody;
   try {
-    body = (await req.json()) as ElevationProfileBody;
+    body = (await request.json()) as ElevationRequestBody;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
-  const encodedPolyline = body.encodedPolyline?.trim();
-  const samples = Math.min(Math.max(Number(body.samples || 64), 8), 128);
+  const samples = Math.min(Math.max(Number(body.samples ?? 64), 8), 128);
+  let encodedForElevation = body.encodedPolyline?.trim() ?? '';
 
-  if (!encodedPolyline) {
+  if (encodedForElevation) {
+    const decoded = decodePolyline(encodedForElevation);
+    if (decoded.length > 350) {
+      encodedForElevation = encodePolyline(decoded, 350);
+    }
+  } else if (Array.isArray(body.path) && body.path.length >= 2) {
+    encodedForElevation = encodePolyline(body.path, 350);
+  }
+
+  if (!encodedForElevation) {
     return NextResponse.json(
-      { error: 'encodedPolyline is required.' },
-      { status: 400 }
+      { error: 'Either encodedPolyline or path with >= 2 points is required.' },
+      { status: 400 },
     );
   }
 
+  const url = new URL('https://maps.googleapis.com/maps/api/elevation/json');
+  url.searchParams.set('path', `enc:${encodedForElevation}`);
+  url.searchParams.set('samples', String(samples));
+  url.searchParams.set('key', apiKey);
+
   try {
-    // Decode and downsample to <= 180 points so we never exceed Elevation API's 512-point limit
-    const decoded = decodePolyline(encodedPolyline);
-    if (decoded.length < 2) {
-      return NextResponse.json(
-        { error: 'Polyline must contain at least 2 points.' },
-        { status: 400 }
-      );
-    }
-
-    const safePath = downsamplePath(decoded, 180);
-    const safeEncoded = encodePolyline(safePath);
-
-    const url = new URL(ELEVATION_API_URL);
-    url.searchParams.set('path', `enc:${safeEncoded}`);
-    url.searchParams.set('samples', String(samples));
-    url.searchParams.set('key', apiKey);
-
-    const upstreamRes = await fetch(url.toString(), {
+    const upstreamResponse = await fetch(url.toString(), {
       method: 'GET',
       cache: 'no-store',
     });
 
-    const data = (await upstreamRes.json()) as UpstreamElevationResponse;
-
-    if (!upstreamRes.ok || data.status !== 'OK' || !data.results?.length) {
+    const payload = await upstreamResponse.json();
+    if (!upstreamResponse.ok || payload?.status !== 'OK') {
       return NextResponse.json(
         {
           error:
-            data.error_message ||
-            `Elevation API returned status: ${data.status || upstreamRes.status}`,
-          status: data.status || 'ERROR',
+            payload?.error_message ??
+            `Elevation API returned status ${payload?.status ?? upstreamResponse.status}.`,
+          status: payload?.status,
         },
-        { status: upstreamRes.ok ? 502 : upstreamRes.status }
+        { status: upstreamResponse.ok ? 400 : upstreamResponse.status },
       );
     }
 
-    const rawResults: RawElevationResult[] = data.results.map((r) => ({
-      elevation: r.elevation,
-      location: r.location,
-      resolution: r.resolution,
-    }));
+    const trimmedResults = Array.isArray(payload.results)
+      ? payload.results.map(
+          (item: {
+            elevation: number;
+            location: { lat: number; lng: number };
+            resolution?: number;
+          }) => ({
+            elevation: item.elevation,
+            location: item.location,
+            resolution: item.resolution ?? 0,
+          }),
+        )
+      : [];
 
-    const summary = buildElevationSummary(rawResults, 'bff');
-    return NextResponse.json(summary);
+    return NextResponse.json({
+      status: 'OK',
+      results: trimmedResults,
+    });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Unexpected server error.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Failed to reach Elevation API.' },
+      { status: 502 },
+    );
   }
 }

@@ -1,251 +1,271 @@
 import { useState } from 'react';
 import {
-  BedDouble,
+  Building2,
+  Camera,
   Check,
-  Compass,
+  Clock,
   ExternalLink,
-  Eye,
-  Landmark,
   MapPin,
   Plus,
   Star,
   Utensils,
 } from 'lucide-react';
-import type {
-  DiscoveryCategory,
-  ItineraryDay,
-  PlaceItem,
-} from '../types/itinerary';
-import { formatPriceLevel, getTodayHoursSummary } from '../utils/formatters';
+import { DAY_META, DISCOVERY_CATEGORIES } from '../constants/maps';
+import type { DiscoveryCategory, ItineraryDayId, PlaceCardItem } from '../types/itinerary';
 
 interface DiscoveryPanelProps {
-  destinationLabel: string;
   activeCategory: DiscoveryCategory;
-  results: PlaceItem[];
+  results: PlaceCardItem[];
   isLoading: boolean;
   error: string | null;
-  day1Ids: string[];
-  day2Ids: string[];
+  dayStops: Record<ItineraryDayId, PlaceCardItem[]>;
   selectedPlaceId: string | null;
-  onSelectCategory: (category: DiscoveryCategory) => void;
-  onAddToDay: (place: PlaceItem, day: ItineraryDay) => void;
-  onInspectPlace: (place: PlaceItem) => void;
+  onChangeCategory: (category: DiscoveryCategory) => void;
+  onAddStopToDay: (dayId: ItineraryDayId, place: PlaceCardItem) => void;
+  onInspectPlace: (place: PlaceCardItem) => void;
+}
+
+function getTodayHoursLine(weekdayDescriptions: string[]): string | null {
+  if (weekdayDescriptions.length === 0) return null;
+  // regularOpeningHours.weekdayDescriptions starts on Monday (index 0) through Sunday (index 6)
+  const jsDay = new Date().getDay(); // 0 = Sunday, 1 = Monday ...
+  const mondayFirstIdx = jsDay === 0 ? 6 : jsDay - 1;
+  return weekdayDescriptions[mondayFirstIdx] ?? weekdayDescriptions[0] ?? null;
 }
 
 export function DiscoveryPanel({
-  destinationLabel,
   activeCategory,
   results,
   isLoading,
   error,
-  day1Ids,
-  day2Ids,
+  dayStops,
   selectedPlaceId,
-  onSelectCategory,
-  onAddToDay,
+  onChangeCategory,
+  onAddStopToDay,
   onInspectPlace,
 }: DiscoveryPanelProps) {
-  const [expandedHoursIds, setExpandedHoursIds] = useState<
-    Record<string, boolean>
-  >({});
+  const [expandedHoursIds, setExpandedHoursIds] = useState<Record<string, boolean>>({});
 
-  const toggleHours = (id: string) => {
-    setExpandedHoursIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  const toggleHours = (placeId: string) => {
+    setExpandedHoursIds((prev) => ({
+      ...prev,
+      [placeId]: !prev[placeId],
+    }));
   };
 
   return (
-    <section className="sidebar-section" aria-label="Place discovery">
-      <div className="section-header-row">
-        <h2 className="section-title">
-          <Compass size={14} /> Discover {destinationLabel}
-        </h2>
+    <section className="panel-section discovery-section" aria-label="Place discovery">
+      <div className="discovery-header">
+        <h2 className="section-title">Discover Places</h2>
+        <div
+          className="category-tabs"
+          data-testid="discovery-category-tabs"
+          role="tablist"
+        >
+          {DISCOVERY_CATEGORIES.map((cat) => {
+            const isActive = cat.id === activeCategory;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`category-tab ${isActive ? 'is-active' : ''}`}
+                onClick={() => onChangeCategory(cat.id)}
+              >
+                {cat.id === 'attractions' && <MapPin size={13} />}
+                {cat.id === 'restaurants' && <Utensils size={13} />}
+                {cat.id === 'hotels' && <Building2 size={13} />}
+                <span>{cat.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div
-        data-testid="discovery-category-tabs"
-        className="discovery-tabs"
-        role="tablist"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeCategory === 'attractions'}
-          className={`discovery-tab ${
-            activeCategory === 'attractions' ? 'active' : ''
-          }`}
-          onClick={() => onSelectCategory('attractions')}
-        >
-          <Landmark size={13} /> Attractions
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeCategory === 'restaurants'}
-          className={`discovery-tab ${
-            activeCategory === 'restaurants' ? 'active' : ''
-          }`}
-          onClick={() => onSelectCategory('restaurants')}
-        >
-          <Utensils size={13} /> Restaurants
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeCategory === 'hotels'}
-          className={`discovery-tab ${
-            activeCategory === 'hotels' ? 'active' : ''
-          }`}
-          onClick={() => onSelectCategory('hotels')}
-        >
-          <BedDouble size={13} /> Hotels
-        </button>
-      </div>
-
-      <div data-testid="discovery-results-list" className="discovery-list">
-        {isLoading && (
-          <div className="empty-state">
-            Loading live Places API (New) results for {destinationLabel}...
+      <div className="discovery-results-list" data-testid="discovery-results-list">
+        {isLoading ? (
+          <div className="discovery-skeleton-list" aria-busy="true">
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="discovery-skeleton-card">
+                <div className="skeleton-thumb" />
+                <div className="skeleton-lines">
+                  <div className="skeleton-line wide" />
+                  <div className="skeleton-line medium" />
+                  <div className="skeleton-line short" />
+                </div>
+              </div>
+            ))}
           </div>
-        )}
-
-        {!isLoading && error && <div className="empty-state">{error}</div>}
-
-        {!isLoading && !error && results.length === 0 && (
-          <div className="empty-state">
-            No places found in this category. Try another category or search a
-            nearby city.
+        ) : error ? (
+          <div className="discovery-empty-state" role="alert">
+            <p>{error}</p>
           </div>
-        )}
-
-        {!isLoading &&
-          results.map((place) => {
-            const inDay1 = day1Ids.includes(place.id);
-            const inDay2 = day2Ids.includes(place.id);
-            const isSelected = selectedPlaceId === place.id;
-            const priceText = formatPriceLevel(place.priceLevel);
-            const todayHours = getTodayHoursSummary(place.weekdayDescriptions);
-            const isHoursExpanded = Boolean(expandedHoursIds[place.id]);
+        ) : results.length === 0 ? (
+          <div className="discovery-empty-state">
+            <p>No live Places API (New) results found for this category.</p>
+          </div>
+        ) : (
+          results.map((item) => {
+            const inDay1 = dayStops.day1.some((s) => s.id === item.id);
+            const inDay2 = dayStops.day2.some((s) => s.id === item.id);
+            const isSelected = item.id === selectedPlaceId;
+            const todayHours = getTodayHoursLine(item.weekdayDescriptions);
+            const isHoursExpanded = Boolean(expandedHoursIds[item.id]);
 
             return (
               <article
-                key={place.id}
-                className={`place-card ${isSelected ? 'selected' : ''}`}
+                key={item.id}
+                className={`place-card ${isSelected ? 'is-selected' : ''}`}
               >
-                <div className="place-card-top">
-                  {place.photoUrl ? (
+                <div className="place-card-media">
+                  {item.photoUri ? (
                     <img
-                      className="place-thumb"
-                      src={place.photoUrl}
-                      alt={place.displayName}
+                      src={item.photoUri}
+                      alt={item.displayName}
+                      className="place-photo"
                       loading="lazy"
                     />
                   ) : (
-                    <div className="place-thumb-placeholder" aria-hidden="true">
-                      <MapPin size={22} />
+                    <div className="place-photo-fallback" aria-hidden="true">
+                      {activeCategory === 'hotels' ? (
+                        <Building2 size={24} />
+                      ) : activeCategory === 'restaurants' ? (
+                        <Utensils size={24} />
+                      ) : (
+                        <MapPin size={24} />
+                      )}
                     </div>
                   )}
-
-                  <div className="place-card-body">
-                    <div className="place-title-row">
-                      <h3 className="place-name">{place.displayName}</h3>
-                    </div>
-
-                    <div className="place-rating-row">
-                      {place.rating !== null && (
-                        <span className="rating-pill">
-                          <Star size={11} fill="currentColor" />
-                          {place.rating.toFixed(1)}
-                          {place.userRatingCount !== null && (
-                            <span style={{ fontWeight: 500, color: '#78350f' }}>
-                              ({place.userRatingCount.toLocaleString()})
-                            </span>
-                          )}
-                        </span>
-                      )}
-
-                      {place.primaryTypeDisplayName && (
-                        <span className="type-pill">
-                          {place.primaryTypeDisplayName}
-                        </span>
-                      )}
-
-                      {priceText && (
-                        <span className="type-pill">{priceText}</span>
+                  {item.photoAttributions.length > 0 && item.photoUri && (
+                    <div className="photo-attribution">
+                      {item.photoAttributions[0].uri ? (
+                        <a
+                          href={item.photoAttributions[0].uri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Photo: {item.photoAttributions[0].displayName}
+                        </a>
+                      ) : (
+                        <span>Photo: {item.photoAttributions[0].displayName}</span>
                       )}
                     </div>
-
-                    {place.formattedAddress && (
-                      <p className="place-address">{place.formattedAddress}</p>
-                    )}
-
-                    {todayHours && (
-                      <div className="place-hours">
-                        <span>{todayHours}</span>
-                        {place.weekdayDescriptions.length > 1 && (
-                          <button
-                            type="button"
-                            className="hours-toggle-btn"
-                            onClick={() => toggleHours(place.id)}
-                          >
-                            {isHoursExpanded ? 'Hide hours' : 'Weekly hours'}
-                          </button>
-                        )}
-                        {isHoursExpanded && (
-                          <ul className="hours-weekly-list">
-                            {place.weekdayDescriptions.map((line) => (
-                              <li key={line}>{line}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
 
-                <div className="place-card-actions">
-                  <button
-                    type="button"
-                    className={`action-chip-btn ${inDay1 ? 'added-day1' : ''}`}
-                    onClick={() => onAddToDay(place, 1)}
-                  >
-                    {inDay1 ? <Check size={12} /> : <Plus size={12} />}
-                    {inDay1 ? 'In Day 1' : 'Day 1'}
-                  </button>
+                <div className="place-card-content">
+                  <div className="place-card-title-row">
+                    <h3 className="place-card-title">{item.displayName}</h3>
+                    {item.googleMapsURI && (
+                      <a
+                        href={item.googleMapsURI}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="maps-link-icon"
+                        title="Open in Google Maps"
+                        aria-label={`Open ${item.displayName} in Google Maps`}
+                      >
+                        <ExternalLink size={13} />
+                      </a>
+                    )}
+                  </div>
 
-                  <button
-                    type="button"
-                    className={`action-chip-btn ${inDay2 ? 'added-day2' : ''}`}
-                    onClick={() => onAddToDay(place, 2)}
-                  >
-                    {inDay2 ? <Check size={12} /> : <Plus size={12} />}
-                    {inDay2 ? 'In Day 2' : 'Day 2'}
-                  </button>
+                  <div className="place-card-meta-row">
+                    {item.rating !== null && (
+                      <span className="rating-pill">
+                        <Star size={12} fill="currentColor" />
+                        <strong>{item.rating.toFixed(1)}</strong>
+                        {item.userRatingCount !== null && (
+                          <span className="rating-count">
+                            ({item.userRatingCount.toLocaleString()})
+                          </span>
+                        )}
+                      </span>
+                    )}
+                    {item.primaryTypeDisplayName && (
+                      <span className="type-badge">{item.primaryTypeDisplayName}</span>
+                    )}
+                    {item.priceLevel && (
+                      <span className="price-badge">{item.priceLevel}</span>
+                    )}
+                  </div>
 
-                  <button
-                    type="button"
-                    className="action-chip-btn"
-                    onClick={() => onInspectPlace(place)}
-                  >
-                    <Eye size={12} /> Street View
-                  </button>
-
-                  {place.googleMapsURI && (
-                    <a
-                      className="maps-link-btn"
-                      href={place.googleMapsURI}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Open on Google Maps"
-                    >
-                      <ExternalLink size={12} />
-                    </a>
+                  {item.formattedAddress && (
+                    <p className="place-address">{item.formattedAddress}</p>
                   )}
+
+                  {todayHours && (
+                    <div className="place-hours-box">
+                      <button
+                        type="button"
+                        className="hours-summary-btn"
+                        onClick={() => toggleHours(item.id)}
+                      >
+                        <Clock size={12} />
+                        <span>{todayHours}</span>
+                      </button>
+                      {isHoursExpanded && item.weekdayDescriptions.length > 1 && (
+                        <ul className="hours-week-list">
+                          {item.weekdayDescriptions.map((line) => (
+                            <li key={line}>{line}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="place-card-actions">
+                    <button
+                      type="button"
+                      className={`add-day-btn ${inDay1 ? 'is-added' : ''}`}
+                      style={
+                        inDay1
+                          ? {
+                              backgroundColor: DAY_META.day1.softBg,
+                              borderColor: DAY_META.day1.color,
+                              color: DAY_META.day1.colorDark,
+                            }
+                          : undefined
+                      }
+                      onClick={() => onAddStopToDay('day1', item)}
+                    >
+                      {inDay1 ? <Check size={13} /> : <Plus size={13} />}
+                      <span>Day 1</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`add-day-btn ${inDay2 ? 'is-added' : ''}`}
+                      style={
+                        inDay2
+                          ? {
+                              backgroundColor: DAY_META.day2.softBg,
+                              borderColor: DAY_META.day2.color,
+                              color: DAY_META.day2.colorDark,
+                            }
+                          : undefined
+                      }
+                      onClick={() => onAddStopToDay('day2', item)}
+                    >
+                      {inDay2 ? <Check size={13} /> : <Plus size={13} />}
+                      <span>Day 2</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`streetview-btn ${isSelected ? 'is-active' : ''}`}
+                      onClick={() => onInspectPlace(item)}
+                    >
+                      <Camera size={13} />
+                      <span>Street View</span>
+                    </button>
+                  </div>
                 </div>
               </article>
             );
-          })}
+          })
+        )}
       </div>
     </section>
   );

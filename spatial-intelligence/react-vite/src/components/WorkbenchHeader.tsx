@@ -1,121 +1,134 @@
-import React from 'react';
-import { Globe2, Hexagon, Layers, Map as MapIcon, Mountain, Satellite, Sparkles } from 'lucide-react';
-import type { BasemapType, DeckGlLayerMode } from '../types/gis';
-import { PlaceAutocompleteControl } from './PlaceAutocompleteControl';
-import type { CivicHubPlace } from '../types/gis';
+import { Globe2, Hexagon, Layers, Map as MapIcon, Satellite, ScatterChart } from 'lucide-react';
+import type { BasemapType, CivicPlaceHub, DeckLayerMode } from '../types/spatial';
+import { PlaceSearchControl } from './PlaceSearchControl';
 
 interface WorkbenchHeaderProps {
-  hasApiKey: boolean;
+  mapsReady: boolean;
   basemap: BasemapType;
-  onBasemapChange: (mode: BasemapType) => void;
-  deckMode: DeckGlLayerMode;
-  onDeckModeChange: (mode: DeckGlLayerMode) => void;
+  onBasemapChange: (basemap: BasemapType) => void;
+  deckMode: DeckLayerMode;
+  onDeckModeChange: (mode: DeckLayerMode) => void;
   showGeoJson: boolean;
   onToggleGeoJson: () => void;
-  onAutocompleteSelect: (place: CivicHubPlace) => void;
+  onPlaceJump: (
+    place: CivicPlaceHub,
+    viewport?: google.maps.LatLngBounds | null,
+  ) => void;
 }
 
-const BASEMAP_OPTIONS: Array<{
-  id: BasemapType;
-  label: string;
-  testId: string;
-  icon: React.ReactNode;
-}> = [
-  { id: 'roadmap', label: 'Roadmap', testId: 'basemap-btn-roadmap', icon: <MapIcon size={13} /> },
-  {
-    id: 'satellite',
-    label: 'Satellite',
-    testId: 'basemap-btn-satellite',
-    icon: <Satellite size={13} />
-  },
-  { id: 'hybrid', label: 'Hybrid', testId: 'basemap-btn-hybrid', icon: <Layers size={13} /> },
-  { id: 'terrain', label: 'Terrain', testId: 'basemap-btn-terrain', icon: <Mountain size={13} /> }
+const BASEMAP_OPTIONS: { id: BasemapType; label: string }[] = [
+  { id: 'roadmap', label: 'Roadmap' },
+  { id: 'satellite', label: 'Satellite' },
+  { id: 'hybrid', label: 'Hybrid' },
+  { id: 'terrain', label: 'Terrain' },
 ];
 
-export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
-  hasApiKey,
+export function WorkbenchHeader({
+  mapsReady,
   basemap,
   onBasemapChange,
   deckMode,
   onDeckModeChange,
   showGeoJson,
   onToggleGeoJson,
-  onAutocompleteSelect
-}) => {
+  onPlaceJump,
+}: WorkbenchHeaderProps) {
   return (
     <header className="workbench-header" data-testid="workbench-header">
-      <div className="header-brand">
-        <div className="brand-icon" aria-hidden="true">
+      <div className="brand-block">
+        <div className="brand-badge" aria-hidden="true">
           <Globe2 size={18} />
         </div>
-        <div className="brand-text">
-          <span className="brand-title">NYC Spatial Intelligence Workbench</span>
-          <span className="brand-subtitle">GeoJSON Districts • deck.gl Telemetry • Terra Draw</span>
+        <div className="brand-copy">
+          <span className="brand-title">NYC Spatial Intelligence</span>
+          <span className="brand-subtitle">Enterprise GIS Workbench</span>
         </div>
       </div>
 
-      <div className="header-controls">
-        <PlaceAutocompleteControl hasApiKey={hasApiKey} onSelectPlace={onAutocompleteSelect} />
+      <div className="header-search-slot">
+        {mapsReady ? (
+          <PlaceSearchControl onSelectPlace={onPlaceJump} />
+        ) : (
+          <div className="header-autocomplete-placeholder">
+            <input
+              type="text"
+              disabled
+              placeholder="Set VITE_GOOGLE_MAPS_API_KEY for live Place Search..."
+              aria-label="Place search disabled until API key is set"
+            />
+          </div>
+        )}
+      </div>
 
+      <div className="header-controls-group">
         <div
-          className="segmented-control"
+          className="segmented-group"
           role="group"
-          aria-label="Basemap switcher"
+          aria-label="Basemap layer switcher"
           data-testid="basemap-switcher"
         >
-          {BASEMAP_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              data-testid={opt.testId}
-              className={`seg-btn ${basemap === opt.id ? 'active' : ''}`}
-              aria-pressed={basemap === opt.id}
-              onClick={() => onBasemapChange(opt.id)}
-            >
-              {opt.icon}
-              <span>{opt.label}</span>
-            </button>
-          ))}
+          {BASEMAP_OPTIONS.map((opt) => {
+            const active = basemap === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`basemap-btn-${opt.id}`}
+                aria-pressed={active}
+                className={`seg-btn ${active ? 'is-active' : ''}`}
+                onClick={() => onBasemapChange(opt.id)}
+              >
+                {opt.id === 'satellite' || opt.id === 'hybrid' ? (
+                  <Satellite size={13} />
+                ) : (
+                  <MapIcon size={13} />
+                )}
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div
-          className="segmented-control"
+          className="segmented-group"
           role="group"
-          aria-label="Spatial layer controls"
+          aria-label="deck.gl and GeoJSON layer controls"
           data-testid="deckgl-layer-controls"
         >
           <button
             type="button"
             data-testid="deckgl-mode-scatterplot"
-            className={`seg-btn ${deckMode === 'scatterplot' ? 'active' : ''}`}
             aria-pressed={deckMode === 'scatterplot'}
+            className={`seg-btn ${deckMode === 'scatterplot' ? 'is-active' : ''}`}
             onClick={() => onDeckModeChange('scatterplot')}
           >
-            <Sparkles size={13} />
-            <span>Scatter</span>
+            <ScatterChart size={13} />
+            <span>Scatterplot</span>
           </button>
+
           <button
             type="button"
             data-testid="deckgl-mode-hexagon"
-            className={`seg-btn ${deckMode === 'hexagon' ? 'active' : ''}`}
             aria-pressed={deckMode === 'hexagon'}
+            className={`seg-btn ${deckMode === 'hexagon' ? 'is-active' : ''}`}
             onClick={() => onDeckModeChange('hexagon')}
           >
             <Hexagon size={13} />
             <span>Hexagon</span>
           </button>
+
           <button
             type="button"
             data-testid="toggle-geojson-btn"
-            className={`seg-btn ${showGeoJson ? 'active-emerald' : ''}`}
             aria-pressed={showGeoJson}
+            className={`seg-btn ${showGeoJson ? 'is-active-emerald' : ''}`}
             onClick={onToggleGeoJson}
           >
             <Layers size={13} />
-            <span>Districts</span>
+            <span>GeoJSON Zones</span>
           </button>
         </div>
       </div>
     </header>
   );
-};
+}

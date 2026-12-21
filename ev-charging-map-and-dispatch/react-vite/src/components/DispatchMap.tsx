@@ -1,271 +1,407 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
+import { useMapsLibraries } from '@googlemaps/react';
 import {
-  AdvancedMarker,
-  Circle,
-  InfoWindow,
-  Map as GoogleMap,
-  Pin,
-  Polyline,
-  useMap,
-} from '@vis.gl/react-google-maps';
-import { Clock, Navigation, Star, Wrench, Zap } from 'lucide-react';
-import type {
-  ActiveDispatchRoute,
-  DispatchProvider,
-  LatLngLiteral,
-  RadiusKm,
-} from '../types/dispatch';
+  ATTRIBUTION_IDS,
+  INITIAL_CENTER,
+  INITIAL_ZOOM,
+  type RadiusKm,
+} from '../constants/mapsConfig';
+import type { ActiveRouteInfo, ProviderItem } from '../types/dispatch';
+import {
+  formatDistanceMeters,
+  formatDurationMillis,
+  toLatLngLiteral,
+} from '../utils/mapsHelpers';
 
-interface DispatchMapProps {
-  driverLocation: LatLngLiteral;
-  driverAddress: string;
-  radiusKm: RadiusKm;
-  providers: DispatchProvider[];
-  selectedProvider: DispatchProvider | null;
-  activeRoute: ActiveDispatchRoute | null;
-  viewportToFit: google.maps.LatLngBounds | null;
-  onMapCenterUpdate: (center: LatLngLiteral) => void;
-  onRelocateDriver: (location: LatLngLiteral) => void;
-  onSelectProvider: (provider: DispatchProvider | null) => void;
-  onDispatchRoute: (provider: DispatchProvider) => void;
+const MAP_STYLE: CSSProperties = {
+  width: '100%',
+  height: '100%',
+  display: 'block',
+};
+
+const FIT_PADDING: google.maps.Padding = {
+  top: 48,
+  right: 48,
+  bottom: 48,
+  left: 48,
+};
+
+interface ProviderMarkerProps {
+  provider: ProviderItem;
+  rankIndex: number;
+  isSelected: boolean;
+  isRouted: boolean;
+  onSelect: (provider: ProviderItem) => void;
+  registerMarkerRef: (
+    id: string,
+    el: google.maps.marker.AdvancedMarkerElement | null,
+  ) => void;
 }
 
-const SEATTLE_CENTER: LatLngLiteral = { lat: 47.6062, lng: -122.3321 };
+function ProviderMarker({
+  provider,
+  rankIndex,
+  isSelected,
+  isRouted,
+  onSelect,
+  registerMarkerRef,
+}: ProviderMarkerProps) {
+  const handleClick = useCallback(() => {
+    onSelect(provider);
+  }, [onSelect, provider]);
 
-export function DispatchMap({
-  driverLocation,
-  driverAddress,
-  radiusKm,
-  providers,
-  selectedProvider,
-  activeRoute,
-  viewportToFit,
-  onMapCenterUpdate,
-  onRelocateDriver,
-  onSelectProvider,
-  onDispatchRoute,
-}: DispatchMapProps) {
-  const map = useMap();
-  const isFirstRenderRef = useRef(true);
+  const handleRef = useCallback(
+    (el: google.maps.marker.AdvancedMarkerElement | null) => {
+      registerMarkerRef(provider.id, el);
+    },
+    [provider.id, registerMarkerRef],
+  );
 
-  useEffect(() => {
-    if (!map || !viewportToFit) return;
-    map.fitBounds(viewportToFit, { top: 48, right: 48, bottom: 48, left: 48 });
-  }, [map, viewportToFit]);
-
-  useEffect(() => {
-    if (!map || !activeRoute) return;
-    if (activeRoute.viewport) {
-      map.fitBounds(activeRoute.viewport, {
-        top: 64,
-        right: 64,
-        bottom: 64,
-        left: 64,
-      });
-    }
-  }, [map, activeRoute]);
-
-  useEffect(() => {
-    if (!map) return;
-    if (isFirstRenderRef.current) {
-      isFirstRenderRef.current = false;
-      return;
-    }
-    if (!activeRoute) {
-      map.panTo(driverLocation);
-    }
-  }, [map, driverLocation, activeRoute]);
+  const isEv = provider.category === 'ev_charging';
 
   return (
-    <section
+    <gmp-advanced-marker
+      ref={handleRef}
+      position={provider.location}
+      title={`${rankIndex + 1}. ${provider.name}`}
+      gmpClickable
+      zIndex={isRouted ? 90 : isSelected ? 80 : 30}
+      ongmp-click={handleClick}
+    >
+      <div
+        className={`map-provider-pin ${isEv ? 'ev' : 'repair'} ${
+          isSelected ? 'selected' : ''
+        } ${isRouted ? 'routed' : ''}`}
+      >
+        <span className="pin-rank">{rankIndex + 1}</span>
+        <span className="pin-kind">{isEv ? 'EV' : 'FIX'}</span>
+      </div>
+    </gmp-advanced-marker>
+  );
+}
+
+interface DispatchMapProps {
+  driverPosition: google.maps.LatLngLiteral;
+  radiusKm: RadiusKm;
+  providers: ProviderItem[];
+  selectedProviderId: string | null;
+  activeRoute: ActiveRouteInfo | null;
+  onDriverLocationChange: (pos: google.maps.LatLngLiteral) => void;
+  onSelectProvider: (provider: ProviderItem) => void;
+  onRouteToProvider: (provider: ProviderItem) => void;
+  registerMapCenterGetter: (getter: () => google.maps.LatLngLiteral | null) => void;
+}
+
+export function DispatchMap({
+  driverPosition,
+  radiusKm,
+  providers,
+  selectedProviderId,
+  activeRoute,
+  onDriverLocationChange,
+  onSelectProvider,
+  onRouteToProvider,
+  registerMapCenterGetter,
+}: DispatchMapProps) {
+  const [mapsLib, coreLib] = useMapsLibraries(['maps', 'core']);
+  const mapElementRef = useRef<google.maps.MapElement>(null);
+  const driverMarkerRef = useRef<google.maps.marker.AdvancedMarkerElement>(null);
+  const circleRef = useRef<google.maps.Circle | null>(null);
+  const polylinesRef = useRef<google.maps.Polyline[]>([]);
+  const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
+  const markerRefs = useRef<Map<string, google.maps.marker.AdvancedMarkerElement>>(
+    new Map(),
+  );
+
+  const onDriverChangeRef = useRef(onDriverLocationChange);
+  onDriverChangeRef.current = onDriverLocationChange;
+
+  const onRouteToProviderRef = useRef(onRouteToProvider);
+  onRouteToProviderRef.current = onRouteToProvider;
+
+  const registerMarkerRef = useCallback(
+    (id: string, el: google.maps.marker.AdvancedMarkerElement | null) => {
+      if (el) {
+        markerRefs.current.set(id, el);
+      } else {
+        markerRefs.current.delete(id);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    registerMapCenterGetter(() => {
+      const innerMap = mapElementRef.current?.innerMap;
+      if (!innerMap) return null;
+      return toLatLngLiteral(innerMap.getCenter());
+    });
+  }, [registerMapCenterGetter]);
+
+  // Initialize innerMap options, click listener, proximity circle, and shared InfoWindow
+  useEffect(() => {
+    const innerMap = mapElementRef.current?.innerMap;
+    if (!innerMap) return;
+
+    innerMap.setOptions({
+      mapTypeControl: true,
+      streetViewControl: false,
+      fullscreenControl: true,
+      clickableIcons: false,
+    });
+
+    const circle = new mapsLib.Circle({
+      map: innerMap,
+      center: driverPosition,
+      radius: radiusKm * 1000,
+      clickable: false,
+      strokeColor: '#0284c7',
+      strokeOpacity: 0.75,
+      strokeWeight: 2,
+      fillColor: '#0ea5e9',
+      fillOpacity: 0.08,
+    });
+    circleRef.current = circle;
+
+    const infoWindow = new mapsLib.InfoWindow();
+    infoWindowRef.current = infoWindow;
+
+    const clickListener = innerMap.addListener(
+      'click',
+      (e: google.maps.MapMouseEvent) => {
+        const clickedPos = toLatLngLiteral(e.latLng);
+        if (clickedPos) {
+          onDriverChangeRef.current(clickedPos);
+        }
+      },
+    );
+
+    return () => {
+      coreLib.event.removeListener(clickListener);
+      circle.setMap(null);
+      circleRef.current = null;
+      infoWindow.close();
+      infoWindowRef.current = null;
+    };
+    // Intentionally initialize once when innerMap & libs are ready
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapsLib, coreLib]);
+
+  // Update proximity circle & gently frame search area when driverPosition or radiusKm changes
+  useEffect(() => {
+    const innerMap = mapElementRef.current?.innerMap;
+    const circle = circleRef.current;
+    if (!innerMap || !circle) return;
+
+    circle.setCenter(driverPosition);
+    circle.setRadius(radiusKm * 1000);
+
+    if (!activeRoute) {
+      const bounds = circle.getBounds();
+      if (bounds) {
+        innerMap.fitBounds(bounds, FIT_PADDING);
+      } else {
+        innerMap.panTo(driverPosition);
+      }
+    }
+  }, [driverPosition, radiusKm, activeRoute]);
+
+  // Draw or clear active route polylines
+  useEffect(() => {
+    const innerMap = mapElementRef.current?.innerMap;
+    if (!innerMap) return;
+
+    for (const polyline of polylinesRef.current) {
+      polyline.setMap(null);
+    }
+    polylinesRef.current = [];
+
+    if (!activeRoute) return;
+
+    let created = activeRoute.routeInstance.createPolylines({
+      polylineOptions: {
+        strokeColor: '#2563eb',
+        strokeOpacity: 0.92,
+        strokeWeight: 6,
+        zIndex: 50,
+      },
+    });
+
+    if (!created || created.length === 0) {
+      if (activeRoute.path.length > 0) {
+        created = [
+          new mapsLib.Polyline({
+            path: activeRoute.path,
+            strokeColor: '#2563eb',
+            strokeOpacity: 0.92,
+            strokeWeight: 6,
+            zIndex: 50,
+          }),
+        ];
+      }
+    }
+
+    for (const polyline of created) {
+      polyline.setMap(innerMap);
+    }
+    polylinesRef.current = created;
+
+    if (activeRoute.viewport) {
+      innerMap.fitBounds(activeRoute.viewport, FIT_PADDING);
+    } else if (activeRoute.path.length > 0) {
+      const bounds = new coreLib.LatLngBounds();
+      bounds.extend(driverPosition);
+      for (const pt of activeRoute.path) {
+        bounds.extend(pt);
+      }
+      innerMap.fitBounds(bounds, FIT_PADDING);
+    }
+
+    return () => {
+      for (const polyline of polylinesRef.current) {
+        polyline.setMap(null);
+      }
+      polylinesRef.current = [];
+    };
+  }, [activeRoute, coreLib, driverPosition, mapsLib]);
+
+  // Open InfoWindow when selectedProviderId changes (built safely via DOM nodes, zero innerHTML)
+  useEffect(() => {
+    const innerMap = mapElementRef.current?.innerMap;
+    const infoWindow = infoWindowRef.current;
+    if (!innerMap || !infoWindow) return;
+
+    if (!selectedProviderId) {
+      infoWindow.close();
+      return;
+    }
+
+    const provider = providers.find((p) => p.id === selectedProviderId);
+    const anchor = markerRefs.current.get(selectedProviderId);
+    if (!provider || !anchor) {
+      infoWindow.close();
+      return;
+    }
+
+    const container = document.createElement('div');
+    container.className = 'map-infowindow';
+
+    const badge = document.createElement('div');
+    badge.className = `iw-badge ${provider.category === 'ev_charging' ? 'ev' : 'repair'}`;
+    badge.textContent =
+      provider.category === 'ev_charging' ? 'EV Fast Charging' : 'Auto Repair';
+    container.appendChild(badge);
+
+    const title = document.createElement('div');
+    title.className = 'iw-title';
+    title.textContent = provider.name;
+    container.appendChild(title);
+
+    const addr = document.createElement('div');
+    addr.className = 'iw-address';
+    addr.textContent = provider.address;
+    container.appendChild(addr);
+
+    const metrics = document.createElement('div');
+    metrics.className = 'iw-metrics';
+    const eta = formatDurationMillis(provider.durationMillis);
+    const dist = formatDistanceMeters(
+      provider.distanceMeters ?? provider.straightLineMeters,
+    );
+    const ratingPart =
+      provider.rating !== null ? `★ ${provider.rating.toFixed(1)} · ` : '';
+    metrics.textContent = `${ratingPart}${eta} (${dist}) · ${provider.openStatus.badgeText}`;
+    container.appendChild(metrics);
+
+    if (provider.evSummary) {
+      const evLine = document.createElement('div');
+      evLine.className = 'iw-ev';
+      const bays =
+        provider.evSummary.totalAvailable !== null
+          ? `${provider.evSummary.totalAvailable}/${provider.evSummary.totalConnectors} bays open`
+          : `${provider.evSummary.totalConnectors} connectors`;
+      const kw =
+        provider.evSummary.maxKw > 0 ? ` · ${provider.evSummary.maxKw} kW max` : '';
+      evLine.textContent = `${bays}${kw}`;
+      container.appendChild(evLine);
+    }
+
+    const routeBtn = document.createElement('button');
+    routeBtn.type = 'button';
+    routeBtn.className = 'iw-route-btn';
+    routeBtn.textContent = 'Route Here';
+    routeBtn.addEventListener('click', () => {
+      onRouteToProviderRef.current(provider);
+    });
+    container.appendChild(routeBtn);
+
+    infoWindow.setContent(container);
+    infoWindow.open({ anchor, map: innerMap });
+  }, [providers, selectedProviderId]);
+
+  const handleDriverDragEnd = useCallback(() => {
+    const newPos = toLatLngLiteral(driverMarkerRef.current?.position);
+    if (newPos) {
+      onDriverChangeRef.current(newPos);
+    }
+  }, []);
+
+  return (
+    <div
       id="map-container"
       data-testid="map-container"
-      className="map-pane"
-      aria-label="Interactive Seattle EV and roadside dispatch map"
+      className="map-container"
     >
-      <GoogleMap
-        defaultCenter={SEATTLE_CENTER}
-        defaultZoom={12}
+      <gmp-map
+        ref={mapElementRef}
         mapId="DEMO_MAP_ID"
-        internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-        gestureHandling="greedy"
-        mapTypeControl={false}
-        streetViewControl={false}
-        fullscreenControl={true}
-        onCameraChanged={(ev) => {
-          onMapCenterUpdate(ev.detail.center);
-        }}
-        onClick={(ev) => {
-          if (ev.detail.latLng) {
-            onSelectProvider(null);
-            onRelocateDriver(ev.detail.latLng);
-          }
-        }}
+        center={INITIAL_CENTER}
+        zoom={INITIAL_ZOOM}
+        internalUsageAttributionIds={ATTRIBUTION_IDS}
+        style={MAP_STYLE}
       >
-        <Circle
-          center={driverLocation}
-          radius={radiusKm * 1000}
-          strokeColor="#0284c7"
-          strokeOpacity={0.8}
-          strokeWeight={2}
-          fillColor="#0ea5e9"
-          fillOpacity={0.08}
-          clickable={false}
-        />
-
-        {activeRoute && activeRoute.path.length > 1 && (
-          <>
-            <Polyline
-              path={activeRoute.path}
-              strokeColor="#0f172a"
-              strokeOpacity={0.45}
-              strokeWeight={9}
-              zIndex={19}
-            />
-            <Polyline
-              path={activeRoute.path}
-              strokeColor="#0d9488"
-              strokeOpacity={0.95}
-              strokeWeight={5}
-              zIndex={20}
-            />
-          </>
-        )}
-
-        <AdvancedMarker
-          position={driverLocation}
-          draggable={true}
-          zIndex={1000}
-          title={`Driver Breakdown Location: ${driverAddress} (drag to relocate)`}
-          onDragEnd={(event) => {
-            if (event.latLng) {
-              onRelocateDriver({
-                lat: event.latLng.lat(),
-                lng: event.latLng.lng(),
-              });
-            }
-          }}
+        <gmp-advanced-marker
+          ref={driverMarkerRef}
+          position={driverPosition}
+          title="Driver Breakdown Location — Drag or click map to update"
+          gmpDraggable
+          gmpClickable
+          zIndex={100}
+          ongmp-dragend={handleDriverDragEnd}
         >
-          <div className="driver-pin" aria-label="Driver breakdown location pin">
+          <div className="driver-pin" aria-label="Driver breakdown location">
             <span className="driver-pin-pulse" />
             <span className="driver-pin-core">SOS</span>
           </div>
-        </AdvancedMarker>
+        </gmp-advanced-marker>
 
-        {providers.map((provider, idx) => {
-          const isSelected = selectedProvider?.id === provider.id;
-          const isRouted = activeRoute?.providerId === provider.id;
-          const isEv = provider.category === 'ev_charging';
+        {providers.map((provider, idx) => (
+          <ProviderMarker
+            key={provider.id}
+            provider={provider}
+            rankIndex={idx}
+            isSelected={selectedProviderId === provider.id}
+            isRouted={activeRoute?.providerId === provider.id}
+            onSelect={onSelectProvider}
+            registerMarkerRef={registerMarkerRef}
+          />
+        ))}
+      </gmp-map>
 
-          return (
-            <AdvancedMarker
-              key={provider.id}
-              position={provider.location}
-              title={`${provider.name} (${provider.durationText ?? 'ETA calculating'})`}
-              zIndex={isRouted ? 800 : isSelected ? 700 : 200 - idx}
-              onClick={() => onSelectProvider(provider)}
-            >
-              <Pin
-                background={isEv ? '#059669' : '#d97706'}
-                borderColor={isRouted ? '#0f172a' : isEv ? '#065f46' : '#92400e'}
-                glyphColor="#ffffff"
-                glyphText={isEv ? '⚡' : '🔧'}
-                scale={isSelected || isRouted ? 1.25 : 1}
-              />
-            </AdvancedMarker>
-          );
-        })}
-
-        {selectedProvider && (
-          <InfoWindow
-            position={selectedProvider.location}
-            pixelOffset={[0, -40]}
-            onCloseClick={() => onSelectProvider(null)}
-            headerContent={
-              <div className="infowindow-header">
-                <span
-                  className={`category-chip ${
-                    selectedProvider.category === 'ev_charging' ? 'ev' : 'repair'
-                  }`}
-                >
-                  {selectedProvider.category === 'ev_charging' ? (
-                    <>
-                      <Zap size={12} />
-                      <span>EV Charging</span>
-                    </>
-                  ) : (
-                    <>
-                      <Wrench size={12} />
-                      <span>Auto Repair</span>
-                    </>
-                  )}
-                </span>
-                <strong className="infowindow-title">
-                  {selectedProvider.name}
-                </strong>
-              </div>
-            }
-          >
-            <div className="infowindow-body">
-              <p className="infowindow-address">{selectedProvider.address}</p>
-
-              <div className="infowindow-stats">
-                {selectedProvider.rating !== null && (
-                  <span className="rating-badge">
-                    <Star size={12} fill="currentColor" />
-                    <span>{selectedProvider.rating.toFixed(1)}</span>
-                    {selectedProvider.userRatingCount !== null && (
-                      <span>({selectedProvider.userRatingCount})</span>
-                    )}
-                  </span>
-                )}
-                <span className="infowindow-eta">
-                  <Clock size={12} />
-                  <span>
-                    {selectedProvider.durationText ?? '—'} •{' '}
-                    {selectedProvider.distanceText ?? '—'}
-                  </span>
-                </span>
-              </div>
-
-              {selectedProvider.category === 'ev_charging' &&
-                selectedProvider.evMaxKw !== null && (
-                  <p className="infowindow-ev">
-                    Fast charge up to {Math.round(selectedProvider.evMaxKw)} kW
-                    {selectedProvider.evAvailableConnectors !== null &&
-                    selectedProvider.evTotalConnectors !== null
-                      ? ` • ${selectedProvider.evAvailableConnectors}/${selectedProvider.evTotalConnectors} open`
-                      : ''}
-                  </p>
-                )}
-
-              <button
-                type="button"
-                className="btn-dispatch infowindow-btn"
-                onClick={() => onDispatchRoute(selectedProvider)}
-              >
-                <Navigation size={13} />
-                <span>Route Here</span>
-              </button>
-            </div>
-          </InfoWindow>
-        )}
-      </GoogleMap>
-
-      <div className="map-legend-overlay" aria-hidden="true">
+      <div className="map-legend" aria-label="Map legend">
         <span className="legend-item">
-          <span className="legend-dot driver" />
-          <span>Driver Pin (Drag or Click Map)</span>
+          <span className="legend-dot sos" /> Driver Pin (Drag / Click Map)
         </span>
         <span className="legend-item">
-          <span className="legend-dot ev" />
-          <span>EV Station</span>
+          <span className="legend-dot ev" /> EV Fast Charging
         </span>
         <span className="legend-item">
-          <span className="legend-dot repair" />
-          <span>Auto Repair</span>
+          <span className="legend-dot repair" /> Auto Repair
+        </span>
+        <span className="legend-item">
+          <span className="legend-ring" /> {radiusKm} km Radius
         </span>
       </div>
-    </section>
+    </div>
   );
 }

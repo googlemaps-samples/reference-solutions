@@ -22,23 +22,28 @@ Jump directly to the verified source files for your target stack:
 - **Backend API Proxy:** [`server.mjs`](./static-vanilla-js/server.mjs)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
-- **Transport:** Client + Local Proxy (Vite Middleware) | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
-- **Detected JS Libraries:** `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
-- **Actual `/api/*` Proxy Routes:** `/api/address/validate`
-- **Map & Markers:** [`src/components/DeliveryMap.tsx`](./react-vite/src/components/DeliveryMap.tsx)
-- **Places, Routes & Geo Services:** [`src/App.tsx`](./react-vite/src/App.tsx), [`src/components/AddressAutocompleteInput.tsx`](./react-vite/src/components/AddressAutocompleteInput.tsx), [`src/components/CheckoutSidebar.tsx`](./react-vite/src/components/CheckoutSidebar.tsx), [`src/components/DeliveryMap.tsx`](./react-vite/src/components/DeliveryMap.tsx), [`src/services/mapsServices.ts`](./react-vite/src/services/mapsServices.ts)
-- **Backend API Proxy:** [`vite.config.ts`](./react-vite/vite.config.ts)
-- **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx)
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
+- **Transport:** Client JS SDK + Browser CORS REST | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
+- **Detected JS Libraries:** `addressValidation`, `core`, `geometry`, `maps`, `marker`, `places`, `routes`
+- **Map & Markers:** [`src/App.tsx`](./react-vite/src/App.tsx), [`src/components/LiveTrackingMap.tsx`](./react-vite/src/components/LiveTrackingMap.tsx)
+- **Places, Routes & Geo Services:** [`src/App.tsx`](./react-vite/src/App.tsx), [`src/components/CheckoutAddressCard.tsx`](./react-vite/src/components/CheckoutAddressCard.tsx), [`src/components/DeliveryDispatchCard.tsx`](./react-vite/src/components/DeliveryDispatchCard.tsx), [`src/components/LiveTrackingMap.tsx`](./react-vite/src/components/LiveTrackingMap.tsx), [`src/components/OrderReceiptCard.tsx`](./react-vite/src/components/OrderReceiptCard.tsx)
+- **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx), [`vite.config.ts`](./react-vite/vite.config.ts)
 
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client JS SDK + Browser CORS REST | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `addressValidation`, `core`, `geometry`, `maps`, `marker`, `places`, `routes`
+- **Map & Markers:** [`src/components/LiveTrackingMap.tsx`](./react18-vite/src/components/LiveTrackingMap.tsx)
+- **Places, Routes & Geo Services:** [`src/App.tsx`](./react18-vite/src/App.tsx), [`src/components/CheckoutAddressForm.tsx`](./react18-vite/src/components/CheckoutAddressForm.tsx), [`src/utils/geo.ts`](./react18-vite/src/utils/geo.ts)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx), [`vite.config.ts`](./react18-vite/vite.config.ts)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 - **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
-- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`
+- **Detected JS Libraries:** `addressValidation`, `core`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Actual `/api/*` Proxy Routes:** `/api/address/validate`, `/api/maps/static-receipt`, `/api/routes/compute`
-- **Map & Markers:** [`src/components/DeliveryMap.tsx`](./nextjs/src/components/DeliveryMap.tsx)
-- **Places, Routes & Geo Services:** [`src/components/DeliveryTrackerApp.tsx`](./nextjs/src/components/DeliveryTrackerApp.tsx), [`src/components/OrderReceiptCard.tsx`](./nextjs/src/components/OrderReceiptCard.tsx), [`src/components/PlaceAutocompleteInput.tsx`](./nextjs/src/components/PlaceAutocompleteInput.tsx), [`src/lib/delivery.ts`](./nextjs/src/lib/delivery.ts)
-- **Backend API Proxy:** [`src/app/api/address/validate/route.ts`](./nextjs/src/app/api/address/validate/route.ts), [`src/app/api/maps/static-receipt/route.ts`](./nextjs/src/app/api/maps/static-receipt/route.ts), [`src/app/api/routes/compute/route.ts`](./nextjs/src/app/api/routes/compute/route.ts)
-- **App Entry & Config:** [`next.config.ts`](./nextjs/next.config.ts), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
+- **Map & Markers:** [`components/DeliveryTrackerApp.tsx`](./nextjs/components/DeliveryTrackerApp.tsx)
+- **Places, Routes & Geo Services:** [`components/DeliveryTrackerApp.tsx`](./nextjs/components/DeliveryTrackerApp.tsx), [`lib/delivery-config.ts`](./nextjs/lib/delivery-config.ts)
+- **Backend API Proxy:** [`app/api/address/validate/route.ts`](./nextjs/app/api/address/validate/route.ts), [`app/api/maps/static-receipt/route.ts`](./nextjs/app/api/maps/static-receipt/route.ts), [`app/api/routes/compute/route.ts`](./nextjs/app/api/routes/compute/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./nextjs/app/page.tsx), [`next.config.mjs`](./nextjs/next.config.mjs)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 - **Transport:** Full-Stack Server BFF | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)

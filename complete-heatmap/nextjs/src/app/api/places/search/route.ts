@@ -1,165 +1,91 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerMapsApiKey, GMP_SOLUTION_ID } from '@/lib/server/gmp';
-import { MIAMI_CENTER, SEED_SHELTER_QUERY } from '@/lib/miami-hazards';
-import type { ShelterPlace } from '@/types/hazard';
+import { getServerGoogleMapsApiKey, withSecurityHeaders } from '@/lib/server-api-key';
 
 const PLACES_FIELD_MASK =
   'places.id,places.displayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.businessStatus';
 
-interface RawPlaceResult {
-  id?: string;
-  displayName?: { text?: string };
-  formattedAddress?: string;
-  location?: { latitude?: number; longitude?: number };
-  types?: string[];
-  rating?: number;
-  userRatingCount?: number;
-  businessStatus?: string;
-}
-
-function classifyShelterCategory(
-  types: string[],
-  name: string
-): ShelterPlace['category'] {
-  const lowered = name.toLowerCase();
-  if (
-    types.includes('hospital') ||
-    types.includes('medical_center') ||
-    lowered.includes('hospital') ||
-    lowered.includes('medical') ||
-    lowered.includes('health')
-  ) {
-    return 'Hospital';
-  }
-  if (
-    types.includes('community_center') ||
-    lowered.includes('community') ||
-    lowered.includes('recreation') ||
-    lowered.includes('civic')
-  ) {
-    return 'Community Center';
-  }
-  return 'Emergency Shelter';
+interface PlacesSearchBody {
+  textQuery?: string;
+  lat?: number;
+  lng?: number;
+  radiusMeters?: number;
+  pageSize?: number;
 }
 
 export async function POST(request: NextRequest) {
-  const apiKey = getServerMapsApiKey();
+  const apiKey = getServerGoogleMapsApiKey();
   if (!apiKey) {
-    return NextResponse.json(
-      { error: 'Google Maps API key is not configured on the server.' },
-      { status: 500 }
+    return withSecurityHeaders(
+      NextResponse.json(
+        { error: 'Google Maps API key is not configured on the server.' },
+        { status: 503 },
+      ),
     );
   }
 
-  let body: {
-    textQuery?: string;
-    lat?: number;
-    lng?: number;
-    maxResultCount?: number;
-  } = {};
-
+  let body: PlacesSearchBody;
   try {
-    body = await request.json();
+    body = (await request.json()) as PlacesSearchBody;
   } catch {
-    body = {};
+    return withSecurityHeaders(
+      NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 }),
+    );
   }
 
-  const textQuery = (body.textQuery ?? SEED_SHELTER_QUERY).trim() || SEED_SHELTER_QUERY;
-  const centerLat =
-    typeof body.lat === 'number' && Number.isFinite(body.lat) ? body.lat : MIAMI_CENTER.lat;
-  const centerLng =
-    typeof body.lng === 'number' && Number.isFinite(body.lng) ? body.lng : MIAMI_CENTER.lng;
-  const pageSize = Math.min(Math.max(Number(body.maxResultCount) || 12, 1), 20);
+  const textQuery = (body.textQuery ?? 'hospital and community center in Miami, FL').trim();
+  if (!textQuery || textQuery.length > 200) {
+    return withSecurityHeaders(
+      NextResponse.json({ error: 'textQuery must be between 1 and 200 characters.' }, { status: 400 }),
+    );
+  }
+
+  const lat = Number.isFinite(body.lat) ? Number(body.lat) : 25.7743;
+  const lng = Number.isFinite(body.lng) ? Number(body.lng) : -80.1937;
+  const radius = Math.min(Math.max(Number(body.radiusMeters ?? 9000), 500), 50000);
+  const pageSize = Math.min(Math.max(Math.round(Number(body.pageSize ?? 12)), 1), 20);
+
+  const upstreamPayload = {
+    textQuery,
+    pageSize,
+    languageCode: 'en',
+    locationBias: {
+      circle: {
+        center: { latitude: lat, longitude: lng },
+        radius,
+      },
+    },
+  };
 
   try {
-    const upstreamResponse = await fetch(
-      'https://places.googleapis.com/v1/places:searchText',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': PLACES_FIELD_MASK,
-          'X-Goog-Maps-Solution-ID': GMP_SOLUTION_ID,
-        },
-        body: JSON.stringify({
-          textQuery,
-          pageSize,
-          locationBias: {
-            circle: {
-              center: {
-                latitude: centerLat,
-                longitude: centerLng,
-              },
-              radius: 12000.0,
-            },
-          },
-          languageCode: 'en',
-          regionCode: 'US',
-        }),
-        cache: 'no-store',
-      }
-    );
-
-    const rawText = await upstreamResponse.text();
-    let data: { places?: RawPlaceResult[]; error?: { message?: string } } = {};
-    try {
-      data = JSON.parse(rawText);
-    } catch {
-      return NextResponse.json(
-        { error: 'Invalid JSON returned from Places API (New).' },
-        { status: 502 }
-      );
-    }
-
-    if (!upstreamResponse.ok) {
-      return NextResponse.json(
-        {
-          error:
-            data.error?.message ||
-            `Places API (New) responded with status ${upstreamResponse.status}`,
-        },
-        { status: upstreamResponse.status }
-      );
-    }
-
-    const shelters: ShelterPlace[] = (data.places ?? [])
-      .filter(
-        (p) =>
-          p.id &&
-          typeof p.location?.latitude === 'number' &&
-          typeof p.location?.longitude === 'number'
-      )
-      .map((p) => {
-        const name = p.displayName?.text ?? 'Unnamed Facility';
-        const types = p.types ?? [];
-        return {
-          id: p.id as string,
-          name,
-          address: p.formattedAddress ?? 'Miami, FL',
-          location: {
-            lat: p.location!.latitude as number,
-            lng: p.location!.longitude as number,
-          },
-          types,
-          category: classifyShelterCategory(types, name),
-          rating: typeof p.rating === 'number' ? p.rating : undefined,
-          userRatingCount:
-            typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined,
-          businessStatus: p.businessStatus,
-        };
-      });
-
-    return NextResponse.json({ shelters, count: shelters.length });
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Failed to contact Places API (New).',
+    const upstreamRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': PLACES_FIELD_MASK,
       },
-      { status: 502 }
+      body: JSON.stringify(upstreamPayload),
+      cache: 'no-store',
+    });
+
+    const data = await upstreamRes.json();
+    if (!upstreamRes.ok) {
+      return withSecurityHeaders(
+        NextResponse.json(
+          {
+            error: data?.error?.message ?? 'Places API (New) request failed.',
+            status: upstreamRes.status,
+          },
+          { status: upstreamRes.status },
+        ),
+      );
+    }
+
+    return withSecurityHeaders(NextResponse.json(data, { status: 200 }));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Upstream Places API error.';
+    return withSecurityHeaders(
+      NextResponse.json({ error: message }, { status: 502 }),
     );
   }
 }

@@ -6,4 +6,3 @@ build/
 .venv/
 .env
 .env.local
-*.tsbuildinfo

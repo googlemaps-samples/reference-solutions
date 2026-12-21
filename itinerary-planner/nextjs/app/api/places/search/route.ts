@@ -1,70 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  getServerGoogleMapsApiKey,
-  normalizeRawPlace,
-  RawPlacesApiPlace,
-} from '@/lib/gmp-server';
+import { getServerMapsApiKey, PLACES_SEARCH_FIELD_MASK } from '@/lib/server-maps';
 
-const FIELD_MASK =
-  'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.regularOpeningHours,places.photos,places.primaryTypeDisplayName,places.priceLevel,places.googleMapsUri';
-
-interface SearchRequestBody {
-  textQuery?: string;
-  includedType?: string;
-  maxResultCount?: number;
-  languageCode?: string;
-  locationBias?: {
-    lat: number;
-    lng: number;
-    radiusMeters?: number;
-  };
-}
+export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-  const apiKey = getServerGoogleMapsApiKey();
+  const apiKey = getServerMapsApiKey();
   if (!apiKey) {
     return NextResponse.json(
       { error: 'Google Maps API key is not configured on the server.' },
-      { status: 503 }
+      { status: 503 },
     );
   }
 
-  let body: SearchRequestBody;
+  let body: Record<string, unknown>;
   try {
-    body = (await request.json()) as SearchRequestBody;
+    body = (await request.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
-  const textQuery = body.textQuery?.trim();
+  const textQuery = typeof body.textQuery === 'string' ? body.textQuery.trim() : '';
   if (!textQuery) {
     return NextResponse.json({ error: 'textQuery is required.' }, { status: 400 });
   }
 
   const payload: Record<string, unknown> = {
     textQuery,
-    pageSize: Math.min(Math.max(Number(body.maxResultCount) || 10, 1), 20),
-    languageCode: body.languageCode || 'en',
+    pageSize: typeof body.pageSize === 'number' ? Math.min(Math.max(body.pageSize, 1), 20) : 10,
+    languageCode: typeof body.languageCode === 'string' ? body.languageCode : 'en',
   };
 
-  if (body.includedType) {
-    payload.includedType = body.includedType;
+  if (typeof body.includedType === 'string' && body.includedType.trim()) {
+    payload.includedType = body.includedType.trim();
   }
-
-  if (
-    body.locationBias &&
-    typeof body.locationBias.lat === 'number' &&
-    typeof body.locationBias.lng === 'number'
-  ) {
-    payload.locationBias = {
-      circle: {
-        center: {
-          latitude: body.locationBias.lat,
-          longitude: body.locationBias.lng,
-        },
-        radius: Math.min(Math.max(body.locationBias.radiusMeters || 15000, 500), 50000),
-      },
-    };
+  if (body.locationBias && typeof body.locationBias === 'object') {
+    payload.locationBias = body.locationBias;
   }
 
   try {
@@ -73,34 +43,25 @@ export async function POST(request: NextRequest) {
       headers: {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': FIELD_MASK,
+        'X-Goog-FieldMask': PLACES_SEARCH_FIELD_MASK,
       },
       body: JSON.stringify(payload),
       cache: 'no-store',
     });
 
-    const data = (await upstream.json()) as {
-      places?: RawPlacesApiPlace[];
-      error?: { message?: string; status?: string };
-    };
-
+    const data = await upstream.json();
     if (!upstream.ok) {
       return NextResponse.json(
-        {
-          error: data.error?.message || 'Places Text Search request failed.',
-          status: data.error?.status,
-        },
-        { status: upstream.status }
+        { error: data?.error?.message || 'Places Text Search request failed.', details: data },
+        { status: upstream.status },
       );
     }
 
-    const places = (data.places || [])
-      .map(normalizeRawPlace)
-      .filter((place): place is NonNullable<typeof place> => place !== null);
-
-    return NextResponse.json({ places });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unexpected server error.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(data);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Upstream Places API request failed.' },
+      { status: 502 },
+    );
   }
 }

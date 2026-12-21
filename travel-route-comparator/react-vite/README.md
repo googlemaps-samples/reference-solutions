@@ -1,24 +1,35 @@
-# React + Vite + TypeScript (`@vis.gl/react-google-maps`) — Multi-Modal Commute Comparator & Trail Elevation Tracker (`PlaceAutocompleteElement`, `Place.searchByText`, `Route.computeRoutes`, `AdvancedMarkerElement`, `ElevationService`)
+# Multi-Modal Commute Comparator & Trail Elevation Tracker — React 19 + Vite + TypeScript (`@googlemaps/react`, `<gmp-map>`, `<gmp-advanced-marker>`, `<gmp-place-autocomplete>`, `Place.searchByText`, `Route.computeRoutes`, `ElevationService`)
 
-A standalone React + Vite + TypeScript geospatial application centered on the Denver–Boulder Front Range corridor. It resolves seeded endpoints (`Denver Union Station, Denver, CO` and `Chautauqua Park, Boulder, CO`) live via Places API (New), computes comparative multi-modal routes across Driving, Cycling, Walking, and Transit using the modern Routes API (`Route.computeRoutes`), renders interactive route polylines and `AdvancedMarkerElement` pins on a 2D vector map (`mapId: 'DEMO_MAP_ID'`), and samples 64 elevation points via `ElevationService.getElevationAlongPath` to render an interactive elevation-gain and slope profile chart synchronized with a map hover marker.
+A multi-modal commute comparator and outdoor route elevation tracker centered on Denver and Boulder, built as a standalone **React 19 + Vite + TypeScript** application using [`@googlemaps/react`](https://developers.google.com/maps/documentation/javascript/libraries?utm_campaign=gmp_git_agentsamples_v1.0.0) and zero-deprecation Google Maps Platform Web Components and JS SDK services. Use it as a starting point for trip-planning or fitness apps that compare travel modes and terrain difficulty.
 
-## Modern Google Maps Platform APIs Used
+## Highlights
 
-- **Maps JavaScript API (`@vis.gl/react-google-maps`)**: `<APIProvider>`, `<Map>` (`mapId="DEMO_MAP_ID"`, `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`), `<AdvancedMarker>`, `<Pin>`, `google.maps.Polyline`, and `google.maps.BicyclingLayer` ([Maps JS API Docs](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)).
-- **Places API (New)**: `Place.searchByText` for live initial endpoint resolution and imperatively mounted `PlaceAutocompleteElement` listening to `gmp-select` -> `event.placePrediction.toPlace()` -> `place.fetchFields()` ([Places JS Docs](https://developers.google.com/maps/documentation/javascript/place-autocomplete-new?utm_campaign=gmp_git_agentsamples_v1.0.0)).
-- **Routes API (`Route` class)**: `Route.computeRoutes` across `DRIVING`, `BICYCLING`, `WALKING`, and `TRANSIT`, supporting `computeAlternativeRoutes`, `routeModifiers` (`avoidTolls`, `avoidHighways`), and `FUEL_EFFICIENT` reference routing ([Routes JS Docs](https://developers.google.com/maps/documentation/javascript/routes?utm_campaign=gmp_git_agentsamples_v1.0.0)).
-- **Elevation API**: `ElevationService.getElevationAlongPath` (64 samples) for cumulative elevation gain/loss, min/max altitude, and slope grade % ([Elevation JS Docs](https://developers.google.com/maps/documentation/javascript/elevation?utm_campaign=gmp_git_agentsamples_v1.0.0)).
+- Enter origin and destination points via `<gmp-place-autocomplete>` (`gmp-select` event) and switch between **Driving**, **Cycling**, **Walking**, and **Transit**.
+- Pre-seeds **Denver Union Station, Denver, CO** and **Chautauqua Park, Boulder, CO** on load using `Place.searchByText()` (Places API New).
+- Toggle route preferences such as **Avoid Tolls**, **Avoid Highways**, and **Eco-Friendly** (`FUEL_EFFICIENT` reference route + `FUEL_CONSUMPTION` estimates) via `Route.computeRoutes()`.
+- Compare alternative routes on the map (`route.createPolylines()` and `<gmp-advanced-marker>`) alongside travel time, distance, toll, and fuel cards, plus a `BicyclingLayer` overlay in Cycling mode.
+- Inspect an interactive **Elevation & Slope Profile** chart (`ElevationService.getElevationAlongPath` with 64 equidistant samples) for cycling and walking routes, synchronized with a hover `<gmp-advanced-marker>` on the map.
 
-## Quickstart Setup
+## Google Maps Platform APIs Used
+
+- [Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`<gmp-map>`, `mapId="DEMO_MAP_ID"`, `<gmp-advanced-marker>`, `BicyclingLayer`, `Polyline`)
+- [Places API (New)](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`<gmp-place-autocomplete>` with `gmp-select`, `Place.searchByText`, `place.fetchFields`)
+- [Routes API](https://developers.google.com/maps/documentation/routes/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`Route.computeRoutes`, `route.createPolylines`)
+- [Elevation API](https://developers.google.com/maps/documentation/elevation/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`ElevationService.getElevationAlongPath`)
+
+## Setup & Local Development
 
 ### 1. Obtain a Google Maps Platform API Key
 
-For zero-billing prototyping, generate a **Maps Demo Key**:
+**Option A — Free Maps Demo Key (Zero-Billing Prototyping):**
+1. Visit the [Google Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account and accept the Maps Demo Project Terms.
+3. Click to generate/reveal your key and copy it. *(Note: The Demo Key is subject to daily limits and is intended for prototyping only, not production.)*
 
-1. Open the [Maps Demo Key Portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with a Google account (no billing card required for the Demo Key).
-3. Accept the Maps Demo Project Terms and click to generate your key.
-4. *(For production)* Create and restrict your own key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable Maps JavaScript API, Places API (New), Routes API, and Elevation API, and apply HTTP referrer + API restrictions per the [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
+**Option B — Google Cloud Project Key (Production):**
+1. Open [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0) and create an API key.
+2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Elevation API**.
+3. Restrict the key by **HTTP referrer** and limit it to the APIs listed above ([API Key Restriction Guide](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0)).
 
 ### 2. Configure Environment & Run
 
@@ -28,60 +39,73 @@ cp .env.example .env.local
 
 npm install --no-audit --no-fund
 npx tsc --noEmit
+npm run dev
+```
+
+To build and preview the production bundle on `127.0.0.1`:
+
+```bash
 npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-For local development with hot module reload:
-
-```bash
-npm run dev
-```
-
 ## Architecture Summary
 
-- **`src/App.tsx`**: Loads `VITE_GOOGLE_MAPS_API_KEY` from `import.meta.env` and wraps the workspace in `<APIProvider language="en" region="US">`.
-- **`src/components/PlacePicker.tsx`**: Imperatively mounts `PlaceAutocompleteElement` inside a React `useRef` container (avoiding JSX prop stringification) biased to the Denver–Boulder corridor and extracts `id`, `displayName`, `formattedAddress`, and `location` on `gmp-select`.
-- **`src/services/mapsService.ts`**: Encapsulates `Place.searchByText`, `Route.computeRoutes` (with `DRIVING` modifiers, `FUEL_EFFICIENT` reference routes, and `TOLLS` / `FUEL_CONSUMPTION` extra computations), and `ElevationService.getElevationAlongPath`.
-- **`src/components/RouteMap.tsx`**: Renders the `<Map>` (`mapId="DEMO_MAP_ID"`, `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`), `<AdvancedMarker>` endpoints + elevation hover indicator, clickable route `Polyline`s, and `BicyclingLayer`.
-- **`src/components/ElevationProfileChart.tsx`**: Interactive SVG elevation & slope profile chart synchronized bidirectionally with the map hover marker.
+- [src/App.tsx](src/App.tsx): Renders self-closing `<MapsSetup options={MAPS_OPTIONS} />` with `solutionChannel: 'gmp_git_agentsamples_v1.0.0'` and wraps the workspace in `<MapsErrorBoundary>` + `<MapsLibraryLoader libraries={LIBRARIES}>`.
+- [src/components/RouteWorkspace.tsx](src/components/RouteWorkspace.tsx): Loads `'core'`, `'maps'`, `'marker'`, `'places'`, `'routes'`, and `'elevation'` via `useMapsLibraries`, resolves seeded Denver/Boulder endpoints, computes multi-modal routes, and coordinates synchronized elevation scrubbing.
+- [src/components/SidebarControls.tsx](src/components/SidebarControls.tsx): Renders `<gmp-place-autocomplete>` inputs (`ongmp-select`), mode comparison tiles, route modifiers, and clickable route cards.
+- [src/components/RouteMapView.tsx](src/components/RouteMapView.tsx): Renders `<gmp-map mapId="DEMO_MAP_ID">` with `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`, `<gmp-advanced-marker>` endpoint and hover pins, `BicyclingLayer`, and interactive `route.createPolylines()`.
+- [src/components/ElevationProfilePanel.tsx](src/components/ElevationProfilePanel.tsx): Computes cumulative climb/descent and segment grade % from 64 equidistant Elevation API samples and plots an interactive SVG area chart.
 
 ### Core Implementation Snippet
 
 ```tsx
-const { routes } = await routesLib.Route.computeRoutes({
+const { routes } = await Route.computeRoutes({
   origin: origin.location,
   destination: destination.location,
   travelMode: 'DRIVING',
-  fields: ['path', 'distanceMeters', 'durationMillis', 'routeLabels', 'travelAdvisory'],
+  fields: [
+    'path',
+    'distanceMeters',
+    'durationMillis',
+    'localizedValues',
+    'routeLabels',
+    'description',
+    'warnings',
+    'viewport',
+    'travelAdvisory',
+  ],
+  routingPreference: ecoFriendly ? 'TRAFFIC_AWARE_OPTIMAL' : 'TRAFFIC_AWARE',
   computeAlternativeRoutes: true,
-  routingPreference: 'TRAFFIC_AWARE',
+  extraComputations: ecoFriendly ? ['TOLLS', 'FUEL_CONSUMPTION'] : ['TOLLS'],
+  requestedReferenceRoutes: ecoFriendly ? ['FUEL_EFFICIENT'] : undefined,
   routeModifiers: {
-    avoidTolls: modifiers.avoidTolls,
-    avoidHighways: modifiers.avoidHighways,
-    ...(modifiers.ecoFriendly ? { vehicleInfo: { emissionType: 'GASOLINE' } } : {}),
+    avoidTolls,
+    avoidHighways,
+    ...(ecoFriendly ? { vehicleInfo: { emissionType: 'GASOLINE' } } : {}),
   },
-  extraComputations: modifiers.ecoFriendly ? ['TOLLS', 'FUEL_CONSUMPTION'] : ['TOLLS'],
-  requestedReferenceRoutes: modifiers.ecoFriendly ? ['FUEL_EFFICIENT'] : undefined,
+  internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
 });
 ```
 
-## Compliance & Terms Notice
-
-- Walking and cycling routes surface the required Google Maps Platform **beta path advisory** notice.
-- All place, route, and elevation data is fetched live at runtime from Google Maps Platform APIs.
-- Usage of Google Maps Platform services is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-## Other Stack Samples
+## Other Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/) *(current implementation)*
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/)
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Compliance & Licensing Notice
+
+- **Billing Notice:** Usage of Google Maps Platform products and services may incur costs against your Google Cloud project billing account once moving beyond the free Maps Demo Key.
+- **Beta Features Notice:** Walking and bicycling directions returned by the Routes API are in Beta; always verify real-world trail, bike lane, and sidewalk conditions.
+- **Terms of Service:** Use of Google Maps Platform APIs and this sample is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and applicable regional terms.
+- **License Scope:** Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output. You are responsible for review and testing to ensure security and compliance with relevant Terms of Service.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

@@ -1,6 +1,6 @@
 # Google Maps Platform Multi-Framework Web Reference Samples
 
-A catalog of **15 production-style Google Maps Platform web solutions** built across **8 standalone frameworks (120 verified apps)** — zero deprecated APIs, zero console errors under Playwright WebGL verification, and audited for Google Maps Platform Terms of Service compliance.
+A catalog of **15 production-style Google Maps Platform web solutions** built across **9 standalone frameworks (135 verified apps)** — zero deprecated APIs, zero console errors under Playwright WebGL verification, and audited for Google Maps Platform Terms of Service compliance.
 
 > **AI Coding Agents:** Start with [`AGENTS.md`](./AGENTS.md) (1-hop sample router), [`llms.txt`](./llms.txt) (compact single-fetch index), [`BY_API.md`](./BY_API.md) (API headers, errors & migrations), [`BY_FRAMEWORK.md`](./BY_FRAMEWORK.md) (stack pitfalls), or [`catalog.json`](./catalog.json) (JSON manifest). For installable Google Maps Platform agent skills and full product guides, see the [Google Maps Platform Agent Skills README](https://github.com/googlemaps/agent-skills).
 
@@ -45,16 +45,17 @@ A catalog of **15 production-style Google Maps Platform web solutions** built ac
 | :--- | :--- | :--- | :--- |
 | [**`real-estate`**](./real-estate/README.md) ([AGENTS](./real-estate/AGENTS.md)) | **Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer** — Zillow-style split screen + custom HTML price-pill `AdvancedMarkerElement` with bidirectional hover sync + `MarkerClusterer` + cadastral parcel polygons + Terra Draw search-area filter + Street View + `RouteMatrix` commute times. | Maps JS 2D, Places (New), Routes API, Route Matrix, Geocoding, Street View, MarkerClusterer, Terra Draw | Demo Key |
 
-## 8 Standalone Frameworks (Every Solution)
+## 9 Standalone Frameworks (Every Solution)
 
 | Slug | Stack | Primary GMP Package(s) | Env Var | Run Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| `static-vanilla-js` | Static HTML + ES Modules | `@googlemaps/js-api-loader` | `GOOGLE_MAPS_API_KEY` | `npm install && node server.mjs` (`6/15` proxy `/api/*`) |
-| `react-vite` | React + Vite + TS | `@vis.gl/react-google-maps` | `VITE_GOOGLE_MAPS_API_KEY` | `3/15` use Vite dev/preview proxy middleware |
-| `nextjs` | Next.js App Router + TS | `@vis.gl/react-google-maps` | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Full-stack `/api/*` Route Handlers (`GOOGLE_MAPS_API_KEY` optional) |
-| `sveltekit` | SvelteKit + TS | `@googlemaps/js-api-loader` | `PUBLIC_GOOGLE_MAPS_API_KEY` | `onMount` SSR guard; `9/15` include `+server.ts` BFF routes |
-| `vue-vite` | Vue 3 + Vite + TS | `@googlemaps/js-api-loader` | `VITE_GOOGLE_MAPS_API_KEY` | `isCustomElement` for `<gmp-*>`; `1/15` uses Vite proxy |
-| `angular` | Angular Standalone + TS | `@angular/google-maps` | `GOOGLE_MAPS_API_KEY` | `npm run build && node serve-dist.mjs` (`6/15` proxy `/api/*`) |
+| `static-vanilla-js` | Static HTML + ES Modules | `@googlemaps/js-api-loader` | `GOOGLE_MAPS_API_KEY` | `npm install && node server.mjs` (local `/api/*` proxy where needed) |
+| `react-vite` | React 19 + Vite + TS | `@googlemaps/react` | `VITE_GOOGLE_MAPS_API_KEY` | Native `<gmp-*>` Web Components; Vite middleware proxy where needed |
+| `react18-vite` | React 18 + Vite + TS | `@vis.gl/react-google-maps` | `VITE_GOOGLE_MAPS_API_KEY` | Pinned React 18 (`^18.3.1`); Vite middleware proxy where needed |
+| `nextjs` | Next.js App Router + TS | `@googlemaps/react` | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Full-stack `/api/*` Route Handlers (`GOOGLE_MAPS_API_KEY` optional) |
+| `sveltekit` | SvelteKit + TS | `@googlemaps/js-api-loader` | `PUBLIC_GOOGLE_MAPS_API_KEY` | `onMount` SSR guard; `+server.ts` BFF routes where needed |
+| `vue-vite` | Vue 3 + Vite + TS | `@googlemaps/js-api-loader` | `VITE_GOOGLE_MAPS_API_KEY` | `isCustomElement` for `<gmp-*>`; Vite proxy where needed |
+| `angular` | Angular Standalone + TS | `@angular/google-maps` | `GOOGLE_MAPS_API_KEY` | `npm run build && node serve-dist.mjs` (local `/api/*` proxy where needed) |
 | `python-fastapi` | Python FastAPI + Web UI | `httpx` + inline JS loader | `GOOGLE_MAPS_API_KEY` | Async BFF + `GET /api/config` (`uvicorn main:app --host 127.0.0.1`) |
 | `nodejs-web` | Node.js + Express + TS | `express` + JS loader | `GOOGLE_MAPS_API_KEY` | `npm run build && node dist/server.js` |
 

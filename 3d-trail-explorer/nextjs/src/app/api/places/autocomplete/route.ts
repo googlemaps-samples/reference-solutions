@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerMapsApiKey } from '@/lib/server-api-key';
 
 const PLACES_AUTOCOMPLETE_URL =
   'https://places.googleapis.com/v1/places:autocomplete';
@@ -11,15 +12,12 @@ interface AutocompleteRequestBody {
 }
 
 export async function POST(request: NextRequest) {
-  const apiKey =
-    process.env.GOOGLE_MAPS_API_KEY ||
-    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-
-  if (!apiKey || apiKey === 'your_google_maps_api_key_here') {
+  const apiKey = getServerMapsApiKey();
+  if (!apiKey) {
     return NextResponse.json(
       {
         error:
-          'Google Maps API key is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY in .env.local.',
+          'Google Maps API key is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY or GOOGLE_MAPS_API_KEY in .env.local.',
         suggestions: [],
       },
       { status: 503 }
@@ -31,67 +29,67 @@ export async function POST(request: NextRequest) {
     body = (await request.json()) as AutocompleteRequestBody;
   } catch {
     return NextResponse.json(
-      { error: 'Invalid JSON request body.' },
+      { error: 'Invalid JSON request body.', suggestions: [] },
       { status: 400 }
     );
   }
 
-  const input = body.input?.trim();
-  if (!input) {
-    return NextResponse.json({ suggestions: [] }, { status: 200 });
+  const input = typeof body.input === 'string' ? body.input.trim() : '';
+  if (input.length < 2) {
+    return NextResponse.json({ suggestions: [] });
+  }
+
+  const upstreamPayload: Record<string, unknown> = {
+    input,
+    locationBias: {
+      circle: {
+        center: { latitude: 38.9542, longitude: -120.1103 },
+        radius: 40000.0,
+      },
+    },
+  };
+
+  if (typeof body.sessionToken === 'string' && body.sessionToken.trim()) {
+    upstreamPayload.sessionToken = body.sessionToken.trim();
   }
 
   try {
-    const payload: Record<string, unknown> = {
-      input,
-      locationBias: {
-        circle: {
-          center: {
-            latitude: 38.9542,
-            longitude: -120.1103,
-          },
-          radius: 45000,
-        },
-      },
-    };
-
-    if (body.sessionToken) {
-      payload.sessionToken = body.sessionToken;
-    }
-
-    const upstreamResponse = await fetch(PLACES_AUTOCOMPLETE_URL, {
+    const upstreamRes = await fetch(PLACES_AUTOCOMPLETE_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': apiKey,
         'X-Goog-FieldMask': FIELD_MASK,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(upstreamPayload),
       cache: 'no-store',
     });
 
-    const data = await upstreamResponse.json();
-    if (!upstreamResponse.ok) {
+    const data = (await upstreamRes.json()) as {
+      suggestions?: unknown[];
+      error?: { message?: string };
+    };
+
+    if (!upstreamRes.ok) {
       return NextResponse.json(
         {
-          error: data?.error?.message || 'Places Autocomplete failed.',
+          error:
+            data?.error?.message ??
+            `Places Autocomplete failed with status ${upstreamRes.status}`,
           suggestions: [],
         },
-        { status: upstreamResponse.status }
+        { status: upstreamRes.status }
       );
     }
 
-    return NextResponse.json(data, { status: 200 });
+    return NextResponse.json({
+      suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
+    });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : 'Unexpected error calling Places Autocomplete.',
-        suggestions: [],
-      },
-      { status: 502 }
-    );
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Failed to reach Places Autocomplete API.';
+    return NextResponse.json({ error: message, suggestions: [] }, { status: 502 });
   }
 }

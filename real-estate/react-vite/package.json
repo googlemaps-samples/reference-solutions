@@ -4,25 +4,26 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
-    "@googlemaps/markerclusterer": "^2.5.3",
-    "@vis.gl/react-google-maps": "^1.5.2",
-    "lucide-react": "^0.475.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "terra-draw": "^1.0.0",
-    "terra-draw-google-maps-adapter": "^1.0.0"
+    "@googlemaps/markerclusterer": "^2.6.2",
+    "@googlemaps/react": "^1.0.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "terra-draw": "^1.41.0",
+    "terra-draw-google-maps-adapter": "^1.7.0"
   },
   "devDependencies": {
-    "@types/google.maps": "^3.58.1",
-    "@types/react": "^19.0.10",
-    "@types/react-dom": "^19.0.4",
-    "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "~5.8.2",
-    "vite": "^6.2.0"
+    "@types/google.maps": "^3.67.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
   }
 }

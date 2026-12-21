@@ -20,21 +20,28 @@ Jump directly to the verified source files for your target stack:
 - **Places, Routes & Geo Services:** [`app.js`](./static-vanilla-js/app.js)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html), [`server.mjs`](./static-vanilla-js/server.mjs)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
-- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x795) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
+- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1030x836) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
 - **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`, `routes`
 - **Map & Markers:** [`src/components/DispatchMap.tsx`](./react-vite/src/components/DispatchMap.tsx)
-- **Places, Routes & Geo Services:** [`src/components/HeaderBar.tsx`](./react-vite/src/components/HeaderBar.tsx), [`src/services/reverseGeocode.ts`](./react-vite/src/services/reverseGeocode.ts), [`src/services/routeDispatch.ts`](./react-vite/src/services/routeDispatch.ts), [`src/services/routeMatrix.ts`](./react-vite/src/services/routeMatrix.ts)
+- **Places, Routes & Geo Services:** [`src/components/DispatchHeader.tsx`](./react-vite/src/components/DispatchHeader.tsx), [`src/components/DispatchWorkspace.tsx`](./react-vite/src/components/DispatchWorkspace.tsx)
 - **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx), [`vite.config.ts`](./react-vite/vite.config.ts)
 
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
-- **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x833) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
-- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x829) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`, `routes`
+- **Map & Markers:** [`src/components/DispatchMap.tsx`](./react18-vite/src/components/DispatchMap.tsx)
+- **Places, Routes & Geo Services:** [`src/components/PlaceAutocompleteControl.tsx`](./react18-vite/src/components/PlaceAutocompleteControl.tsx), [`src/hooks/useDispatchRoute.ts`](./react18-vite/src/hooks/useDispatchRoute.ts), [`src/hooks/useNearbyProviders.ts`](./react18-vite/src/hooks/useNearbyProviders.ts), [`src/hooks/useReverseGeocode.ts`](./react18-vite/src/hooks/useReverseGeocode.ts)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx), [`vite.config.ts`](./react18-vite/vite.config.ts)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
+- **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1024x833) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
+- **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`, `routes`
 - **Actual `/api/*` Proxy Routes:** `/api/geocode/reverse`, `/api/places/nearby`, `/api/places/search-text`, `/api/routes/compute`, `/api/routes/matrix`
-- **Map & Markers:** [`src/components/DispatchMap.tsx`](./nextjs/src/components/DispatchMap.tsx)
-- **Places, Routes & Geo Services:** [`src/components/PlaceAutocompleteInput.tsx`](./nextjs/src/components/PlaceAutocompleteInput.tsx), [`src/lib/dispatch-client.ts`](./nextjs/src/lib/dispatch-client.ts)
-- **Backend API Proxy:** [`src/app/api/geocode/reverse/route.ts`](./nextjs/src/app/api/geocode/reverse/route.ts), [`src/app/api/places/nearby/route.ts`](./nextjs/src/app/api/places/nearby/route.ts), [`src/app/api/places/search-text/route.ts`](./nextjs/src/app/api/places/search-text/route.ts), [`src/app/api/routes/compute/route.ts`](./nextjs/src/app/api/routes/compute/route.ts), [`src/app/api/routes/matrix/route.ts`](./nextjs/src/app/api/routes/matrix/route.ts)
-- **App Entry & Config:** [`next.config.ts`](./nextjs/next.config.ts), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
+- **Map & Markers:** [`components/DispatchDashboard.tsx`](./nextjs/components/DispatchDashboard.tsx), [`components/ProviderMarkerItem.tsx`](./nextjs/components/ProviderMarkerItem.tsx)
+- **Places, Routes & Geo Services:** [`components/DispatchDashboard.tsx`](./nextjs/components/DispatchDashboard.tsx), [`lib/dispatch-client.ts`](./nextjs/lib/dispatch-client.ts)
+- **Backend API Proxy:** [`app/api/geocode/reverse/route.ts`](./nextjs/app/api/geocode/reverse/route.ts), [`app/api/places/nearby/route.ts`](./nextjs/app/api/places/nearby/route.ts), [`app/api/places/search-text/route.ts`](./nextjs/app/api/places/search-text/route.ts), [`app/api/routes/compute/route.ts`](./nextjs/app/api/routes/compute/route.ts), [`app/api/routes/matrix/route.ts`](./nextjs/app/api/routes/matrix/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./nextjs/app/page.tsx), [`next.config.mjs`](./nextjs/next.config.mjs)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 - **Transport:** Client JS SDK | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1030x836) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)

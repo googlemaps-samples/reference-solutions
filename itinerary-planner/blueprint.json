@@ -2,6 +2,13 @@
   "solution_id": "itinerary-planner",
   "solution_title": "Multi-Day Trip Itinerary Planner, Hotels & Time Zone Hub",
   "summary": "Shared architecture blueprint for the Multi-Day Trip Itinerary Planner, Hotels & Time Zone Hub across all 8 web stacks. Pre-seeds Tokyo on load with live Places API (New) discovery results (attractions, restaurants, hotels), a live Time Zone API destination clock and UTC offset hub, Day 1 and Day 2 itinerary tabs with numbered day-colored AdvancedMarkerElement pins, multi-stop route polylines and waypoint optimization via the Routes API, and an embedded Street View preview panel (StreetViewPanorama + StreetViewService). Pure client stacks use Maps JS importLibrary() (Place, PlaceAutocompleteElement, Route.computeRoutes, AdvancedMarkerElement, StreetViewPanorama) and Time Zone REST with graceful Place.utcOffsetMinutes fallback; full-stack stacks (Next.js, FastAPI, Node.js Express) additionally route Places, Routes, and Time Zone calls through secure 127.0.0.1 BFF proxy endpoints with explicit X-Goog-Api-Key and X-Goog-FieldMask headers.",
+  "readme_summary": "A multi-day city trip planner and hotel and attraction discovery app set in Tokyo, with standalone implementations in 8 web frameworks. Use it as a starting point for travel apps where visitors discover places, organize daily schedules, and preview stops before going.",
+  "readme_highlights": [
+    "Search a destination city or landmark to browse top-rated attractions, restaurants, and nearby hotels with live ratings, photos, and opening hours.",
+    "Organize stops into separate Day 1 and Day 2 itinerary tabs.",
+    "Check the destination's local time and UTC offset.",
+    "Follow numbered, day-colored markers with optimized multi-stop routes and preview selected hotels or landmarks in Street View."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API (2D Vector Map, AdvancedMarkerElement, PinElement, Polyline, InfoWindow, StreetViewPanorama, StreetViewService)",
     "Places API (New) (Place.searchByText, Place.searchNearby, PlaceAutocompleteElement, Place.fetchFields, Places Photo Media)",

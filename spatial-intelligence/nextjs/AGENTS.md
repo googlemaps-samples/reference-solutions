@@ -1,38 +1,44 @@
-# Coding Agent Instructions — Google Maps Platform Zero-Deprecation Mandate
+# Agent Guidelines — NYC Spatial Intelligence Workbench (`nextjs`)
 
-This Next.js App Router application uses **current-generation Google Maps Platform APIs and official React wrappers**. Any future AI coding agent modifying this repository MUST strictly preserve these modern APIs and NEVER reintroduce deprecated or disabled services.
+This repository is a standalone **Next.js App Router + TypeScript** spatial analytics workbench built on **React 19** and **`@googlemaps/react`**.
 
-## Modern Google Maps Platform APIs Used in This Project
+## Modern Google Maps Platform APIs Used
 
-1. **Framework SDK (`@vis.gl/react-google-maps`):**
-   - Use `<APIProvider>`, `<Map>`, `<AdvancedMarker>`, `<Pin>`, `<InfoWindow>`, `useMap()`, and `useMapsLibrary()`.
-   - Always pass `mapId="DEMO_MAP_ID"` (or a valid Cloud Map ID) and `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` to `<Map>`.
-   - Note: Alias `Map` as `GoogleMap` when importing alongside JavaScript `Map`, or prefer `Record<string, T>` dictionaries to avoid identifier shadowing.
+- **Usage Attribution:** `gmp_git_agentsamples_v1.0.0` passed via `solutionChannel` on `<MapsSetup>` and `internalUsageAttributionIds` on `<gmp-map>` and `<gmp-place-autocomplete>`.
+- **2D / Vector Map:** `<gmp-map>` (`mapId="DEMO_MAP_ID"`) via `@googlemaps/react` with `<MapsSetup>` (self-closing) and `<MapsLibraryLoader libraries={['core', 'maps', 'marker', 'places', 'elevation']}>`.
+- **Markers:** `<gmp-advanced-marker>` (`AdvancedMarkerElement`) with `gmpClickable` and `ongmp-click`.
+- **Place Autocomplete:** `<gmp-place-autocomplete>` (`PlaceAutocompleteElement`) listening to `ongmp-select` (`event.placePrediction.toPlace()` + `place.fetchFields({ fields: [...] })`).
+- **Places API (New):** Server-side BFF proxy calling `https://places.googleapis.com/v1/places:searchText` with `X-Goog-Api-Key` and explicit `X-Goog-FieldMask`.
+- **Elevation API:** Server-side BFF proxy calling `https://maps.googleapis.com/maps/api/elevation/json`.
+- **Spatial Drawing & Overlays:** `terra-draw` + `terra-draw-google-maps-adapter` (`isolatedData: true`, `forwardMapElementEvents: true`) and `@deck.gl/google-maps` (`GoogleMapsOverlay`, `ScatterplotLayer`, `HexagonLayer`) with a graceful 2D Canvas `OverlayView` fallback when WebGL2 is unavailable.
 
-2. **Markers (`AdvancedMarkerElement`):**
-   - Use `<AdvancedMarker>` and `<Pin>` from `@vis.gl/react-google-maps` (backed by `google.maps.marker.AdvancedMarkerElement`).
-   - NEVER use legacy `google.maps.Marker` or `<Marker>`.
+## Key Implementation Files
 
-3. **Places Search & Autocomplete (`Places API (New)`):**
-   - Client autocomplete uses `PlaceAutocompleteElement` mounted imperatively via `useRef` + `useEffect`, listening to `gmp-select` (NEVER retired `gmp-placeselect`), and calling `event.placePrediction.toPlace()` followed by `place.fetchFields({ fields: [...] })`.
-   - Server-side text search (`/api/places/search`) calls `POST https://places.googleapis.com/v1/places:searchText` with `X-Goog-Api-Key` and explicit `X-Goog-FieldMask`.
-   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`.
+- [`app/layout.tsx`](app/layout.tsx) — Dynamic root layout (`force-dynamic`) reading `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` at runtime and rendering self-closing `<MapsSetup>`.
+- [`app/page.tsx`](app/page.tsx) — Dynamic entry page validating runtime API key presence.
+- [`app/globals.css`](app/globals.css) — Viewport-locked desktop split-screen layout (`100vh`) and responsive mobile stacking (`min-height: 560px` map canvas).
+- [`app/api/places/search/route.ts`](app/api/places/search/route.ts) — Next.js Route Handler proxying Places API (New) Text Search.
+- [`app/api/elevation/route.ts`](app/api/elevation/route.ts) — Next.js Route Handler proxying Google Maps Elevation API.
+- [`components/SpatialWorkbench.tsx`](components/SpatialWorkbench.tsx) — Interactive GIS workbench client component (`<gmp-map>`, GeoJSON Data Layer, deck.gl / Canvas fallback, Terra Draw toolbar, sidebar analytics).
+- [`components/CanvasFallbackOverlay.ts`](components/CanvasFallbackOverlay.ts) — 2D Canvas `OverlayView` fallback when WebGL2 is unavailable.
+- [`components/MapsErrorBoundary.tsx`](components/MapsErrorBoundary.tsx) — React ErrorBoundary wrapping `<MapsLibraryLoader>`.
+- [`lib/nycData.ts`](lib/nycData.ts) — NYC district GeoJSON polygons and deterministic 2,400-sensor telemetry generator.
+- [`lib/spatialMath.ts`](lib/spatialMath.ts) — Point-in-polygon filtering, geodesic polygon area ($\text{km}^2$), elevation sampling, and WebGL2 detection.
+- [`lib/types.ts`](lib/types.ts) — Shared TypeScript interfaces.
+- [`next.config.ts`](next.config.ts) — Security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`).
 
-4. **Drawing & Geospatial Overlays:**
-   - Polygon drawing uses `terra-draw` + `terra-draw-google-maps-adapter` (NEVER deprecated `google.maps.drawing`).
-   - High-density point/hex visualization uses `@deck.gl/google-maps` (`GoogleMapsOverlay`) with `@deck.gl/layers` (`ScatterplotLayer`) and `@deck.gl/aggregation-layers` (`HexagonLayer`), guarded by WebGL2 availability checks (NEVER deprecated `google.maps.visualization.HeatmapLayer`).
+## Strict Zero-Deprecation & Security Rules for Coding Agents
 
-5. **Elevation API:**
-   - Terrain profiling is proxied through `/api/elevation` (`https://maps.googleapis.com/maps/api/elevation/json`) on the server so API keys and CORS boundaries are respected.
-
-6. **Routing (if added in future updates):**
-   - ALWAYS use `Route.computeRoutes()` via `useMapsLibrary('routes')` or the Routes API v2 REST endpoint (`routes.googleapis.com/directions/v2:computeRoutes`) through a server Route Handler.
-   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService`.
-
-7. **Security & Browser Safety:**
-   - NEVER hardcode API keys in source files or `.env.example`.
-   - NEVER call Google Maps REST APIs (`places.googleapis.com`, `routes.googleapis.com`, `maps.googleapis.com/maps/api/elevation`) directly via browser `fetch()`; always route through Next.js Route Handlers under `src/app/api/`.
-   - Keep `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN` enabled in `next.config.ts`.
+NEVER introduce any of the following deprecated or disallowed patterns:
+- NEVER use `google.maps.Marker` (always use `AdvancedMarkerElement` / `<gmp-advanced-marker>`).
+- NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (always use `PlaceAutocompleteElement` / `<gmp-place-autocomplete>`, `Place`, or Places API New endpoints).
+- NEVER listen to retired `gmp-placeselect` (always use `ongmp-select` / `gmp-select`).
+- NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (always use `Route.computeRoutes` or Routes API v2).
+- NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing` (always use deck.gl and Terra Draw).
+- NEVER install `@vis.gl/react-google-maps`, `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
+- NEVER wrap children inside `<MapsSetup>` or pass kebab-case attributes to `<gmp-*>` elements in standard hydrated React mode.
+- NEVER hardcode API keys or call CORS-restricted `googleapis.com` endpoints directly from browser `fetch()`.
+- NEVER use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -40,20 +46,20 @@ This Next.js App Router application uses **current-generation Google Maps Platfo
 ## Quick Reference Metadata (Auto-Extracted)
 
 - **Solution:** `spatial-intelligence` — Enterprise GIS Workbench, GeoJSON Zones & Deck.gl Analytics (Advanced Spatial Analytics & 3D)
-- **Framework:** `nextjs` (Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers))
+- **Framework:** `nextjs` (Next.js App Router + TypeScript (@googlemaps/react + Route Handlers))
 - **Transport Mode:** Full-Stack Server BFF
 - **API Key Tier:** Billed Google Cloud key required (Elevation API (REST))
 - **Environment Variable:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` in `.env.local`
-- **Detected JS Libraries:** `maps`, `marker`, `places`
+- **Detected JS Libraries:** `core`, `elevation`, `maps`, `marker`, `places`
 - **Geo Libraries:** `deck.gl`, `terra-draw`
 - **Server `/api/*` Proxy Routes:** `/api/elevation`, `/api/places/search`
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/components/DeckGlOverlay.tsx`](./src/components/DeckGlOverlay.tsx), [`src/components/GisWorkbench.tsx`](./src/components/GisWorkbench.tsx), [`src/components/TerraDrawController.tsx`](./src/components/TerraDrawController.tsx)
-- **Places, Routes & Geo Services:** [`src/components/GisWorkbench.tsx`](./src/components/GisWorkbench.tsx), [`src/components/PlaceSearchBox.tsx`](./src/components/PlaceSearchBox.tsx)
-- **Backend API Proxy:** [`src/app/api/elevation/route.ts`](./src/app/api/elevation/route.ts), [`src/app/api/places/search/route.ts`](./src/app/api/places/search/route.ts)
-- **App Entry & Config:** [`next.config.ts`](./next.config.ts), [`src/app/page.tsx`](./src/app/page.tsx)
+- **Map & Markers:** [`components/SpatialWorkbench.tsx`](./components/SpatialWorkbench.tsx)
+- **Places, Routes & Geo Services:** [`components/SpatialWorkbench.tsx`](./components/SpatialWorkbench.tsx)
+- **Backend API Proxy:** [`app/api/elevation/route.ts`](./app/api/elevation/route.ts), [`app/api/places/search/route.ts`](./app/api/places/search/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./app/page.tsx), [`next.config.ts`](./next.config.ts)
 
 ### Verified Commands
 
@@ -72,5 +78,5 @@ npx next start --hostname 127.0.0.1 --port 4173
 
 - **Parent Solution:** [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../verification_report.md`](../verification_report.md)
 - **Catalog Routers:** [`../../AGENTS.md`](../../AGENTS.md) · [`../../BY_API.md`](../../BY_API.md) · [`../../BY_FRAMEWORK.md`](../../BY_FRAMEWORK.md) · [`../../INDEX.md`](../../INDEX.md)
-- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
+- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`react18-vite`](../react18-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
 <!-- END GMP-AGENT-REFERENCE -->

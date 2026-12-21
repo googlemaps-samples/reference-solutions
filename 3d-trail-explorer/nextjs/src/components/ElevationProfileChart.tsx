@@ -1,19 +1,21 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { Activity, ArrowDownRight, ArrowUpRight, Mountain, Route } from 'lucide-react';
-import type { ElevationSample, TrailMetrics } from '@/types/explorer';
+import { useMemo, useState, type MouseEvent } from 'react';
+import { Mountain, TrendingDown, TrendingUp, Route, RotateCcw } from 'lucide-react';
+import type { ElevationSample, TrailMetrics } from '@/types/trail';
 
 interface ElevationProfileChartProps {
   samples: ElevationSample[];
-  metrics: TrailMetrics;
-  isLoading: boolean;
+  metrics: TrailMetrics | null;
+  loading: boolean;
   error: string | null;
   activeSampleIndex: number | null;
+  onHoverSample: (sample: ElevationSample | null) => void;
   onSelectSample: (sample: ElevationSample) => void;
+  onRetry: () => void;
 }
 
-const CHART_WIDTH = 340;
+const CHART_WIDTH = 328;
 const CHART_HEIGHT = 128;
 const PAD_LEFT = 36;
 const PAD_RIGHT = 10;
@@ -23,280 +25,322 @@ const PAD_BOTTOM = 22;
 export function ElevationProfileChart({
   samples,
   metrics,
-  isLoading,
+  loading,
   error,
   activeSampleIndex,
+  onHoverSample,
   onSelectSample,
+  onRetry,
 }: ElevationProfileChartProps) {
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
-  const plotWidth = CHART_WIDTH - PAD_LEFT - PAD_RIGHT;
-  const plotHeight = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
+  const chartGeometry = useMemo(() => {
+    if (samples.length < 2 || !metrics) return null;
 
-  const { linePath, areaPath, points, yTicks } = useMemo(() => {
-    if (samples.length < 2) {
-      return {
-        linePath: '',
-        areaPath: '',
-        points: [] as Array<{ x: number; y: number; sample: ElevationSample }>,
-        yTicks: [] as Array<{ value: number; y: number }>,
-      };
-    }
+    const plotW = CHART_WIDTH - PAD_LEFT - PAD_RIGHT;
+    const plotH = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
 
-    const minE = Math.floor(metrics.minElevationM / 20) * 20;
-    const maxE = Math.ceil(metrics.maxElevationM / 20) * 20;
-    const rangeE = Math.max(maxE - minE, 40);
-    const maxDist = Math.max(metrics.totalDistanceKm, 0.1);
+    const minElev = metrics.minElevationMeters;
+    const maxElev = metrics.maxElevationMeters;
+    const elevSpan = Math.max(maxElev - minElev, 20);
+    const padMin = minElev - elevSpan * 0.08;
+    const padMax = maxElev + elevSpan * 0.1;
+    const totalSpan = padMax - padMin;
+    const maxDist = Math.max(metrics.totalDistanceMeters, 1);
 
-    const pts = samples.map((sample) => {
-      const x = PAD_LEFT + (sample.distanceKm / maxDist) * plotWidth;
+    const points = samples.map((sample) => {
+      const x = PAD_LEFT + (sample.distanceMeters / maxDist) * plotW;
       const y =
         PAD_TOP +
-        plotHeight -
-        ((sample.elevation - minE) / rangeE) * plotHeight;
+        plotH -
+        ((sample.elevationMeters - padMin) / totalSpan) * plotH;
       return { x, y, sample };
     });
 
-    const line = pts
-      .map(
-        (p, idx) =>
-          `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
-      )
+    const linePath = points
+      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
       .join(' ');
 
-    const baselineY = PAD_TOP + plotHeight;
-    const area = `${line} L ${pts[pts.length - 1].x.toFixed(1)} ${baselineY} L ${pts[0].x.toFixed(1)} ${baselineY} Z`;
+    const areaPath = `${linePath} L${points[points.length - 1].x.toFixed(1)},${(
+      PAD_TOP + plotH
+    ).toFixed(1)} L${points[0].x.toFixed(1)},${(PAD_TOP + plotH).toFixed(1)} Z`;
 
-    const midE = minE + rangeE / 2;
-    const ticks = [
-      { value: maxE, y: PAD_TOP },
-      { value: midE, y: PAD_TOP + plotHeight / 2 },
-      { value: minE, y: baselineY },
-    ];
+    const midElev = (minElev + maxElev) / 2;
 
-    return { linePath: line, areaPath: area, points: pts, yTicks: ticks };
-  }, [samples, metrics, plotWidth, plotHeight]);
+    return {
+      points,
+      linePath,
+      areaPath,
+      plotW,
+      plotH,
+      minElev,
+      midElev,
+      maxElev,
+      maxDist,
+    };
+  }, [samples, metrics]);
 
-  const highlightedIndex = hoveredIndex ?? activeSampleIndex;
+  const highlightedIdx =
+    hoverIndex !== null ? hoverIndex : activeSampleIndex;
   const highlightedPoint =
-    highlightedIndex !== null ? points[highlightedIndex] ?? null : null;
+    chartGeometry &&
+    highlightedIdx !== null &&
+    highlightedIdx >= 0 &&
+    highlightedIdx < chartGeometry.points.length
+      ? chartGeometry.points[highlightedIdx]
+      : null;
+
+  const findNearestIndex = (event: MouseEvent<SVGSVGElement>): number | null => {
+    if (!chartGeometry) return null;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return null;
+    const svgX = ((event.clientX - rect.left) / rect.width) * CHART_WIDTH;
+
+    let bestIdx = 0;
+    let bestDiff = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < chartGeometry.points.length; i++) {
+      const diff = Math.abs(chartGeometry.points[i].x - svgX);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  };
+
+  const handleMouseMove = (event: MouseEvent<SVGSVGElement>) => {
+    const idx = findNearestIndex(event);
+    if (idx !== null) {
+      setHoverIndex(idx);
+      onHoverSample(samples[idx] ?? null);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    setHoverIndex(null);
+    onHoverSample(null);
+  };
+
+  const handleClick = (event: MouseEvent<SVGSVGElement>) => {
+    const idx = findNearestIndex(event);
+    if (idx !== null && samples[idx]) {
+      onSelectSample(samples[idx]);
+    }
+  };
 
   return (
     <section
+      className="panel-section"
       data-testid="elevation-profile-panel"
-      className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-3 shadow-lg"
+      aria-label="Live Trail Elevation Profile"
     >
-      <div className="mb-2 flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <Activity className="h-4 w-4 text-red-500" />
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-            Live Elevation Profile
-          </h2>
+      <div className="section-header-row">
+        <div className="section-title-group">
+          <Mountain size={15} className="accent-red" />
+          <h2 className="section-title">Elevation Profile</h2>
         </div>
-        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-          Elevation API
-        </span>
+        <span className="section-chip">Elevation API</span>
       </div>
 
-      {/* Trail Metrics Summary */}
       <div
+        className="metrics-grid"
         data-testid="trail-metrics-summary"
-        className="mb-2.5 grid grid-cols-4 gap-1.5"
       >
-        <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2 py-1.5">
-          <div className="flex items-center gap-1 text-[10px] text-slate-400">
-            <Route className="h-3 w-3 text-red-400" />
-            <span>Dist</span>
-          </div>
-          <div className="mt-0.5 text-xs font-semibold text-slate-100">
-            {samples.length > 0
-              ? `${metrics.totalDistanceKm.toFixed(1)} km`
-              : '--'}
-          </div>
+        <div className="metric-card">
+          <span className="metric-label">
+            <Route size={12} /> Distance
+          </span>
+          <strong className="metric-value">
+            {metrics
+              ? `${(metrics.totalDistanceMeters / 1000).toFixed(2)} km`
+              : loading
+                ? 'Sampling...'
+                : '—'}
+          </strong>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2 py-1.5">
-          <div className="flex items-center gap-1 text-[10px] text-slate-400">
-            <Mountain className="h-3 w-3 text-amber-400" />
-            <span>Peak</span>
-          </div>
-          <div className="mt-0.5 text-xs font-semibold text-slate-100">
-            {samples.length > 0
-              ? `${Math.round(metrics.maxElevationM)} m`
-              : '--'}
-          </div>
+        <div className="metric-card">
+          <span className="metric-label">
+            <Mountain size={12} /> Peak / Low
+          </span>
+          <strong className="metric-value">
+            {metrics
+              ? `${Math.round(metrics.maxElevationMeters)} / ${Math.round(
+                  metrics.minElevationMeters
+                )} m`
+              : loading
+                ? 'Sampling...'
+                : '—'}
+          </strong>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2 py-1.5">
-          <div className="flex items-center gap-1 text-[10px] text-slate-400">
-            <ArrowUpRight className="h-3 w-3 text-emerald-400" />
-            <span>Gain</span>
-          </div>
-          <div className="mt-0.5 text-xs font-semibold text-emerald-300">
-            {samples.length > 0
-              ? `+${Math.round(metrics.totalAscentM)} m`
-              : '--'}
-          </div>
+        <div className="metric-card">
+          <span className="metric-label">
+            <TrendingUp size={12} className="accent-emerald" /> Ascent
+          </span>
+          <strong className="metric-value">
+            {metrics
+              ? `+${Math.round(metrics.totalAscentMeters)} m`
+              : loading
+                ? '...'
+                : '—'}
+          </strong>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2 py-1.5">
-          <div className="flex items-center gap-1 text-[10px] text-slate-400">
-            <ArrowDownRight className="h-3 w-3 text-sky-400" />
-            <span>Loss</span>
-          </div>
-          <div className="mt-0.5 text-xs font-semibold text-sky-300">
-            {samples.length > 0
-              ? `-${Math.round(metrics.totalDescentM)} m`
-              : '--'}
-          </div>
+        <div className="metric-card">
+          <span className="metric-label">
+            <TrendingDown size={12} className="accent-amber" /> Descent
+          </span>
+          <strong className="metric-value">
+            {metrics
+              ? `-${Math.round(metrics.totalDescentMeters)} m`
+              : loading
+                ? '...'
+                : '—'}
+          </strong>
         </div>
       </div>
 
-      {/* Interactive SVG Chart */}
-      <div
-        data-testid="elevation-profile-chart"
-        className="relative rounded-lg border border-slate-800/80 bg-slate-950/80 p-1.5"
-      >
-        {isLoading ? (
-          <div className="flex h-[128px] items-center justify-center text-xs text-slate-400">
-            Sampling Sierra Nevada elevation along trail...
-          </div>
-        ) : error ? (
-          <div className="flex h-[128px] flex-col items-center justify-center px-3 text-center text-[11px] text-slate-400">
-            <p className="font-medium text-amber-300">
-              Elevation sampling awaiting API key
-            </p>
-            <p className="mt-1 text-[10px] text-slate-500">{error}</p>
-          </div>
-        ) : samples.length < 2 ? (
-          <div className="flex h-[128px] items-center justify-center text-xs text-slate-500">
-            No elevation samples available.
+      {error ? (
+        <div className="inline-error-box" role="alert">
+          <p>{error}</p>
+          <button type="button" className="secondary-btn" onClick={onRetry}>
+            <RotateCcw size={13} /> Retry Elevation Sample
+          </button>
+        </div>
+      ) : null}
+
+      <div className="chart-frame">
+        {highlightedPoint ? (
+          <div className="chart-readout">
+            <span>
+              {Math.round(highlightedPoint.sample.elevationMeters)} m (
+              {Math.round(highlightedPoint.sample.elevationMeters * 3.28084)} ft)
+            </span>
+            <span>
+              {(highlightedPoint.sample.distanceMeters / 1000).toFixed(2)} km
+            </span>
           </div>
         ) : (
-          <svg
-            viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-            className="h-[128px] w-full cursor-crosshair select-none overflow-visible"
-            role="img"
-            aria-label="Lake Tahoe hiking trail elevation profile chart"
-            onMouseLeave={() => setHoveredIndex(null)}
-          >
-            <defs>
-              <linearGradient
-                id="tahoe-elev-gradient"
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="1"
-              >
-                <stop offset="0%" stopColor="rgb(255, 0, 0)" stopOpacity="0.45" />
-                <stop offset="100%" stopColor="rgb(255, 0, 0)" stopOpacity="0.02" />
-              </linearGradient>
-            </defs>
-
-            {/* Horizontal grid lines & Y-axis elevation labels */}
-            {yTicks.map((tick) => (
-              <g key={tick.value}>
-                <line
-                  x1={PAD_LEFT}
-                  x2={CHART_WIDTH - PAD_RIGHT}
-                  y1={tick.y}
-                  y2={tick.y}
-                  stroke="rgba(148, 163, 184, 0.16)"
-                  strokeDasharray="2 3"
-                />
-                <text
-                  x={PAD_LEFT - 5}
-                  y={tick.y + 3}
-                  textAnchor="end"
-                  className="fill-slate-400 text-[9px]"
-                >
-                  {Math.round(tick.value)}m
-                </text>
-              </g>
-            ))}
-
-            {/* X-axis distance labels */}
-            <text
-              x={PAD_LEFT}
-              y={CHART_HEIGHT - 5}
-              textAnchor="start"
-              className="fill-slate-500 text-[9px]"
-            >
-              0 km
-            </text>
-            <text
-              x={CHART_WIDTH - PAD_RIGHT}
-              y={CHART_HEIGHT - 5}
-              textAnchor="end"
-              className="fill-slate-500 text-[9px]"
-            >
-              {metrics.totalDistanceKm.toFixed(1)} km
-            </text>
-
-            {/* Area fill + Bright red trail elevation curve */}
-            <path d={areaPath} fill="url(#tahoe-elev-gradient)" />
-            <path
-              d={linePath}
-              fill="none"
-              stroke="rgb(255, 0, 0)"
-              strokeWidth="2.2"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
-
-            {/* Highlighted sample crosshair & dot */}
-            {highlightedPoint && (
-              <g>
-                <line
-                  x1={highlightedPoint.x}
-                  x2={highlightedPoint.x}
-                  y1={PAD_TOP}
-                  y2={PAD_TOP + plotHeight}
-                  stroke="rgba(248, 250, 252, 0.4)"
-                  strokeWidth="1"
-                  strokeDasharray="2 2"
-                />
-                <circle
-                  cx={highlightedPoint.x}
-                  cy={highlightedPoint.y}
-                  r="4"
-                  fill="rgb(255, 0, 0)"
-                  stroke="#ffffff"
-                  strokeWidth="1.5"
-                />
-              </g>
-            )}
-
-            {/* Invisible interactive hit columns for smooth scrubbing & click-to-fly */}
-            {points.map((pt, idx) => {
-              const colWidth = plotWidth / Math.max(points.length - 1, 1);
-              return (
-                <rect
-                  key={pt.sample.index}
-                  x={Math.max(PAD_LEFT, pt.x - colWidth / 2)}
-                  y={PAD_TOP}
-                  width={Math.max(colWidth, 6)}
-                  height={plotHeight}
-                  fill="transparent"
-                  onMouseEnter={() => setHoveredIndex(idx)}
-                  onClick={() => onSelectSample(pt.sample)}
-                />
-              );
-            })}
-          </svg>
-        )}
-
-        {/* Active readout bar */}
-        {highlightedPoint && (
-          <div className="mt-1 flex items-center justify-between border-t border-slate-800/80 pt-1 text-[10px] text-slate-300">
-            <span>
-              Point #{highlightedPoint.sample.index + 1} ·{' '}
-              {highlightedPoint.sample.distanceKm.toFixed(2)} km
-            </span>
-            <span className="font-semibold text-red-400">
-              {Math.round(highlightedPoint.sample.elevation)} m (
-              {Math.round(highlightedPoint.sample.elevation * 3.28084)} ft) ·
-              Click to fly
-            </span>
+          <div className="chart-readout muted">
+            <span>Hover or click curve to inspect &amp; fly camera</span>
           </div>
         )}
+
+        <svg
+          data-testid="elevation-profile-chart"
+          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+          className="elevation-svg"
+          role="img"
+          aria-label="Interactive trail elevation chart"
+          onMouseMove={handleMouseMove}
+          onMouseLeave={handleMouseLeave}
+          onClick={handleClick}
+        >
+          <defs>
+            <linearGradient id="tahoeElevFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="rgba(239, 68, 68, 0.55)" />
+              <stop offset="100%" stopColor="rgba(239, 68, 68, 0.03)" />
+            </linearGradient>
+          </defs>
+
+          {chartGeometry ? (
+            <>
+              {/* Horizontal reference lines */}
+              {[0, 0.5, 1].map((t) => {
+                const y = PAD_TOP + t * chartGeometry.plotH;
+                const val =
+                  t === 0
+                    ? chartGeometry.maxElev
+                    : t === 0.5
+                      ? chartGeometry.midElev
+                      : chartGeometry.minElev;
+                return (
+                  <g key={t}>
+                    <line
+                      x1={PAD_LEFT}
+                      x2={CHART_WIDTH - PAD_RIGHT}
+                      y1={y}
+                      y2={y}
+                      stroke="rgba(148, 163, 184, 0.18)"
+                      strokeDasharray="3 3"
+                    />
+                    <text
+                      x={PAD_LEFT - 5}
+                      y={y + 3}
+                      textAnchor="end"
+                      fill="#94a3b8"
+                      fontSize="9"
+                    >
+                      {Math.round(val)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Area and Line */}
+              <path d={chartGeometry.areaPath} fill="url(#tahoeElevFill)" />
+              <path
+                d={chartGeometry.linePath}
+                fill="none"
+                stroke="#ef4444"
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+
+              {/* X-axis endpoints */}
+              <text
+                x={PAD_LEFT}
+                y={CHART_HEIGHT - 5}
+                fill="#94a3b8"
+                fontSize="9"
+              >
+                0.0 km
+              </text>
+              <text
+                x={CHART_WIDTH - PAD_RIGHT}
+                y={CHART_HEIGHT - 5}
+                textAnchor="end"
+                fill="#94a3b8"
+                fontSize="9"
+              >
+                {(chartGeometry.maxDist / 1000).toFixed(1)} km
+              </text>
+
+              {/* Active crosshair */}
+              {highlightedPoint ? (
+                <g>
+                  <line
+                    x1={highlightedPoint.x}
+                    x2={highlightedPoint.x}
+                    y1={PAD_TOP}
+                    y2={PAD_TOP + chartGeometry.plotH}
+                    stroke="rgba(248, 250, 252, 0.45)"
+                    strokeWidth="1"
+                  />
+                  <circle
+                    cx={highlightedPoint.x}
+                    cy={highlightedPoint.y}
+                    r="4.5"
+                    fill="#ef4444"
+                    stroke="#ffffff"
+                    strokeWidth="1.8"
+                  />
+                </g>
+              ) : null}
+            </>
+          ) : (
+            <text
+              x={CHART_WIDTH / 2}
+              y={CHART_HEIGHT / 2}
+              textAnchor="middle"
+              fill="#64748b"
+              fontSize="11"
+            >
+              {loading
+                ? 'Loading live Elevation API profile...'
+                : 'Elevation profile unavailable'}
+            </text>
+          )}
+        </svg>
       </div>
     </section>
   );

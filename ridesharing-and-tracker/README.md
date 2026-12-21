@@ -2,17 +2,16 @@
 
 > **Category:** Logistics, Dispatch & Tracking | **Solution ID:** `ridesharing-and-tracker` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Cross-framework Los Angeles rideshare booking, transparent fare estimation, eco-friendly route comparison, and live driver-dispatch simulation blueprint built exclusively with modern, zero-deprecation Google Maps Platform APIs (Maps JS API, AdvancedMarkerElement, PlaceAutocompleteElement, Place.searchByText, and Routes API v2 with TRAFFIC_AWARE_OPTIMAL, FUEL_EFFICIENT, and FUEL_CONSUMPTION). On initial load, pre-seeded Los Angeles pickup and drop-off locations resolve live via Places API (New), trigger dual fastest vs. eco-friendly route computation, render transparent Economy/Comfort/Green fares and fuel/CO2 savings, dispatch the closest simulated candidate vehicle, and smoothly animate its custom AdvancedMarkerElement along the pickup and trip polylines with live ETA updates.
+A rideshare booking, fare estimator, and live driver-tracking app set in Los Angeles, with standalone implementations in 9 web frameworks. Use it as a starting point for mobility apps that quote trip options, compare routes, and track pickups live.
+
+With this sample, users can:
+
+- Enter pickup and drop-off locations to plan a trip immediately on the map.
+- Compare the fastest traffic-aware route against an eco-friendly route, including estimated fuel or energy savings.
+- Review transparent Economy, Comfort, and Green fare estimates calculated from trip distance and duration.
+- Follow a simulated dispatch of the closest nearby driver as it moves along the pickup and trip route with live arrival time updates.
 
 > **Full Maps Demo Key Support:** Runs end-to-end with a free zero-billing [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) (prototyping only; daily reset limit).
-
-## Verified Capabilities
-
-- Pickup and drop-off Places Autocomplete inputs are present and pre-seeded
-- Standard fastest route and Eco-Friendly route polylines and travel metrics are displayed
-- Tiered ride fare estimates and eco fuel/energy savings are shown
-- Simulated driver Advanced Marker moves smoothly along the route with live ETA
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -34,7 +33,8 @@ Cross-framework Los Angeles rideshare booking, transparent fare estimation, eco-
 | Framework | Transport Mode (Code-Detected) | Env Var | BFF Routes | Docs & Code | Screenshot |
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client + Local Server Proxy (`server.mjs`) | `GOOGLE_MAPS_API_KEY` | 3 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
-| [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react-vite`](./react-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 3 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 3 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 3 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Full-Stack Server BFF | `PUBLIC_GOOGLE_MAPS_API_KEY` | 3 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -43,6 +43,17 @@ Cross-framework Los Angeles rideshare booking, transparent fare estimation, eco-
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 3 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Pickup and drop-off Places Autocomplete inputs are present and pre-seeded
+- Standard fastest route and Eco-Friendly route polylines and travel metrics are displayed
+- Tiered ride fare estimates and eco fuel/energy savings are shown
+- Simulated driver Advanced Marker moves smoothly along the route with live ETA
+- No console errors
+
+</details>
 
 ---
 

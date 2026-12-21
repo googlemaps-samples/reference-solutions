@@ -1,107 +1,71 @@
-import { NextRequest, NextResponse } from 'next/server';
-import {
-  FRONT_RANGE_BIAS_RECTANGLE,
-  getServerMapsApiKey,
-} from '@/lib/gmp-server';
-import type { PlaceEndpoint } from '@/types/travel';
+import { NextResponse } from 'next/server';
+import { DENVER_BOULDER_VIEWPORT, getServerMapsApiKey } from '@/lib/gmp-server';
 
-const PLACES_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
-const FIELD_MASK =
-  'places.id,places.displayName,places.formattedAddress,places.location';
+export const dynamic = 'force-dynamic';
 
-interface PlacesSearchBody {
+interface SearchRequestBody {
   textQuery?: string;
 }
 
-interface GooglePlaceItem {
-  id?: string;
-  displayName?: { text?: string };
-  formattedAddress?: string;
-  location?: { latitude?: number; longitude?: number };
-}
-
-export async function POST(req: NextRequest) {
+export async function POST(request: Request) {
   const apiKey = getServerMapsApiKey();
   if (!apiKey) {
     return NextResponse.json(
-      {
-        error:
-          'Google Maps API key is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY in .env.local.',
-      },
-      { status: 503 }
+      { error: 'Google Maps API key is not configured on the server.' },
+      { status: 503 },
     );
   }
 
-  let body: PlacesSearchBody;
+  let body: SearchRequestBody;
   try {
-    body = (await req.json()) as PlacesSearchBody;
+    body = (await request.json()) as SearchRequestBody;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
   const textQuery = body.textQuery?.trim();
   if (!textQuery) {
-    return NextResponse.json(
-      { error: 'textQuery is required.' },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: 'textQuery is required.' }, { status: 400 });
   }
 
   try {
-    const upstreamRes = await fetch(PLACES_SEARCH_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': FIELD_MASK,
-      },
-      body: JSON.stringify({
-        textQuery,
-        languageCode: 'en',
-        regionCode: 'US',
-        pageSize: 5,
-        locationBias: {
-          rectangle: FRONT_RANGE_BIAS_RECTANGLE,
+    const upstreamResponse = await fetch(
+      'https://places.googleapis.com/v1/places:searchText',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask':
+            'places.id,places.displayName,places.formattedAddress,places.location',
         },
-      }),
-      cache: 'no-store',
-    });
+        body: JSON.stringify({
+          textQuery,
+          pageSize: 5,
+          locationBias: {
+            rectangle: DENVER_BOULDER_VIEWPORT,
+          },
+        }),
+        cache: 'no-store',
+      },
+    );
 
-    const data = (await upstreamRes.json()) as {
-      places?: GooglePlaceItem[];
-      error?: { message?: string; status?: string };
-    };
-
-    if (!upstreamRes.ok) {
+    const payload = await upstreamResponse.json();
+    if (!upstreamResponse.ok) {
       return NextResponse.json(
         {
-          error: data.error?.message || 'Places Text Search request failed.',
-          status: data.error?.status || upstreamRes.status,
+          error: payload?.error?.message ?? 'Places search request failed.',
+          details: payload,
         },
-        { status: upstreamRes.status }
+        { status: upstreamResponse.status },
       );
     }
 
-    const places: PlaceEndpoint[] = (data.places || [])
-      .filter(
-        (p) =>
-          typeof p.location?.latitude === 'number' &&
-          typeof p.location?.longitude === 'number'
-      )
-      .map((p) => ({
-        id: p.id || textQuery,
-        displayName: p.displayName?.text || textQuery,
-        formattedAddress: p.formattedAddress || p.displayName?.text || textQuery,
-        location: {
-          lat: p.location!.latitude!,
-          lng: p.location!.longitude!,
-        },
-      }));
-
-    return NextResponse.json({ places });
+    return NextResponse.json(payload);
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Unexpected server error.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Failed to reach Places API.' },
+      { status: 502 },
+    );
   }
 }

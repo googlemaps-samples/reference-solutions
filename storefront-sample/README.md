@@ -2,19 +2,16 @@
 
 > **Category:** Local Discovery & Storefronts | **Solution ID:** `storefront-sample` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Reference architecture for a San Francisco multi-specialty dental clinic storefront, appointment-booking, and get-directions web application across all 8 stacks. Uses Maps JavaScript API (v='weekly', mapId='DEMO_MAP_ID', internalUsageAttributionIds=['gmp_git_agentsamples_v1.0.0']) with AdvancedMarkerElement for custom branded clinic and origin pins, a toggleable 3.5 km Circle service-area overlay for home visits, and a synchronized StreetViewPanorama entrance preview via StreetViewService. Venue details (name, rating, reviews, weekly hours, computed open-now status without beta-only Place.isOpen(), and photos) are fetched live via Places API (New) (Place.searchByText/fetchFields on pure client stacks; /api/places/search & /api/places/photo BFF proxies on Next.js, FastAPI, and Node.js Express). Visitor origin search uses PlaceAutocompleteElement (gmp-select + event.placePrediction.toPlace().fetchFields()) pre-seeded on load with 'Ferry Building, San Francisco, CA' so driving, transit, and walking routes compute immediately via Route.computeRoutes (client stacks) or /api/routes/compute (BFF stacks). Complies with GMP ToS and AUP by keeping all place data live-fetched with attribution and ensuring the booking form handles only non-PHI appointment scheduling metadata.
+A storefront, appointment-booking, and directions app for a dental clinic in San Francisco, with standalone implementations in 9 web frameworks. Use it as a starting point for single-location business pages that help visitors inspect a venue, plan their trip, and book a visit.
+
+With this sample, users can:
+
+- View the clinic on an interactive map alongside its toggleable local home-visit service area.
+- Preview the building entrance with a synchronized Street View toggle.
+- Browse live business details including ratings, reviews, opening hours, open-now status, and photos.
+- Enter a starting address to compare driving, transit, and walking routes with travel time and distance, then submit an appointment booking.
 
 > **Full Maps Demo Key Support:** Runs end-to-end with a free zero-billing [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) (prototyping only; daily reset limit).
-
-## Verified Capabilities
-
-- Interactive map is visible with a custom clinic Advanced Marker and service-area overlay
-- Live venue details and user reviews from Google Places are displayed
-- Street View entrance preview toggle or split view is functional
-- Origin Places Autocomplete input is present and pre-seeded on load
-- Route polyline, travel time, and distance to the venue are displayed for selectable travel modes
-- Appointment booking form is visible
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -37,6 +34,7 @@ Reference architecture for a San Francisco multi-specialty dental clinic storefr
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client JS SDK | `GOOGLE_MAPS_API_KEY` | 0 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 3 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Client JS SDK | `PUBLIC_GOOGLE_MAPS_API_KEY` | 0 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -45,6 +43,19 @@ Reference architecture for a San Francisco multi-specialty dental clinic storefr
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 3 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Interactive map is visible with a custom clinic Advanced Marker and service-area overlay
+- Live venue details and user reviews from Google Places are displayed
+- Street View entrance preview toggle or split view is functional
+- Origin Places Autocomplete input is present and pre-seeded on load
+- Route polyline, travel time, and distance to the venue are displayed for selectable travel modes
+- Appointment booking form is visible
+- No console errors
+
+</details>
 
 ---
 

@@ -1,70 +1,40 @@
-# On-Demand Local Services & EV Roadside Dispatch — Next.js App Router + TypeScript (`@vis.gl/react-google-maps` + Route Handlers)
+# On-Demand Local Services & EV Roadside Dispatch — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 
-A Seattle-centered on-demand roadside assistance, auto repair, and EV fast-charging locator & dispatch application built with **Next.js App Router**, **TypeScript**, **`@vis.gl/react-google-maps`**, and strictly modern Google Maps Platform APIs (`AdvancedMarkerElement` via `<AdvancedMarker>`, `PlaceAutocompleteElement`, Places API (New) `places:searchNearby` & `places:searchText`, Routes API `computeRouteMatrix` & `computeRoutes`, and Geocoding API reverse geocoding).
+A Seattle-centered on-demand roadside assistance, auto repair, and EV fast-charging locator & dispatch application built with **Next.js App Router**, **React 19**, **TypeScript**, **`@googlemaps/react`**, and modern Google Maps Platform APIs (`<gmp-map>`, `<gmp-advanced-marker>`, `<gmp-place-autocomplete>`, `Place`, `Route.computeRoutes`, `RouteMatrix`, `Circle`, `Polyline`, `InfoWindow`, and `Geocoder`).
 
-> **Note on Google Maps Platform Usage & Billing:** Using Google Maps Platform services in production may incur costs against your Google Cloud billing account. For zero-cost prototyping, use a free **Maps Demo Key** (no billing account or Cloud project required, subject to daily reset limits and Demo Project Terms). See [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
+## Highlights
 
----
+- Search for an address or drag the driver pin on the map to set a location and look up its street address via reverse geocoding.
+- Find nearby EV charging stations (`electric_vehicle_charging_station`) and auto repair providers (`car_repair`) within a configurable **5 km to 15 km** radius.
+- Compare options ranked by live driving arrival time via **Routes API Compute Route Matrix**, with ratings, opening hours, and EV connector counts / kW rates.
+- Select a station or provider to render the driving route polyline and turn-by-turn maneuver steps via **Routes API Compute Routes**.
 
-## Architecture Summary
+## Google Maps Platform APIs & Classes Used
 
-This Next.js App Router implementation combines a responsive React client interface with secure Backend-for-Frontend (BFF) Next.js Route Handlers:
+- **Maps JavaScript API**: `<gmp-map>` (`MapElement`), `<gmp-advanced-marker>` (`AdvancedMarkerElement`), `Circle`, `Polyline`, `InfoWindow`
+- **Places API (New)**: `<gmp-place-autocomplete>` (`PlaceAutocompleteElement` with `ongmp-select`), `places:searchNearby`, `places:searchText`, `evChargeOptions`, `regularOpeningHours`
+- **Routes API**: `distanceMatrix/v2:computeRouteMatrix`, `directions/v2:computeRoutes` (`Route.computeRoutes`, `RouteMatrix.computeRouteMatrix`)
+- **Geocoding API**: Reverse geocoding (`maps/api/geocode/json` & `Geocoder`)
 
-1. **Interactive Seattle Dispatch Map (`src/components/DispatchMap.tsx`)**:
-   - Uses `<APIProvider>` and `<Map mapId="DEMO_MAP_ID" internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}>` centered on Downtown Seattle (`47.6062, -122.3321`).
-   - Renders a **draggable Driver Breakdown `<AdvancedMarker>`** and supports clicking anywhere on the map to relocate the breakdown pin.
-   - Renders a dynamic **`google.maps.Circle`** (5 km, 10 km, or 15 km radius), category-colored **`<AdvancedMarker>`** pins for EV fast-charging stations and auto repair providers, an **`<InfoWindow>`** preview, and a **`google.maps.Polyline`** decoded via the `geometry` library (`encoding.decodePath`).
-2. **Imperative Places Autocomplete (`src/components/PlaceAutocompleteInput.tsx`)**:
-   - Imperatively mounts `PlaceAutocompleteElement` inside a `useRef` container and listens to the modern `gmp-select` event (`event.placePrediction.toPlace()` + `place.fetchFields(...)`), avoiding React Web Component prop stringification traps.
-3. **BFF Route Handlers (`src/app/api/.../route.ts`)**:
-   - `POST /api/places/nearby` → proxies [`places.googleapis.com/v1/places:searchNearby`](https://developers.google.com/maps/documentation/places/web-service/nearby-search?utm_campaign=gmp_git_agentsamples_v1.0.0) with `X-Goog-FieldMask` (including `places.evChargeOptions` and `places.regularOpeningHours`).
-   - `POST /api/places/search-text` → proxies [`places.googleapis.com/v1/places:searchText`](https://developers.google.com/maps/documentation/places/web-service/text-search?utm_campaign=gmp_git_agentsamples_v1.0.0) for keyword refinement (e.g., CCS fast chargers or tire repair).
-   - `POST /api/routes/matrix` → proxies [`routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix`](https://developers.google.com/maps/documentation/routes/compute_route_matrix?utm_campaign=gmp_git_agentsamples_v1.0.0) to rank nearby stations and mechanics by live traffic-aware driving ETA.
-   - `POST /api/routes/compute` → proxies [`routes.googleapis.com/directions/v2:computeRoutes`](https://developers.google.com/maps/documentation/routes/compute_route_directions?utm_campaign=gmp_git_agentsamples_v1.0.0) to fetch the encoded route polyline and turn-by-turn `navigationInstruction` steps.
-   - `GET /api/geocode/reverse` → proxies [Geocoding API](https://developers.google.com/maps/documentation/geocoding/requests-reverse-geocoding?utm_campaign=gmp_git_agentsamples_v1.0.0) to convert dragged/clicked coordinates into a human-readable Seattle address.
+## Getting Started
 
-### Core Implementation Snippet
+### 1. Obtain a Google Maps API Key (Zero-Billing Demo Key or Cloud Key)
 
-```tsx
-<GoogleMap
-  id="dispatch-map"
-  mapId="DEMO_MAP_ID"
-  internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-  defaultCenter={{ lat: 47.6062, lng: -122.3321 }}
-  defaultZoom={12}
-  gestureHandling="greedy"
-  clickableIcons={false}
-  onClick={handleMapClick}
->
-  <AdvancedMarker
-    position={driverLocation}
-    draggable={true}
-    onDragEnd={handleDriverDragEnd}
-  />
-</GoogleMap>
-```
+For fast prototyping without configuring a Cloud billing account, you can mint a free **Maps Demo Key**:
 
----
+1. Open the [Maps Demo Key quickstart](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with a Google account and accept the Maps Demo Project Terms.
+3. Generate and copy your Demo Key (note: Demo Keys have daily limits and are for prototyping only).
 
-## Setup & Local Verification
-
-### 1. Obtain an API Key (Zero-Billing Maps Demo Key Quickstart)
-
-For prototyping without setting up billing:
-1. Open [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card required).
-3. Accept the Maps Demo Project Terms when prompted.
-4. Generate and copy your key.
-
-For production deployments, create and restrict an API key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Geocoding API**, and follow [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
+For production deployments, create a restricted key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Geocoding API**, and follow the [API Key Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [API Key Restriction Guide](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
 ### 2. Configure Environment Variables
-
-Copy `.env.example` to `.env.local` and set your key:
 
 ```bash
 cp .env.example .env.local
 ```
+
+Edit `.env.local` and set:
 
 ```env
 NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_google_maps_api_key_here
@@ -79,14 +49,57 @@ npm run build
 npx next start --hostname 127.0.0.1 --port 3000
 ```
 
-Then open [http://127.0.0.1:3000](http://127.0.0.1:3000).
+Open `http://127.0.0.1:3000` in your browser.
 
----
+## Architecture Summary
 
-## Standalone Implementations in This Solution Family
+- **Root Loader Setup ([`app/layout.tsx`](app/layout.tsx))**: Uses `export const dynamic = 'force-dynamic'` and runtime bracket lookup `process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY']` to pass the key to `<MapsSetup>` as a self-closing sibling element with `v: 'weekly'` and `solutionChannel: 'gmp_git_agentsamples_v1.0.0'`.
+- **Interactive Client Dashboard ([`components/DispatchDashboard.tsx`](components/DispatchDashboard.tsx))**: Wraps `<gmp-map>`, `<gmp-advanced-marker>`, and `<gmp-place-autocomplete>` inside `<MapsErrorBoundary>` and `<MapsLibraryLoader>` with stable module-level constants (`internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` and `mapId="DEMO_MAP_ID"`).
+- **BFF Route Handlers (`app/api/*`)**:
+  - [`app/api/places/nearby/route.ts`](app/api/places/nearby/route.ts) — Proxies `places.googleapis.com/v1/places:searchNearby` with explicit `X-Goog-Api-Key` and `X-Goog-FieldMask` headers.
+  - [`app/api/places/search-text/route.ts`](app/api/places/search-text/route.ts) — Proxies `places.googleapis.com/v1/places:searchText`.
+  - [`app/api/routes/matrix/route.ts`](app/api/routes/matrix/route.ts) — Proxies `routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix` to sort providers by live driving ETA.
+  - [`app/api/routes/compute/route.ts`](app/api/routes/compute/route.ts) — Proxies `routes.googleapis.com/directions/v2:computeRoutes` for the active dispatch polyline and turn-by-turn steps.
+  - [`app/api/geocode/reverse/route.ts`](app/api/geocode/reverse/route.ts) — Proxies `maps.googleapis.com/maps/api/geocode/json` for pin drag and map-click reverse geocoding.
+
+### Core `@googlemaps/react` Initialization Snippet
+
+```tsx
+// app/layout.tsx
+import { MapsSetup } from '@googlemaps/react';
+
+export const dynamic = 'force-dynamic';
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const apiKey = process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY'] ?? '';
+  return (
+    <html lang="en">
+      <body>
+        <MapsSetup
+          options={{
+            key: apiKey,
+            v: 'weekly',
+            solutionChannel: 'gmp_git_agentsamples_v1.0.0',
+          }}
+        />
+        {children}
+      </body>
+    </html>
+  );
+}
+```
+
+## Compliance, Attribution & Licensing
+
+- **Terms of Service**: Use of Google Maps Platform APIs and generated code is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), including applicable regional and EEA terms.
+- **Cost Notice**: Usage of Google Maps Platform services may incur costs against your Google Cloud billing account once moving beyond the free Demo Key to production.
+- **License Scope**: Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only Google-sourced snippets, not the full application output; review and test security, API key restrictions, and Terms of Service compliance before production use.
+
+## Other Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/) *(current implementation)*
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)

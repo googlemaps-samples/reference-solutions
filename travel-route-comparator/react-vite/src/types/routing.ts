@@ -1,9 +1,9 @@
-export type TravelModeId = 'DRIVING' | 'BICYCLING' | 'WALKING' | 'TRANSIT';
+export type TravelModeKey = 'DRIVING' | 'BICYCLING' | 'WALKING' | 'TRANSIT';
 
-export interface PlacePoint {
-  id: string;
+export interface PlaceEndpoint {
+  id?: string;
   name: string;
-  formattedAddress: string;
+  address: string;
   location: google.maps.LatLngLiteral;
 }
 
@@ -16,48 +16,44 @@ export interface RouteModifiersState {
 export interface ComputedRouteOption {
   id: string;
   index: number;
-  mode: TravelModeId;
-  label: string;
-  routeLabels: string[];
-  description?: string;
-  distanceMeters: number;
-  durationSeconds: number;
-  staticDurationSeconds?: number;
-  distanceText: string;
-  durationText: string;
-  path: google.maps.LatLngLiteral[];
-  hasTolls: boolean;
-  tollEstimateText?: string;
-  fuelLiters?: number;
-  transitSummary?: string;
-  warnings: string[];
+  route: google.maps.routes.Route;
   color: string;
-  rawRoute: google.maps.routes.Route;
+  label: string;
+  isEcoFriendly: boolean;
+  hasTolls: boolean;
+  tollText: string | null;
+  fuelLitersText: string | null;
+  durationText: string;
+  durationMillis: number;
+  distanceText: string;
+  distanceMeters: number;
+  description: string;
+  warnings: string[];
+  path: google.maps.LatLngLiteral[];
 }
 
-export interface ModeRouteBundle {
-  mode: TravelModeId;
+export interface ModeRoutesResult {
+  status: 'idle' | 'loading' | 'success' | 'error';
   routes: ComputedRouteOption[];
   error?: string;
-  isLoading: boolean;
 }
 
-export interface ElevationPoint {
+export interface ElevationSamplePoint {
   index: number;
+  distanceMeters: number;
   distanceKm: number;
-  distanceMiles: number;
   elevationMeters: number;
-  elevationFeet: number;
   gradePercent: number;
   location: google.maps.LatLngLiteral;
+  resolution: number;
 }
 
 export interface ElevationProfileSummary {
-  points: ElevationPoint[];
+  samples: ElevationSamplePoint[];
   totalGainMeters: number;
   totalLossMeters: number;
   minElevationMeters: number;
   maxElevationMeters: number;
   maxGradePercent: number;
-  totalDistanceMeters: number;
+  avgGradePercent: number;
 }

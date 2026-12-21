@@ -1,101 +1,84 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  getServerMapsApiKey,
-  GMP_SOLUTION_ID,
-  parseCoordinateParam,
-} from '@/lib/server/gmp';
-import type { WeatherTelemetry } from '@/types/hazard';
+import { getServerGoogleMapsApiKey, parseLatLngParams, withSecurityHeaders } from '@/lib/server-api-key';
 
 export async function GET(request: NextRequest) {
-  const apiKey = getServerMapsApiKey();
+  const apiKey = getServerGoogleMapsApiKey();
   if (!apiKey) {
-    return NextResponse.json(
-      { error: 'Google Maps API key is not configured on the server.' },
-      { status: 500 }
+    return withSecurityHeaders(
+      NextResponse.json(
+        { error: 'Google Maps API key is not configured on the server.' },
+        { status: 503 },
+      ),
     );
   }
 
-  const { searchParams } = new URL(request.url);
-  const lat = parseCoordinateParam(searchParams.get('lat'), -90, 90);
-  const lng = parseCoordinateParam(searchParams.get('lng'), -180, 180);
-
-  if (lat === null || lng === null) {
-    return NextResponse.json(
-      { error: 'Valid lat and lng query parameters are required.' },
-      { status: 400 }
+  const coords = parseLatLngParams(request.nextUrl.searchParams);
+  if (!coords) {
+    return withSecurityHeaders(
+      NextResponse.json({ error: 'Valid lat and lng query parameters are required.' }, { status: 400 }),
     );
   }
 
-  const upstreamUrl = new URL('https://weather.googleapis.com/v1/currentConditions:lookup');
-  upstreamUrl.searchParams.set('key', apiKey);
-  upstreamUrl.searchParams.set('location.latitude', String(lat));
-  upstreamUrl.searchParams.set('location.longitude', String(lng));
-  upstreamUrl.searchParams.set('unitsSystem', 'METRIC');
+  const unitsParam = request.nextUrl.searchParams.get('unitsSystem');
+  const unitsSystem = unitsParam === 'IMPERIAL' ? 'IMPERIAL' : 'METRIC';
+
+  const url = new URL('https://weather.googleapis.com/v1/currentConditions:lookup');
+  url.searchParams.set('key', apiKey);
+  url.searchParams.set('location.latitude', String(coords.lat));
+  url.searchParams.set('location.longitude', String(coords.lng));
+  url.searchParams.set('unitsSystem', unitsSystem);
 
   try {
-    const upstreamResponse = await fetch(upstreamUrl.toString(), {
-      method: 'GET',
-      headers: {
-        'X-Goog-Maps-Solution-ID': GMP_SOLUTION_ID,
-      },
-      cache: 'no-store',
-    });
+    const upstreamRes = await fetch(url.toString(), { cache: 'no-store' });
+    const data = await upstreamRes.json();
 
-    const data = await upstreamResponse.json();
-
-    if (!upstreamResponse.ok) {
-      return NextResponse.json(
-        {
-          error:
-            data?.error?.message ||
-            `Weather API responded with status ${upstreamResponse.status}`,
-        },
-        { status: upstreamResponse.status }
+    if (!upstreamRes.ok) {
+      return withSecurityHeaders(
+        NextResponse.json(
+          {
+            error: data?.error?.message ?? 'Weather API currentConditions:lookup failed.',
+            status: upstreamRes.status,
+          },
+          { status: upstreamRes.status },
+        ),
       );
     }
 
-    const weather: WeatherTelemetry = {
-      conditionText: data.weatherCondition?.description?.text ?? 'Unknown',
-      conditionType: data.weatherCondition?.type ?? 'UNKNOWN',
-      iconBaseUri: data.weatherCondition?.iconBaseUri,
-      temperatureC:
-        typeof data.temperature?.degrees === 'number'
-          ? Number(data.temperature.degrees.toFixed(1))
-          : null,
-      windSpeedKmh:
-        typeof data.wind?.speed?.value === 'number'
-          ? Math.round(data.wind.speed.value)
-          : null,
-      windGustKmh:
-        typeof data.wind?.gust?.value === 'number'
-          ? Math.round(data.wind.gust.value)
-          : null,
-      windCardinal: data.wind?.direction?.cardinal ?? null,
-      precipitationPercent:
-        typeof data.precipitation?.probability?.percent === 'number'
-          ? data.precipitation.probability.percent
-          : null,
-      precipitationQpfMm:
-        typeof data.precipitation?.qpf?.quantity === 'number'
-          ? Number(data.precipitation.qpf.quantity.toFixed(1))
-          : null,
-      thunderstormProbability:
-        typeof data.thunderstormProbability === 'number'
-          ? data.thunderstormProbability
+    const telemetry = {
+      conditionText: data?.weatherCondition?.description?.text ?? 'Unknown',
+      conditionType: data?.weatherCondition?.type ?? 'UNKNOWN',
+      iconBaseUri: data?.weatherCondition?.iconBaseUri ?? null,
+      temperatureC: typeof data?.temperature?.degrees === 'number' ? data.temperature.degrees : null,
+      feelsLikeC:
+        typeof data?.feelsLikeTemperature?.degrees === 'number'
+          ? data.feelsLikeTemperature.degrees
           : null,
       relativeHumidity:
-        typeof data.relativeHumidity === 'number' ? data.relativeHumidity : null,
-      observedAt: data.currentTime,
+        typeof data?.relativeHumidity === 'number' ? data.relativeHumidity : null,
+      windSpeedKmh: typeof data?.wind?.speed?.value === 'number' ? data.wind.speed.value : null,
+      windGustKmh: typeof data?.wind?.gust?.value === 'number' ? data.wind.gust.value : null,
+      windDirectionCardinal: data?.wind?.direction?.cardinal ?? null,
+      windDirectionDegrees:
+        typeof data?.wind?.direction?.degrees === 'number' ? data.wind.direction.degrees : null,
+      precipitationPercent:
+        typeof data?.precipitation?.probability?.percent === 'number'
+          ? data.precipitation.probability.percent
+          : null,
+      precipitationType: data?.precipitation?.probability?.type ?? null,
+      precipitationQpfMm:
+        typeof data?.precipitation?.qpf?.quantity === 'number'
+          ? data.precipitation.qpf.quantity
+          : null,
+      thunderstormProbability:
+        typeof data?.thunderstormProbability === 'number' ? data.thunderstormProbability : null,
+      observedAt: data?.currentTime ?? null,
     };
 
-    return NextResponse.json({ weather });
+    return withSecurityHeaders(NextResponse.json({ telemetry, raw: data }, { status: 200 }));
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : 'Failed to contact Weather API.',
-      },
-      { status: 502 }
+    const message = err instanceof Error ? err.message : 'Upstream Weather API error.';
+    return withSecurityHeaders(
+      NextResponse.json({ error: message }, { status: 502 }),
     );
   }
 }

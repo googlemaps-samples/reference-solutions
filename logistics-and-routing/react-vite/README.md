@@ -1,93 +1,96 @@
-# Fleet Telematics, Road-Snapped GPS & Dispatch Dashboard — React + Vite + TypeScript (`@vis.gl/react-google-maps`) using `AdvancedMarkerElement`, `PlaceAutocompleteElement`, `Place`, `Route.computeRoutes`, `RouteMatrix`, and Roads API `v1/snapToRoads`
+# Fleet Telematics, Road-Snapped GPS & Dispatch Dashboard — React 19 + Vite + TypeScript (`@googlemaps/react`)
 
-A standalone Dallas fleet telematics, road-snapped GPS inspection, and multi-stop dispatch dashboard built with React, Vite, TypeScript, and [`@vis.gl/react-google-maps`](https://visgl.github.io/react-google-maps/).
+A standalone Dallas fleet telematics, road-snapped GPS inspection, and multi-stop dispatch dashboard built with **React 19, Vite, TypeScript, and `@googlemaps/react`** using zero-deprecation Google Maps Platform web components and modern SDK classes (`<gmp-map>`, `<gmp-advanced-marker>`, `<gmp-place-autocomplete>`, `Place.searchByText`, `Route.computeRoutes`, `RouteMatrix.computeRouteMatrix`, `TrafficLayer`, `Polyline`, `spherical.computeDistanceBetween`, and Roads API `v1/snapToRoads`).
 
-## Key Features
+## Key Capabilities
 
-- **Distraction-Free Logistics Vector Map:** Renders a Dallas operations map (`mapId="DEMO_MAP_ID"`, `clickableIcons={false}`) with `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` and an interactive `TrafficLayer` toggle.
-- **Status-Coded Fleet Markers & Telemetry Sidebar:** Displays active Dallas vehicles (`En Route`, `Delayed`, `Idle`) using `<AdvancedMarker>` and `<InfoWindow>`, synchronized with telemetry cards showing speed, next stop, live ETA, and status filters.
-- **Noisy GPS Trace vs. Roads API Snap-to-Roads:** Sends raw corridor GPS breadcrumbs to a local Vite BFF proxy (`POST /api/roads/snap` -> `https://roads.googleapis.com/v1/snapToRoads?interpolate=true`) to render the raw dashed GPS trace alongside the road-snapped polyline, unique road segment `placeId` count, and mean GPS drift in meters via the Maps JS `geometry` library.
-- **Live Dallas Hub Discovery & Multi-Stop Dispatch Matrix:** Discovers real Dallas distribution centers via `Place.searchByText`, allows adding facilities via an imperatively mounted `PlaceAutocompleteElement` (`gmp-select`), and computes multi-stop corridor routes (`Route.computeRoutes` with optional `optimizeWaypointOrder`) plus hub-to-stop travel-time matrices (`RouteMatrix.computeRouteMatrix`).
+- **Streamlined Vector Map & Status-Coded Fleet Markers**: Uses `<gmp-map>` with `mapId="DEMO_MAP_ID"`, `clickableIcons: false` to de-emphasize tourist POIs, optional `TrafficLayer`, and `<gmp-advanced-marker>` pins coded by status (`En Route`, `Delayed`, `Idle`) with interactive status filters and safe DOM `InfoWindow` popups.
+- **Raw GPS Trace vs. Roads API Road-Snapped Path**: Proxies noisy vehicle GPS breadcrumbs through a local Vite server/preview middleware (`/api/roads/snap`) to Google Maps Platform Roads API (`https://roads.googleapis.com/v1/snapToRoads`), visualizing raw dashed traces vs. solid road-snapped geometry and computing mean snap offset (`spherical.computeDistanceBetween`).
+- **Live Dallas Logistics Hub Discovery & Autocomplete**: Uses `Place.searchByText` on load to discover real Dallas distribution hubs and `<gmp-place-autocomplete>` (`ongmp-select`) to add custom hubs/addresses.
+- **Multi-Stop Corridor Dispatch & Route Matrix**: Computes optimized multi-stop dispatch loops (`Route.computeRoutes` with `optimizeWaypointOrder`) and depot-to-hub travel matrices (`RouteMatrix.computeRouteMatrix`, with clean pairwise `Route.computeRoutes` fallback when using keys that exclude Route Matrix).
 
-## Quickstart & API Key Setup
+## Quickstart & Setup
 
-1. **Install dependencies:**
-   ```bash
-   npm install --no-audit --no-fund
-   ```
-2. **Configure `VITE_GOOGLE_MAPS_API_KEY`:**
-   Copy `.env.example` to `.env.local` (git-ignored):
-   ```bash
-   cp .env.example .env.local
-   ```
-   - **Prototyping (Zero-Billing Maps Demo Key):**
-     1. Open [Google Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-     2. Sign in with any Google account and accept the Maps Demo Project Terms.
-     3. Generate and copy the key into `.env.local` as `VITE_GOOGLE_MAPS_API_KEY`.
-     *(Note: The Maps Demo Key has a daily quota limit and supports Maps JS API, Places API (New), and Routes API; if Roads API `v1/snapToRoads` is not enabled on a demo key, the inspector cleanly falls back to Routes API corridor alignment.)*
-   - **Production Key:** Create an API key in [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Roads API**, and apply HTTP referrer / API restrictions per [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
-3. **Run development or preview server:**
-   ```bash
-   npm run dev
-   # or build & preview on 127.0.0.1:
-   npm run build
-   npx vite preview --host 127.0.0.1 --port 4173 --strictPort
-   ```
+### 1. Obtain a Google Maps Platform API Key
 
-## Architecture Summary & Core Implementation
+**Option A — Free Maps Demo Key (Prototyping, no credit card required):**
+1. Open [Google Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with a Google account and accept the Maps Demo Project Terms.
+3. Generate and copy your Demo Key. *(Note: Demo Keys have daily quota limits, are not for production, and exclude `computeRouteMatrix` and server-side Roads API; the app automatically handles Demo Key limits cleanly.)*
 
-- **Client SDK (`@vis.gl/react-google-maps`):** Initializes `<APIProvider>` with `libraries={['core', 'maps', 'marker', 'places', 'routes', 'geometry']}` and renders `<Map>` with `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`.
-- **Imperative Web Component (`PlaceSearchBar.tsx`):** Mounts `PlaceAutocompleteElement` via `useRef` + `useEffect` and listens to `gmp-select` -> `event.placePrediction.toPlace()` -> `place.fetchFields()`.
-- **Vite BFF Middleware (`vite.config.ts`):** Exposes `POST /api/roads/snap` in both `configureServer` and `configurePreviewServer`, keeping the Roads API REST call server-side without browser CORS traps and setting `X-Goog-Maps-Solution-ID: gmp_git_agentsamples_v1.0.0`.
+**Option B — Google Cloud Console API Key (Full Capabilities & Production):**
+1. Create a key in [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Roads API**.
+3. Follow [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Restricting an API Key](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0) to apply HTTP referrer and API restrictions.
 
-```tsx
-const [routesResponse, matrixResponse] = await Promise.all([
-  routesLib.Route.computeRoutes({
-    origin: depot.position,
-    destination: finalStop.position,
-    intermediates: intermediateStops.map((stop) => ({
-      location: stop.position,
-      sideOfRoad: true,
-    })),
-    travelMode: 'DRIVING',
-    routingPreference: 'TRAFFIC_AWARE',
-    optimizeWaypointOrder: canOptimize,
-    fields: [
-      'durationMillis',
-      'distanceMeters',
-      'path',
-      'legs',
-      'optimizedIntermediateWaypointIndices',
-    ],
-  }),
-  routesLib.RouteMatrix.computeRouteMatrix({
-    origins: [depot.position],
-    destinations: stops.map((stop) => stop.position),
-    travelMode: 'DRIVING',
-    routingPreference: 'TRAFFIC_AWARE',
-    fields: ['condition', 'distanceMeters', 'durationMillis'],
-  }),
-]);
+### 2. Configure Environment & Run
+
+```bash
+cp .env.example .env.local
+# Edit .env.local and set VITE_GOOGLE_MAPS_API_KEY=<your_api_key>
+
+npm install --no-audit --no-fund
+npx tsc --noEmit
+npm run dev
 ```
 
-## Documentation & Compliance Links
+For production build & preview:
 
-- [Maps JavaScript API Documentation](https://developers.google.com/maps/documentation/javascript?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Routes API Documentation](https://developers.google.com/maps/documentation/routes?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Roads API Snap to Roads](https://developers.google.com/maps/documentation/roads/snap?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) Documentation](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
+```bash
+npm run build
+npx vite preview --host 127.0.0.1 --port 4173 --strictPort
+```
 
-## Other Stack Implementations
+## Architecture Summary
+
+- [App Entry (`src/App.tsx`)](src/App.tsx): Renders a self-closing `<MapsSetup options={MAPS_OPTIONS} />` with `solutionChannel: 'gmp_git_agentsamples_v1.0.0'` alongside `<MapsErrorBoundary>` and `<MapsLibraryLoader libraries={LIBRARIES}>`.
+- [Dispatch Console (`src/components/TelematicsDashboard.tsx`)](src/components/TelematicsDashboard.tsx): Uses `useMapsLibrary()` for `core`, `maps`, `places`, `routes`, and `geometry`; renders `<gmp-map>`, `<gmp-place-autocomplete>`, `<gmp-advanced-marker>` vehicles/hubs, and manages `TrafficLayer`, `Polyline`, and `InfoWindow` instances.
+- [Vite Roads API Proxy (`vite.config.ts`)](vite.config.ts): Exposes `POST /api/roads/snap` in both `configureServer` and `configurePreviewServer` so `roads.googleapis.com/v1/snapToRoads` is never called directly from browser `fetch()` (avoiding CORS and adding `X-Goog-Maps-Solution-ID: gmp_git_agentsamples_v1.0.0`).
+
+### Core `@googlemaps/react` Initialization Snippet
+
+```tsx
+const ATTRIBUTION_IDS = ['gmp_git_agentsamples_v1.0.0'];
+const INITIAL_CENTER = { lat: 32.7767, lng: -96.797 };
+
+<MapsSetup options={MAPS_OPTIONS} />
+<MapsErrorBoundary>
+  <MapsLibraryLoader libraries={LIBRARIES}>
+    <gmp-map
+      center={INITIAL_CENTER}
+      zoom={12}
+      mapId="DEMO_MAP_ID"
+      internalUsageAttributionIds={ATTRIBUTION_IDS}
+      style={{ width: '100%', height: '100%' }}
+    />
+  </MapsLibraryLoader>
+</MapsErrorBoundary>
+```
+
+## Google Maps Platform Products Used
+
+- [Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`<gmp-map>`, `<gmp-advanced-marker>`, `InfoWindow`, `Polyline`, `TrafficLayer`, `geometry.spherical`)
+- [Places API (New)](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`Place.searchByText`, `<gmp-place-autocomplete>`)
+- [Routes API](https://developers.google.com/maps/documentation/routes/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`Route.computeRoutes`, `RouteMatrix.computeRouteMatrix`)
+- [Roads API](https://developers.google.com/maps/documentation/roads/snap?utm_campaign=gmp_git_agentsamples_v1.0.0) (`v1/snapToRoads` via local `/api/roads/snap` proxy)
+
+## Other Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/) *(current implementation)*
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/)
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Compliance & License Notice
+
+- Usage of Google Maps Platform products and services may incur costs against your Google Cloud billing account.
+- Use of this code is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and applicable regional terms (including [Prohibited Territories](https://cloud.google.com/maps-platform/terms/maps-prohibited-territories?utm_campaign=gmp_git_agentsamples_v1.0.0)).
+- Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only Google-sourced snippets, not the full generated project output.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

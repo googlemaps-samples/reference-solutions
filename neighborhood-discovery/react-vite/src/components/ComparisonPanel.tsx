@@ -1,53 +1,50 @@
-import React from 'react';
+import { ExternalLink, Eye, GitCompareArrows, Star, Trash2, X } from 'lucide-react';
+import { CATEGORY_META } from '../constants/london';
+import type { NormalizedPlace } from '../types/neighborhood';
 import {
-  Clock,
-  Eye,
-  GitCompare,
-  MapPin,
-  Star,
-  Trash2,
-  X,
-} from 'lucide-react';
-import { CATEGORY_META, PlaceItem } from '../types/neighborhood';
-import { formatDistance, formatPriceLevel } from '../utils/placeMapper';
-import { renderCategoryIcon } from './DirectorySidebar';
+  formatDistanceFromCenter,
+  formatPriceLevel,
+} from '../utils/placesFormat';
 
 interface ComparisonPanelProps {
   isOpen: boolean;
-  places: PlaceItem[];
+  places: NormalizedPlace[];
+  searchCenter: google.maps.LatLngLiteral;
   onClose: () => void;
-  onInspectPlace: (place: PlaceItem) => void;
+  onInspectPlace: (placeId: string) => void;
   onRemovePlace: (placeId: string) => void;
   onClearAll: () => void;
 }
 
-export const ComparisonPanel: React.FC<ComparisonPanelProps> = ({
+export function ComparisonPanel({
   isOpen,
   places,
+  searchCenter,
   onClose,
   onInspectPlace,
   onRemovePlace,
   onClearAll,
-}) => {
-  if (!isOpen) return null;
+}: ComparisonPanelProps) {
+  if (!isOpen) {
+    return null;
+  }
 
   return (
     <section
       className="comparison-panel"
       data-testid="comparison-panel"
-      aria-label="Side-by-Side Place Comparison"
+      aria-label="Side-by-side place comparison"
     >
-      <div className="comparison-header">
-        <div className="comparison-title-group">
-          <GitCompare size={16} />
-          <h2>Side-by-Side Comparison ({places.length}/3)</h2>
+      <div className="comparison-panel__header">
+        <div className="comparison-panel__title">
+          <GitCompareArrows size={16} />
+          <h3>Side-by-Side Comparison ({places.length}/3)</h3>
         </div>
-
-        <div className="comparison-header-actions">
+        <div className="comparison-panel__actions">
           {places.length > 0 && (
             <button
               type="button"
-              className="btn-text-subtle"
+              className="btn btn-ghost btn-sm"
               onClick={onClearAll}
             >
               Clear all
@@ -55,129 +52,126 @@ export const ComparisonPanel: React.FC<ComparisonPanelProps> = ({
           )}
           <button
             type="button"
-            className="drawer-close-btn"
+            className="icon-btn"
             onClick={onClose}
             aria-label="Close comparison panel"
           >
-            <X size={17} />
+            <X size={16} />
           </button>
         </div>
       </div>
 
       {places.length === 0 ? (
         <div className="comparison-empty">
-          <p>
-            Select <strong>Compare</strong> on up to 3 places from the directory
-            or details drawer to compare live ratings, prices, opening hours,
-            and reviews side by side.
-          </p>
+          Select <strong>Compare</strong> on up to 3 neighborhood places in the
+          directory or details drawer to compare ratings, prices, opening hours, and
+          reviews side by side.
         </div>
       ) : (
         <div className="comparison-grid">
           {places.map((place) => {
             const meta = CATEGORY_META[place.category];
             const price = formatPriceLevel(place.priceLevel);
+            const distance = formatDistanceFromCenter(searchCenter, place.position);
             const topReview = place.reviews[0];
 
             return (
               <article key={place.id} className="compare-card">
-                <div className="compare-card-top">
+                <div className="compare-card__head">
                   <span
                     className="category-badge"
                     style={{
+                      color: meta.color,
                       backgroundColor: meta.bgTint,
-                      color: meta.textTint,
+                      borderColor: meta.borderColor,
                     }}
                   >
-                    {renderCategoryIcon(place.category, 12)}
-                    <span>
-                      {place.primaryTypeDisplayName ?? meta.label}
-                    </span>
+                    {place.primaryTypeLabel}
                   </span>
                   <button
                     type="button"
-                    className="icon-btn-subtle"
+                    className="icon-btn icon-btn--danger"
                     onClick={() => onRemovePlace(place.id)}
                     aria-label={`Remove ${place.displayName} from comparison`}
-                    title="Remove from comparison"
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={13} />
                   </button>
                 </div>
 
-                <h3 className="compare-card-title">{place.displayName}</h3>
+                <h4 className="compare-card__name">{place.displayName}</h4>
 
-                <dl className="compare-specs">
-                  <div className="compare-spec-row">
+                <dl className="compare-card__rows">
+                  <div>
                     <dt>Rating</dt>
                     <dd>
                       {place.rating !== null ? (
-                        <span className="rating-inline">
-                          <Star size={13} className="star-icon" />
+                        <span className="rating-pill">
+                          <Star size={12} fill="#F59E0B" stroke="#F59E0B" />
                           <strong>{place.rating.toFixed(1)}</strong>
                           {place.userRatingCount !== null && (
-                            <span className="muted-count">
+                            <span className="review-count">
                               ({place.userRatingCount.toLocaleString()})
                             </span>
                           )}
                         </span>
                       ) : (
-                        'Unrated'
+                        '—'
                       )}
                     </dd>
                   </div>
 
-                  <div className="compare-spec-row">
+                  <div>
                     <dt>Price</dt>
-                    <dd>
-                      {price.symbols !== '—'
-                        ? `${price.symbols} (${price.label})`
-                        : 'Not listed'}
-                    </dd>
+                    <dd>{price ? `${price.symbol} (${price.label})` : 'Not listed'}</dd>
                   </div>
 
-                  <div className="compare-spec-row">
+                  <div>
                     <dt>Distance</dt>
-                    <dd>{formatDistance(place.distanceMeters)}</dd>
+                    <dd>{distance}</dd>
                   </div>
 
-                  <div className="compare-spec-row">
-                    <dt>Hours</dt>
-                    <dd className="compare-hours-cell">
-                      <Clock size={12} />
-                      <span>
-                        {place.openStatusLabel}
-                        {place.todayHours !== 'Hours unavailable'
-                          ? ` · ${place.todayHours}`
-                          : ''}
-                      </span>
-                    </dd>
+                  <div>
+                    <dt>Today&apos;s Hours</dt>
+                    <dd>{place.todayHours ?? 'See details'}</dd>
                   </div>
 
-                  <div className="compare-spec-row">
+                  <div>
                     <dt>Address</dt>
-                    <dd className="compare-address-cell">
-                      <MapPin size={12} />
-                      <span>{place.formattedAddress}</span>
-                    </dd>
+                    <dd className="compare-card__address">{place.formattedAddress}</dd>
                   </div>
+
+                  {topReview?.text && (
+                    <div>
+                      <dt>Latest Review</dt>
+                      <dd className="compare-card__snippet">
+                        &ldquo;{topReview.text.slice(0, 110)}
+                        {topReview.text.length > 110 ? '…' : ''}&rdquo;
+                      </dd>
+                    </div>
+                  )}
                 </dl>
 
-                {topReview?.text && (
-                  <blockquote className="compare-review-quote">
-                    “{topReview.text.slice(0, 115)}
-                    {topReview.text.length > 115 ? '…' : ''}”
-                  </blockquote>
-                )}
-
-                <button
-                  type="button"
-                  className="btn-card btn-card-inspect compare-inspect-btn"
-                  onClick={() => onInspectPlace(place)}
-                >
-                  <Eye size={13} />
-                  <span>Full Details &amp; Reviews</span>
-                </button>
+                <div className="compare-card__footer">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => onInspectPlace(place.id)}
+                  >
+                    <Eye size={13} />
+                    <span>Full Details</span>
+                  </button>
+                  {place.googleMapsURI && (
+                    <a
+                      href={place.googleMapsURI}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-ghost btn-sm"
+                    >
+                      <span>Maps</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  )}
+                </div>
               </article>
             );
           })}
@@ -185,4 +179,4 @@ export const ComparisonPanel: React.FC<ComparisonPanelProps> = ({
       )}
     </section>
   );
-};
+}

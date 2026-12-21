@@ -1,9 +1,19 @@
+# Dependencies
 node_modules/
+
+# Build outputs
 dist/
 build/
 .next/
 .svelte-kit/
 .venv/
+
+# Environment variables (keep .env.example tracked)
 .env
 .env.local
+.env.*.local
+
+# Logs & OS files
+*.log
+.DS_Store
 next-env.d.ts

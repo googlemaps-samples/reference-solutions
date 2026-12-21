@@ -1,7 +1,7 @@
 # Google Maps Platform Samples by Framework (Idioms & Runtime Pitfalls)
 
-Every one of the **15 solutions** in this directory has a complete standalone app for **all 8 frameworks** at `./<solution-id>/<framework>/`.
-Instead of repeating 120 identical links, this guide documents the **stack-specific configuration idioms and fatal pitfalls** verified in the working apps, plus curated archetype samples per stack.
+Every one of the **15 solutions** in this directory has a complete standalone app for **all 9 frameworks** at `./<solution-id>/<framework>/`.
+Instead of repeating per-app links, this guide documents the **stack-specific configuration idioms and fatal pitfalls** verified in the working apps, plus curated archetype samples per stack.
 
 - Back to: [`AGENTS.md`](./AGENTS.md) | [`BY_API.md`](./BY_API.md) | [`INDEX.md`](./INDEX.md) | [`README.md`](./README.md)
 
@@ -11,6 +11,7 @@ Instead of repeating 120 identical links, this guide documents the **stack-speci
 | :--- | :--- | :--- | :--- |
 | [`static-vanilla-js`](#static-vanilla-js) | `GOOGLE_MAPS_API_KEY` (`.env`) | `node --check app.js && node --check server.mjs` | `node server.mjs --host 127.0.0.1 --port {port}` |
 | [`react-vite`](#react-vite) | `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | `npx tsc --noEmit` | `npx vite preview --host 127.0.0.1 --port {port} --strictPort` |
+| [`react18-vite`](#react18-vite) | `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | `npx tsc --noEmit` | `npx vite preview --host 127.0.0.1 --port {port} --strictPort` |
 | [`nextjs`](#nextjs) | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | `npx tsc --noEmit` | `npx next start --hostname 127.0.0.1 --port {port}` |
 | [`sveltekit`](#sveltekit) | `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | `npm run check` | `npx vite preview --host 127.0.0.1 --port {port} --strictPort` |
 | [`vue-vite`](#vue-vite) | `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | `npx vue-tsc --noEmit` | `npx vite preview --host 127.0.0.1 --port {port} --strictPort` |
@@ -29,26 +30,35 @@ Instead of repeating 120 identical links, this guide documents the **stack-speci
   - Strict XSS prevention: zero `innerHTML`/`outerHTML`/`insertAdjacentHTML` — uses `document.createElement()`, `textContent`, and `replaceChildren()` exclusively.
 - **Curated Archetype Samples:** [`storefront-sample/static-vanilla-js`](./storefront-sample/static-vanilla-js/AGENTS.md) (Client JS SDK + Street View + Places + Routes); [`environmental-dashboard/static-vanilla-js`](./environmental-dashboard/static-vanilla-js/AGENTS.md) (Local `server.mjs` BFF proxying Weather/AQI/Pollen/Solar); [`3d-trail-explorer/static-vanilla-js`](./3d-trail-explorer/static-vanilla-js/AGENTS.md) (Native `<gmp-map-3d>` Photorealistic 3D + Elevation); [`real-estate/static-vanilla-js`](./real-estate/static-vanilla-js/AGENTS.md) (MarkerClusterer + Terra Draw + Custom HTML Price Pills)
 
-## `react-vite` — React + Vite + TypeScript (@vis.gl/react-google-maps)
+## `react-vite` — React 19 + Vite + TypeScript (@googlemaps/react)
+
+- **Core Packages:** `@googlemaps/react`, `@types/google.maps`
+- **Env Variable:** `VITE_GOOGLE_MAPS_API_KEY` in `.env.local` (never hardcoded)
+- **Verified Idioms & Pitfalls:**
+  - Uses official `@googlemaps/react` (`^1.0.0`, bundles `@types/google.maps`) with self-closing `<MapsSetup options={{ key, v, solutionChannel }}>` and `<MapsLibraryLoader libraries={LIBRARIES}>` wrapped in a React `<ErrorBoundary>`.
+  - Renders native `<gmp-map>`, `<gmp-map-3d>`, `<gmp-advanced-marker>`, and `<gmp-place-autocomplete>` directly in TSX with camelCase JSX props (`mapId`, `internalUsageAttributionIds`) and module-scope object/array constants to prevent camera resets.
+  - Static-host caveat: move Vite `configureServer`/`configurePreviewServer` `/api/*` middleware routes in `vite.config.ts` to backend/serverless endpoints before deploying `dist/` to static CDN hosting.
+- **Curated Archetype Samples:** [`store-locator/react-vite`](./store-locator/react-vite/AGENTS.md) (Client JS SDK + Custom `AdvancedMarkerElement` MarkerClusterer); [`environmental-dashboard/react-vite`](./environmental-dashboard/react-vite/AGENTS.md) (Direct Browser CORS REST (`?key=`) for Weather/AQI/Pollen/Solar); [`live-order-tracking/react-vite`](./live-order-tracking/react-vite/AGENTS.md) (Vite Middleware Proxy (`/api/address/validate`) + Live Courier); [`3d-trail-explorer/react-vite`](./3d-trail-explorer/react-vite/AGENTS.md) (`@googlemaps/react` `<gmp-map-3d>` Photorealistic 3D Trail)
+
+## `react18-vite` — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
 
 - **Core Packages:** `@vis.gl/react-google-maps`, `@types/google.maps`
 - **Env Variable:** `VITE_GOOGLE_MAPS_API_KEY` in `.env.local` (never hardcoded)
 - **Verified Idioms & Pitfalls:**
-  - Uses official `@vis.gl/react-google-maps` (`<APIProvider>`, `Map as GoogleMap`, `<AdvancedMarker>`, `useMapsLibrary`) — alias `Map as GoogleMap` so JavaScript's built-in `Map` constructor is never shadowed.
-  - Imperatively mounts `PlaceAutocompleteElement` via `useRef` + `useEffect` and listens to `gmp-select` (avoids React JSX property stringification).
+  - Pins React 18 (`^18.3.1`) and uses `@vis.gl/react-google-maps` (`<APIProvider>`, `Map as GoogleMap`, `<AdvancedMarker>`, `useMapsLibrary`) - alias `Map as GoogleMap` so JavaScript's built-in `Map` constructor is never shadowed.
+  - Imperatively mounts `PlaceAutocompleteElement` via `useRef` + `useEffect` and listens to `gmp-select` (avoids React 18 JSX property stringification).
   - Photorealistic 3D uses `@vis.gl/react-google-maps/3d` (`Map3D`, `Polyline3D`, `Marker3D`).
-  - Static-host caveat: 3/15 solutions (`itinerary-planner`, `live-order-tracking`, `logistics-and-routing`) proxy CORS-blocked REST APIs via Vite `configureServer`/`configurePreviewServer` middleware in `vite.config.ts` — move those routes to serverless/backend functions before deploying `dist/` to static CDN hosting.
-- **Curated Archetype Samples:** [`store-locator/react-vite`](./store-locator/react-vite/AGENTS.md) (Client JS SDK + Custom `AdvancedMarkerElement` MarkerClusterer); [`environmental-dashboard/react-vite`](./environmental-dashboard/react-vite/AGENTS.md) (Direct Browser CORS REST (`?key=`) for Weather/AQI/Pollen/Solar); [`live-order-tracking/react-vite`](./live-order-tracking/react-vite/AGENTS.md) (Vite Middleware Proxy (`/api/address/validate`) + Live Courier); [`3d-trail-explorer/react-vite`](./3d-trail-explorer/react-vite/AGENTS.md) (`@vis.gl/react-google-maps/3d` Photorealistic 3D Trail)
+- **Curated Archetype Samples:** [`store-locator/react18-vite`](./store-locator/react18-vite/AGENTS.md) (React 18 `@vis.gl/react-google-maps` + Custom MarkerClusterer); [`environmental-dashboard/react18-vite`](./environmental-dashboard/react18-vite/AGENTS.md) (Direct Browser CORS REST (`?key=`) for Weather/AQI/Pollen/Solar); [`live-order-tracking/react18-vite`](./live-order-tracking/react18-vite/AGENTS.md) (Vite Middleware Proxy (`/api/address/validate`) + Live Courier); [`3d-trail-explorer/react18-vite`](./3d-trail-explorer/react18-vite/AGENTS.md) (`@vis.gl/react-google-maps/3d` Photorealistic 3D Trail)
 
-## `nextjs` — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
+## `nextjs` — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 
-- **Core Packages:** `@vis.gl/react-google-maps`, `@types/google.maps`, `next`
+- **Core Packages:** `@googlemaps/react`, `@types/google.maps`, `next`
 - **Env Variable:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` in `.env.local` (never hardcoded)
 - **Verified Idioms & Pitfalls:**
-  - App Router (`'use client'` map components) paired with `app/api/**/route.ts` or `src/app/api/**/route.ts` server Route Handlers (both root `app/` and `src/app/` layouts appear across solutions).
+  - App Router on React 19+ using `@googlemaps/react` (self-closing `<MapsSetup>` + `'use client'` `<MapsLibraryLoader>` + `<ErrorBoundary>`) paired with `app/api/**/route.ts` or `src/app/api/**/route.ts` server Route Handlers.
   - Bypasses build-time `NEXT_PUBLIC_*` inlining via `export const dynamic = 'force-dynamic'` + runtime `process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY']` bracket lookup passed from the Server Component `page.tsx`; Route Handlers prefer server-only `GOOGLE_MAPS_API_KEY` when set.
   - Never set `output: 'export'` or `output: 'standalone'` in `next.config.*` so `next start` and `/api/*` Route Handlers work together; sets `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`.
-- **Curated Archetype Samples:** [`store-locator/nextjs`](./store-locator/nextjs/AGENTS.md) (App Router `/api/routes/matrix` + Custom MarkerClusterer); [`storefront-sample/nextjs`](./storefront-sample/nextjs/AGENTS.md) (Places Text Search + Binary Photo Stream BFF (`/api/places/photo`)); [`environmental-dashboard/nextjs`](./environmental-dashboard/nextjs/AGENTS.md) (Full Environmental BFF Suite + AQI PNG Tile Proxy); [`3d-trail-explorer/nextjs`](./3d-trail-explorer/nextjs/AGENTS.md) (`@vis.gl/react-google-maps/3d` + Elevation BFF Route Handler)
+- **Curated Archetype Samples:** [`store-locator/nextjs`](./store-locator/nextjs/AGENTS.md) (App Router `/api/routes/matrix` + Custom MarkerClusterer); [`storefront-sample/nextjs`](./storefront-sample/nextjs/AGENTS.md) (Places Text Search + Binary Photo Stream BFF (`/api/places/photo`)); [`environmental-dashboard/nextjs`](./environmental-dashboard/nextjs/AGENTS.md) (Full Environmental BFF Suite + AQI PNG Tile Proxy); [`3d-trail-explorer/nextjs`](./3d-trail-explorer/nextjs/AGENTS.md) (`@googlemaps/react` `<gmp-map-3d>` + Elevation BFF Route Handler)
 
 ## `sveltekit` — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 

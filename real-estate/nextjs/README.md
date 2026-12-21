@@ -1,101 +1,132 @@
-# Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer — Next.js App Router + TypeScript (`@vis.gl/react-google-maps` + Route Handlers)
+# Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer — Next.js App Router + TypeScript (`@googlemaps/react` + Route Handlers) with `AdvancedMarkerElement`, `PlaceAutocompleteElement`, `Place`, `RouteMatrix`, and `StreetViewPanorama`
 
-A Zillow-style San Francisco real estate search, cadastral lot-boundary, and neighborhood commute explorer built with **Next.js App Router + TypeScript**, **`@vis.gl/react-google-maps`**, **Terra Draw**, and server-side **Next.js Route Handlers** proxying **Places API (New)** and **Routes API v2**.
+A split-screen property search, lot-boundary, and commute explorer set in San Francisco, built with Next.js App Router, React 19, TypeScript, [`@googlemaps/react`](https://www.npmjs.com/package/@googlemaps/react), [`@googlemaps/markerclusterer`](https://www.npmjs.com/package/@googlemaps/markerclusterer), and [Terra Draw](https://developers.google.com/maps/documentation/javascript/examples/map-drawing-terradraw?utm_campaign=gmp_git_agentsamples_v1.0.0). Use it as a starting point for real estate portals that combine listing discovery with neighborhood context and commute checks.
 
-Modern Google Maps Platform classes and services used:
-- `AdvancedMarkerElement` (via `@vis.gl/react-google-maps` `<AdvancedMarker>`) & `@googlemaps/markerclusterer` (`MarkerClusterer`)
-- `PlaceAutocompleteElement` (`gmp-select` event + `placePrediction.toPlace().fetchFields()`)
-- `google.maps.Polygon`, `google.maps.Polyline`, `google.maps.geometry.poly.containsLocation`, and `google.maps.geometry.encoding.decodePath`
-- `google.maps.StreetViewPanorama` & `google.maps.StreetViewService`
-- Places API (New) REST (`places:searchText` & `places:searchNearby`) via `/api/places/*`
-- Routes API v2 REST (`distanceMatrix/v2:computeRouteMatrix` & `directions/v2:computeRoutes`) via `/api/routes/*`
-- Terra Draw (`terra-draw` & `terra-draw-google-maps-adapter`) for interactive polygon search-area filtering
+## Key Features
 
----
+- Browse a filterable list of San Francisco property cards synced with custom HTML price-pill `AdvancedMarkerElement` markers that group into clusters when zoomed out (`MarkerClusterer`) and highlight bidirectionally on hover.
+- Draw a custom search area polygon on the map with Terra Draw (`TerraDraw` + `TerraDrawGoogleMapsAdapter` + `google.maps.geometry.poly.containsLocation`) to filter listings, switch between `roadmap` and `satellite` views, and inspect cadastral lot boundary `google.maps.Polygon` outlines on selected properties.
+- Preview the surrounding neighborhood in an interactive `StreetViewPanorama` and discover nearby schools, groceries, and transit within 5 km via Places API (New) `places:searchNearby`.
+- Calculate live traffic-aware driving and public transit commute ETAs from a selected listing to any workplace via Routes API `distanceMatrix/v2:computeRouteMatrix` and render the route polyline via `directions/v2:computeRoutes`.
 
-## Quickstart & API Key Setup
+## Google Maps Platform Products Used
 
-### 1. Obtain a Free Maps Demo Key (Prototyping) or Production Key
+- **Maps JavaScript API**: Vector Map (`<gmp-map mapId="DEMO_MAP_ID">`), `Polygon` cadastral outlines, `StreetViewPanorama` / `StreetViewService`, `geometry.poly.containsLocation`, and `geometry.encoding.decodePath`.
+- **Advanced Markers & Marker Clustering**: `AdvancedMarkerElement` custom HTML price-pill pins managed by `@googlemaps/markerclusterer`.
+- **Places API (New)**: `<gmp-place-autocomplete>` (`PlaceAutocompleteElement` with `gmp-select`), server-proxied `places.googleapis.com/v1/places:searchText`, and `places.googleapis.com/v1/places:searchNearby`.
+- **Routes API**: Server-proxied `routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix` (Drive + Transit) and `routes.googleapis.com/directions/v2:computeRoutes`.
 
-For fast zero-billing prototyping, generate a free **Maps Demo Key**:
-1. Open the [Maps Demo Key Portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card or Cloud project required).
-3. Accept the Maps Demo Project Terms when prompted.
-4. Generate and copy your key.
+## Getting Started
 
-For production deployments:
-- Provision an API key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
-- Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, **Geocoding API**, and **Street View**.
-- Restrict your key by HTTP referrer / server IP and target APIs following the [Google Maps API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
+### 1. Obtain a Google Maps Platform API Key
 
-> **Cost Notice:** Usage of Google Maps Platform products and services may incur costs against your Google Cloud project billing account in production. The Maps Demo Key is intended for prototyping only and has a daily reset limit.
+For zero-cost prototyping (no credit card or billing account required), you can mint a free **Maps Demo Key**:
 
-### 2. Configure Environment & Run
+1. Open the [Maps Demo Key quickstart](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with a Google account and accept the Maps Demo Project Terms.
+3. Generate and copy your key. *(The Maps Demo Key is for prototyping only and has daily quota limits.)*
+
+For production use, create an API key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, and **Routes API**, and follow the [API Key Restrictions guide](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
+
+### 2. Configure Environment Variables
 
 ```bash
 cp .env.example .env.local
-# Edit .env.local and set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=<your_key>
+```
 
+Edit `.env.local` and set `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`:
+
+```env
+NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_google_maps_api_key_here
+```
+
+*(Optionally set `GOOGLE_MAPS_API_KEY` if you want a separate IP-restricted server key for Next.js Route Handlers; otherwise Route Handlers fall back to `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`.)*
+
+### 3. Install, Typecheck, Build, and Run
+
+```bash
 npm install --no-audit --no-fund
 npx tsc --noEmit
 npm run build
 npx next start --hostname 127.0.0.1 --port 3000
 ```
 
-Open `http://127.0.0.1:3000` in your browser.
-
----
+Then open `http://127.0.0.1:3000` in your browser.
 
 ## Architecture Summary
 
-1. **Dynamic Server Entry (`src/app/page.tsx`)**: Reads `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (with server fallback to `GOOGLE_MAPS_API_KEY`) and passes it to the client workspace wrapped in `<APIProvider>`.
-2. **Synchronized Split-Screen UI (`src/components/`)**:
-   - **`TopSearchBar`**: Imperatively mounts `PlaceAutocompleteElement` (`gmp-select`) alongside max-price, min-beds, property-type filters, and live count badge.
-   - **`PropertyList` & `RealEstateMap`**: Bidirectional hover and selection synchronization between scrollable property cards and clustered custom HTML price-pill `<AdvancedMarker>` pins (`mapId="DEMO_MAP_ID"`, `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`).
-   - **Cadastral Parcel & Terra Draw Search Area**: Selecting a property renders its cadastral `google.maps.Polygon` lot boundary; clicking **Draw Search Area** activates Terra Draw polygon mode and filters visible homes with `google.maps.geometry.poly.containsLocation`.
-   - **`ListingDetailPanel`**: Displays parcel APN/zoning metadata, an embedded `StreetViewPanorama`, live 5 km Schools/Groceries/Transit discovery via `/api/places/nearby`, and a Driving + Transit workplace **Commute Time Calculator** via `/api/routes/matrix` and `/api/routes/compute`.
-3. **BFF Route Handlers (`src/app/api/`)**: Proxies CORS-restricted Places API (New) and Routes API v2 endpoints server-side with explicit `X-Goog-Api-Key`, `X-Goog-FieldMask`, and `X-Goog-Maps-Solution-ID: gmp_git_agentsamples_v1.0.0` headers.
+- **[`app/layout.tsx`](app/layout.tsx)**: Uses `export const dynamic = 'force-dynamic'` and runtime bracket lookup `process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY']` to configure the self-closing `<MapsSetup options={{ key, v: 'weekly', solutionChannel: 'gmp_git_agentsamples_v1.0.0' }} />` sibling without baking secrets into the build.
+- **[`components/RealEstateExplorer.tsx`](components/RealEstateExplorer.tsx)**: Wraps interactive `<gmp-*>` custom elements in [`MapsErrorBoundary`](components/MapsErrorBoundary.tsx) and `<MapsLibraryLoader libraries={LIBRARIES}>` using module-level constants so React 19 never re-triggers custom element upgrades.
+- **[`components/MapPane.tsx`](components/MapPane.tsx)**: Renders `<gmp-map mapId="DEMO_MAP_ID" internalUsageAttributionIds={ATTRIBUTION_IDS} />` and integrates `AdvancedMarkerElement`, `MarkerClusterer`, `Polygon` parcel boundaries, `TerraDrawGoogleMapsAdapter`, and commute `Polyline` overlays via `innerMap`.
+- **[`components/ListingDetailPanel.tsx`](components/ListingDetailPanel.tsx)**: Renders parcel metadata, live `StreetViewPanorama`, tabbed 5 km nearby Places discovery, and the Routes API Commute Time Calculator.
+- **Server-Side Route Handlers (BFF Proxy)**:
+  - [`app/api/places/search-text/route.ts`](app/api/places/search-text/route.ts) → `places:searchText`
+  - [`app/api/places/nearby/route.ts`](app/api/places/nearby/route.ts) → `places:searchNearby`
+  - [`app/api/routes/matrix/route.ts`](app/api/routes/matrix/route.ts) → `distanceMatrix/v2:computeRouteMatrix`
+  - [`app/api/routes/compute/route.ts`](app/api/routes/compute/route.ts) → `directions/v2:computeRoutes`
 
-### Core Map Snippet
+### Core Implementation Snippet
 
 ```tsx
-<GoogleMap
-  mapId="DEMO_MAP_ID"
-  defaultCenter={{ lat: 37.7749, lng: -122.4194 }}
-  defaultZoom={13}
-  mapTypeId={mapTypeId}
-  gestureHandling="greedy"
-  internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
->
-  <ClusteredPropertyMarkers properties={filteredProperties} ... />
-  <SelectedParcelPolygon property={selectedProperty} />
-</GoogleMap>
+// app/layout.tsx (dynamic runtime key injection with self-closing MapsSetup)
+export const dynamic = 'force-dynamic';
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  const apiKey = (process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY'] ?? '').trim();
+
+  return (
+    <html lang="en">
+      <body>
+        <MapsSetup
+          options={{
+            key: apiKey,
+            v: 'weekly',
+            solutionChannel: 'gmp_git_agentsamples_v1.0.0',
+          }}
+        />
+        {children}
+      </body>
+    </html>
+  );
+}
 ```
 
----
+```ts
+// app/api/routes/matrix/route.ts (server-side Routes API Route Matrix proxy)
+const response = await fetch(
+  'https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix',
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': apiKey,
+      'X-Goog-FieldMask':
+        'originIndex,destinationIndex,status,condition,distanceMeters,duration,localizedValues',
+    },
+    body: JSON.stringify(payload),
+    cache: 'no-store',
+  }
+);
+```
 
-## Documentation References
-
-- [Maps JavaScript API Documentation](https://developers.google.com/maps/documentation/javascript?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) Overview](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Routes API Documentation](https://developers.google.com/maps/documentation/routes?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Terra Draw Google Maps Example](https://developers.google.com/maps/documentation/javascript/examples/map-drawing-terradraw?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
-
----
-
-## Multi-Stack Sample Directory
-
-Explore all standalone implementations of this solution:
+## Other Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/) *(current implementation)*
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/)
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Compliance, Terms & Licensing
+
+- **Billing Notice**: Usage of Google Maps Platform products and services may incur costs against your Google Cloud project billing account once moving beyond the Maps Demo Key.
+- **API Key Security**: Always restrict production API keys by HTTP referrer (client) or IP address (server) and limit enabled APIs per the [Google Cloud API Key Restrictions documentation](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- **Terms of Service**: Use of this code is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and applicable regional terms (including [EEA Terms](https://cloud.google.com/terms/maps-platform/eea?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Prohibited Territories](https://cloud.google.com/maps-platform/terms/maps-prohibited-territories?utm_campaign=gmp_git_agentsamples_v1.0.0)).
+- **License Scope**: Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

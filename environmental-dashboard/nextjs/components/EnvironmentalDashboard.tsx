@@ -1,264 +1,366 @@
 'use client';
 
+import { MapsLibraryLoader } from '@googlemaps/react';
+import { Layers, Map as MapIcon, RotateCcw, Sun, Thermometer } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { APIProvider } from '@vis.gl/react-google-maps';
+import { EnvironmentalMap } from '@/components/EnvironmentalMap';
 import {
-  ActiveLocation,
+  EnvironmentalSidebar,
+  type SectionState,
+} from '@/components/EnvironmentalSidebar';
+import { MapsErrorBoundary } from '@/components/MapsErrorBoundary';
+import { PlaceSearchBox } from '@/components/PlaceSearchBox';
+import {
+  MAPS_LIBRARIES,
+  PHOENIX_SEED_CENTER,
+  PHOENIX_SEED_QUERY,
+} from '@/lib/constants/maps';
+import type {
   AirQualityCurrentResponse,
-  MapLayerType,
-  PHOENIX_SEED_LOCATION,
-  PanelFetchState,
-  PlaceSearchResult,
+  PlacesSearchTextResponse,
   PollenForecastResponse,
+  SelectedLocation,
   SolarBuildingInsightsResponse,
+  SolarNonCoverageResponse,
   UnitsSystem,
   WeatherCurrentResponse,
   WeatherForecastResponse,
-} from '@/types/environment';
-import { TopHeader } from './TopHeader';
-import { SelectedAutocompletePlace } from './PlaceAutocompleteControl';
-import { EnvironmentalSidebar } from './EnvironmentalSidebar';
-import { EnvironmentalMap } from './EnvironmentalMap';
+} from '@/lib/types/environmental';
 
 interface EnvironmentalDashboardProps {
-  initialApiKey: string;
+  hasApiKey: boolean;
+  hasMapsJsKey: boolean;
 }
 
-const LIBRARIES: Array<'maps' | 'marker' | 'places' | 'geocoding'> = [
-  'maps',
-  'marker',
-  'places',
-  'geocoding',
-];
+const DEFAULT_FALLBACK_LOCATION: SelectedLocation = {
+  name: 'Phoenix City Hall',
+  formattedAddress: 'Phoenix, AZ (33.4484, -112.0740)',
+  lat: PHOENIX_SEED_CENTER.lat,
+  lng: PHOENIX_SEED_CENTER.lng,
+  source: 'seed',
+};
 
 export function EnvironmentalDashboard({
-  initialApiKey,
+  hasApiKey,
+  hasMapsJsKey,
 }: EnvironmentalDashboardProps) {
-  const apiKey = initialApiKey.trim();
-  const hasApiKey =
-    Boolean(apiKey) && apiKey !== 'your_google_maps_api_key_here';
-
-  const [activeLocation, setActiveLocation] = useState<ActiveLocation>(
-    PHOENIX_SEED_LOCATION
+  const [selectedLocation, setSelectedLocation] = useState<SelectedLocation>(
+    DEFAULT_FALLBACK_LOCATION,
   );
-  const [pendingViewport, setPendingViewport] =
-    useState<google.maps.LatLngBounds | null>(null);
-  const [units, setUnits] = useState<UnitsSystem>('IMPERIAL');
+  const [unitsSystem, setUnitsSystem] = useState<UnitsSystem>('IMPERIAL');
+  const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
   const [showAqiLayer, setShowAqiLayer] = useState<boolean>(false);
-  const [mapType, setMapType] = useState<MapLayerType>('roadmap');
 
   const [weatherCurrent, setWeatherCurrent] = useState<
-    PanelFetchState<WeatherCurrentResponse>
-  >({ loading: true, data: null, error: null });
-
-  const [weatherForecast, setWeatherForecast] = useState<
-    PanelFetchState<WeatherForecastResponse>
-  >({ loading: true, data: null, error: null });
-
-  const [airQuality, setAirQuality] = useState<
-    PanelFetchState<AirQualityCurrentResponse>
-  >({ loading: true, data: null, error: null });
-
-  const [pollen, setPollen] = useState<PanelFetchState<PollenForecastResponse>>({
-    loading: true,
+    SectionState<WeatherCurrentResponse>
+  >({
     data: null,
+    loading: hasApiKey,
     error: null,
   });
-
+  const [weatherForecast, setWeatherForecast] = useState<
+    SectionState<WeatherForecastResponse>
+  >({
+    data: null,
+    loading: hasApiKey,
+    error: null,
+  });
+  const [airQuality, setAirQuality] = useState<
+    SectionState<AirQualityCurrentResponse>
+  >({
+    data: null,
+    loading: hasApiKey,
+    error: null,
+  });
+  const [pollen, setPollen] = useState<SectionState<PollenForecastResponse>>({
+    data: null,
+    loading: hasApiKey,
+    error: null,
+  });
   const [solar, setSolar] = useState<
-    PanelFetchState<SolarBuildingInsightsResponse>
-  >({ loading: true, data: null, error: null });
+    SectionState<SolarBuildingInsightsResponse> & {
+      nonCoverage: SolarNonCoverageResponse | null;
+    }
+  >({
+    data: null,
+    loading: hasApiKey,
+    error: null,
+    nonCoverage: null,
+  });
 
-  const seedResolvedRef = useRef(false);
+  const seedResolvedRef = useRef<SelectedLocation | null>(null);
+  const seedInFlightRef = useRef<Promise<SelectedLocation | null> | null>(null);
 
-  // Resolve initial Phoenix seed query via Places API (New) server proxy once on mount
-  useEffect(() => {
-    if (!hasApiKey || seedResolvedRef.current) return;
-    seedResolvedRef.current = true;
+  const resolvePhoenixSeed = useCallback(async (): Promise<SelectedLocation | null> => {
+    if (!hasApiKey) return null;
+    if (seedResolvedRef.current) return seedResolvedRef.current;
+    if (seedInFlightRef.current) return seedInFlightRef.current;
 
-    const controller = new AbortController();
-    fetch('/api/places/search-text', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ textQuery: 'Phoenix City Hall, Phoenix, AZ' }),
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) return null;
-        return (await res.json()) as { places?: PlaceSearchResult[] };
-      })
-      .then((payload) => {
-        const match = payload?.places?.[0];
-        if (!match?.location) return;
-        setActiveLocation((prev) => {
-          // Only update if user hasn't already selected a different location
-          if (prev.source !== 'seed') return prev;
-          return {
-            lat: match.location!.latitude,
-            lng: match.location!.longitude,
-            name: match.displayName?.text || prev.name,
-            formattedAddress: match.formattedAddress || prev.formattedAddress,
-            placeId: match.id,
-            source: 'seed',
-          };
+    const promise = (async () => {
+      try {
+        const response = await fetch('/api/places/search-text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ textQuery: PHOENIX_SEED_QUERY }),
         });
-      })
-      .catch(() => {
-        // Keep Phoenix seed coordinates gracefully on abort or offline fallback
-      });
+        if (!response.ok) return null;
+        const payload = (await response.json()) as PlacesSearchTextResponse;
+        const place = payload.places?.[0];
+        if (!place?.location) return null;
 
-    return () => controller.abort();
+        const resolved: SelectedLocation = {
+          name: place.displayName?.text || 'Phoenix City Hall',
+          formattedAddress:
+            place.formattedAddress || DEFAULT_FALLBACK_LOCATION.formattedAddress,
+          lat: place.location.latitude,
+          lng: place.location.longitude,
+          placeId: place.id,
+          source: 'seed',
+        };
+        seedResolvedRef.current = resolved;
+        return resolved;
+      } catch {
+        return null;
+      } finally {
+        seedInFlightRef.current = null;
+      }
+    })();
+
+    seedInFlightRef.current = promise;
+    return promise;
   }, [hasApiKey]);
 
-  // Fetch Weather, Air Quality, Pollen, and Solar whenever coordinates or units change
+  // Resolve initial Phoenix City Hall coordinates via Places API (New) Text Search proxy
   useEffect(() => {
-    if (!hasApiKey) {
-      const msg =
-        'Configure NEXT_PUBLIC_GOOGLE_MAPS_API_KEY in .env.local to load live environmental telemetry.';
-      setWeatherCurrent({ loading: false, data: null, error: msg });
-      setWeatherForecast({ loading: false, data: null, error: msg });
-      setAirQuality({ loading: false, data: null, error: msg });
-      setPollen({ loading: false, data: null, error: msg });
-      setSolar({ loading: false, data: null, error: msg });
-      return;
-    }
+    if (!hasApiKey) return;
+    let active = true;
 
+    void resolvePhoenixSeed().then((resolved) => {
+      if (active && resolved) {
+        setSelectedLocation(resolved);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [hasApiKey, resolvePhoenixSeed]);
+
+  const { lat, lng } = selectedLocation;
+
+  // Fetch Weather current & 5-day forecast (responds to coordinates + unitsSystem)
+  useEffect(() => {
+    if (!hasApiKey) return;
     const controller = new AbortController();
-    const { lat, lng } = activeLocation;
 
     setWeatherCurrent((prev) => ({ ...prev, loading: true, error: null }));
     setWeatherForecast((prev) => ({ ...prev, loading: true, error: null }));
-    setAirQuality((prev) => ({ ...prev, loading: true, error: null }));
-    setPollen((prev) => ({ ...prev, loading: true, error: null }));
-    setSolar((prev) => ({ ...prev, loading: true, error: null }));
 
-    // 1. Weather Current
-    fetch(
-      `/api/weather/current?lat=${lat}&lng=${lng}&unitsSystem=${units}`,
-      { signal: controller.signal }
-    )
-      .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok || json?.error) {
-          throw new Error(json?.error || 'Weather current error');
+    const query = `lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}&unitsSystem=${unitsSystem}`;
+
+    void (async () => {
+      try {
+        const res = await fetch(`/api/weather/current?${query}`, {
+          signal: controller.signal,
+        });
+        const body = (await res.json()) as WeatherCurrentResponse & {
+          message?: string;
+          error?: { message?: string } | string;
+        };
+        if (!res.ok) {
+          const msg =
+            (typeof body.error === 'object' ? body.error?.message : undefined) ||
+            body.message ||
+            `Weather API error (${res.status})`;
+          setWeatherCurrent({ data: null, loading: false, error: msg });
+          return;
         }
-        setWeatherCurrent({ loading: false, data: json, error: null });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
+        setWeatherCurrent({ data: body, loading: false, error: null });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
         setWeatherCurrent({
-          loading: false,
           data: null,
-          error: err instanceof Error ? err.message : 'Unable to fetch weather.',
+          loading: false,
+          error: 'Unable to reach Weather current conditions service.',
         });
-      });
+      }
+    })();
 
-    // 2. Weather 5-day Forecast
-    fetch(
-      `/api/weather/forecast?lat=${lat}&lng=${lng}&days=5&unitsSystem=${units}`,
-      { signal: controller.signal }
-    )
-      .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok) throw new Error(json?.error || 'Weather forecast error');
-        setWeatherForecast({ loading: false, data: json, error: null });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/weather/forecast?${query}&days=5`, {
+          signal: controller.signal,
+        });
+        const body = (await res.json()) as WeatherForecastResponse & {
+          message?: string;
+          error?: { message?: string } | string;
+        };
+        if (!res.ok) {
+          const msg =
+            (typeof body.error === 'object' ? body.error?.message : undefined) ||
+            body.message ||
+            `Weather Forecast API error (${res.status})`;
+          setWeatherForecast({ data: null, loading: false, error: msg });
+          return;
+        }
+        setWeatherForecast({ data: body, loading: false, error: null });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
         setWeatherForecast({
-          loading: false,
           data: null,
-          error:
-            err instanceof Error ? err.message : 'Unable to fetch forecast.',
-        });
-      });
-
-    // 3. Air Quality Current
-    fetch('/api/air-quality/current', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lat, lng }),
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok) throw new Error(json?.error || 'Air Quality error');
-        setAirQuality({ loading: false, data: json, error: null });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setAirQuality({
           loading: false,
-          data: null,
-          error:
-            err instanceof Error ? err.message : 'Unable to fetch air quality.',
+          error: 'Unable to reach Weather forecast service.',
         });
-      });
-
-    // 4. Pollen Forecast
-    fetch(`/api/pollen/forecast?lat=${lat}&lng=${lng}&days=5`, {
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok) throw new Error(json?.error || 'Pollen forecast error');
-        setPollen({ loading: false, data: json, error: null });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setPollen({
-          loading: false,
-          data: null,
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Unable to fetch pollen forecast.',
-        });
-      });
-
-    // 5. Solar Building Insights
-    fetch(`/api/solar/building-insights?lat=${lat}&lng=${lng}`, {
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok) throw new Error(json?.error || 'Solar insights error');
-        setSolar({ loading: false, data: json, error: null });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setSolar({
-          loading: false,
-          data: null,
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Unable to fetch solar insights.',
-        });
-      });
+      }
+    })();
 
     return () => controller.abort();
-  }, [hasApiKey, activeLocation.lat, activeLocation.lng, units]);
+  }, [hasApiKey, lat, lng, unitsSystem]);
 
-  const handlePlaceSelect = useCallback((place: SelectedAutocompletePlace) => {
-    setPendingViewport(place.viewport ?? null);
-    setActiveLocation({
-      lat: place.lat,
-      lng: place.lng,
-      name: place.name,
-      formattedAddress: place.formattedAddress,
-      placeId: place.placeId,
-      source: 'search',
-    });
-  }, []);
+  // Fetch Air Quality, Pollen, and Solar (responds to coordinates)
+  useEffect(() => {
+    if (!hasApiKey) return;
+    const controller = new AbortController();
 
-  const handleResetPhoenix = useCallback(() => {
-    setPendingViewport(null);
-    setActiveLocation({ ...PHOENIX_SEED_LOCATION });
-  }, []);
+    setAirQuality((prev) => ({ ...prev, loading: true, error: null }));
+    setPollen((prev) => ({ ...prev, loading: true, error: null }));
+    setSolar((prev) => ({
+      ...prev,
+      loading: true,
+      error: null,
+      nonCoverage: null,
+    }));
+
+    const coordQuery = `lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`;
+
+    void (async () => {
+      try {
+        const res = await fetch('/api/air-quality/current', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lat, lng }),
+          signal: controller.signal,
+        });
+        const body = (await res.json()) as AirQualityCurrentResponse & {
+          message?: string;
+          error?: { message?: string } | string;
+        };
+        if (!res.ok) {
+          const msg =
+            (typeof body.error === 'object' ? body.error?.message : undefined) ||
+            body.message ||
+            `Air Quality API error (${res.status})`;
+          setAirQuality({ data: null, loading: false, error: msg });
+          return;
+        }
+        setAirQuality({ data: body, loading: false, error: null });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        setAirQuality({
+          data: null,
+          loading: false,
+          error: 'Unable to reach Air Quality service.',
+        });
+      }
+    })();
+
+    void (async () => {
+      try {
+        const res = await fetch(`/api/pollen/forecast?${coordQuery}&days=5`, {
+          signal: controller.signal,
+        });
+        const body = (await res.json()) as PollenForecastResponse & {
+          message?: string;
+          error?: { message?: string } | string;
+        };
+        if (!res.ok) {
+          const msg =
+            (typeof body.error === 'object' ? body.error?.message : undefined) ||
+            body.message ||
+            `Pollen API error (${res.status})`;
+          setPollen({ data: null, loading: false, error: msg });
+          return;
+        }
+        setPollen({ data: body, loading: false, error: null });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        setPollen({
+          data: null,
+          loading: false,
+          error: 'Unable to reach Pollen service.',
+        });
+      }
+    })();
+
+    void (async () => {
+      try {
+        const res = await fetch(`/api/solar/building-insights?${coordQuery}`, {
+          signal: controller.signal,
+        });
+        const body = (await res.json()) as SolarBuildingInsightsResponse &
+          Partial<SolarNonCoverageResponse> & {
+            message?: string;
+            error?: { message?: string } | string;
+          };
+        if (res.status === 404 || body.coverage === false) {
+          setSolar({
+            data: null,
+            loading: false,
+            error: null,
+            nonCoverage: {
+              coverage: false,
+              reason: body.reason || 'NOT_FOUND',
+              message:
+                body.message ||
+                'No rooftop solar building insights found within 50m of these coordinates.',
+            },
+          });
+          return;
+        }
+        if (!res.ok) {
+          const msg =
+            (typeof body.error === 'object' ? body.error?.message : undefined) ||
+            body.message ||
+            `Solar API error (${res.status})`;
+          setSolar({
+            data: null,
+            loading: false,
+            error: msg,
+            nonCoverage: null,
+          });
+          return;
+        }
+        setSolar({
+          data: body,
+          loading: false,
+          error: null,
+          nonCoverage: null,
+        });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        setSolar({
+          data: null,
+          loading: false,
+          error: 'Unable to reach Solar Building Insights service.',
+          nonCoverage: null,
+        });
+      }
+    })();
+
+    return () => controller.abort();
+  }, [hasApiKey, lat, lng]);
+
+  const handleResetPhoenix = useCallback(async () => {
+    const resolved = await resolvePhoenixSeed();
+    if (resolved) {
+      setSelectedLocation({ ...resolved, source: 'reset' });
+    } else {
+      setSelectedLocation({ ...DEFAULT_FALLBACK_LOCATION, source: 'reset' });
+    }
+  }, [resolvePhoenixSeed]);
 
   const handleToggleUnits = useCallback(() => {
-    setUnits((prev) => (prev === 'IMPERIAL' ? 'METRIC' : 'IMPERIAL'));
+    setUnitsSystem((prev) => (prev === 'IMPERIAL' ? 'METRIC' : 'IMPERIAL'));
   }, []);
 
   const handleToggleAqiLayer = useCallback(() => {
@@ -269,40 +371,118 @@ export function EnvironmentalDashboard({
     setMapType((prev) => (prev === 'roadmap' ? 'hybrid' : 'roadmap'));
   }, []);
 
-  const handleViewportConsumed = useCallback(() => {
-    setPendingViewport(null);
-  }, []);
-
-  const content = (
-    <div className="dashboard-shell">
-      {!hasApiKey && (
-        <div className="config-banner" role="alert">
-          <span>
-            <strong>API Key Missing:</strong> Set{' '}
-            <code>NEXT_PUBLIC_GOOGLE_MAPS_API_KEY</code> in{' '}
-            <code>.env.local</code> to activate the live Google Map, Places
-            Autocomplete, Weather, Air Quality, Pollen, and Solar APIs.
-          </span>
+  return (
+    <div className="app-shell">
+      <header className="top-header">
+        <div className="brand-group">
+          <div className="brand-mark" aria-hidden="true">
+            <Sun size={18} />
+          </div>
+          <div className="brand-text">
+            <span className="brand-title">Hyperlocal Env & Solar</span>
+            <span className="brand-subtitle">
+              Weather · Air Quality · Pollen · Rooftop Solar
+            </span>
+          </div>
         </div>
-      )}
 
-      <TopHeader
-        hasApiKey={hasApiKey}
-        activeLocation={activeLocation}
-        units={units}
-        showAqiLayer={showAqiLayer}
-        mapType={mapType}
-        onPlaceSelect={handlePlaceSelect}
-        onResetPhoenix={handleResetPhoenix}
-        onToggleUnits={handleToggleUnits}
-        onToggleAqiLayer={handleToggleAqiLayer}
-        onToggleMapType={handleToggleMapType}
-      />
+        <div
+          className="autocomplete-slot"
+          data-testid="places-autocomplete-container"
+        >
+          {hasMapsJsKey ? (
+            <MapsErrorBoundary variant="inline">
+              <MapsLibraryLoader
+                libraries={MAPS_LIBRARIES}
+                fallback={
+                  <input
+                    type="text"
+                    className="autocomplete-placeholder"
+                    readOnly
+                    value="Loading Places search…"
+                    aria-label="Loading Places search"
+                  />
+                }
+              >
+                <PlaceSearchBox onSelectLocation={setSelectedLocation} />
+              </MapsLibraryLoader>
+            </MapsErrorBoundary>
+          ) : (
+            <input
+              type="text"
+              className="autocomplete-placeholder"
+              readOnly
+              value="Configure NEXT_PUBLIC_GOOGLE_MAPS_API_KEY to enable search"
+              aria-label="Places search disabled without API key"
+            />
+          )}
+        </div>
 
-      <main className="workspace-grid">
+        <div className="header-controls">
+          <div
+            className="location-badge"
+            data-testid="active-location-badge"
+            title={`${selectedLocation.name} (${selectedLocation.lat.toFixed(4)}, ${selectedLocation.lng.toFixed(4)})`}
+          >
+            <span>{selectedLocation.name}</span>
+            <span className="location-badge-coords">
+              {selectedLocation.lat.toFixed(3)}, {selectedLocation.lng.toFixed(3)}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            className="header-btn"
+            data-testid="reset-phoenix-btn"
+            onClick={handleResetPhoenix}
+            title="Reset to Phoenix City Hall"
+          >
+            <RotateCcw size={14} />
+            <span>Phoenix</span>
+          </button>
+
+          <button
+            type="button"
+            className="header-btn"
+            data-testid="units-toggle-btn"
+            onClick={handleToggleUnits}
+            title="Toggle Imperial vs Metric units"
+          >
+            <Thermometer size={14} />
+            <span>{unitsSystem === 'IMPERIAL' ? '°F / Imp' : '°C / Met'}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`header-btn ${showAqiLayer ? 'is-active' : ''}`}
+            data-testid="aqi-layer-toggle"
+            onClick={handleToggleAqiLayer}
+            aria-pressed={showAqiLayer}
+            title="Toggle US AQI heatmap tile overlay"
+          >
+            <Layers size={14} />
+            <span>AQI Layer</span>
+          </button>
+
+          <button
+            type="button"
+            className={`header-btn ${mapType === 'hybrid' ? 'is-solar-active' : ''}`}
+            data-testid="map-type-toggle"
+            onClick={handleToggleMapType}
+            aria-pressed={mapType === 'hybrid'}
+            title="Switch between Roadmap and Satellite Hybrid view"
+          >
+            <MapIcon size={14} />
+            <span>{mapType === 'hybrid' ? 'Satellite' : 'Roadmap'}</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="workspace-split">
         <EnvironmentalSidebar
-          activeLocation={activeLocation}
-          units={units}
+          hasApiKey={hasApiKey}
+          selectedLocation={selectedLocation}
+          unitsSystem={unitsSystem}
           weatherCurrent={weatherCurrent}
           weatherForecast={weatherForecast}
           airQuality={airQuality}
@@ -310,34 +490,62 @@ export function EnvironmentalDashboard({
           solar={solar}
         />
 
-        <EnvironmentalMap
-          hasApiKey={hasApiKey}
-          activeLocation={activeLocation}
-          pendingViewport={pendingViewport}
-          mapType={mapType}
-          showAqiLayer={showAqiLayer}
-          solarBoundingBox={
-            solar.data?.covered ? solar.data.boundingBox : undefined
-          }
-          onMapCoordinateSelect={setActiveLocation}
-          onViewportConsumed={handleViewportConsumed}
-        />
+        <section
+          className="map-pane"
+          data-testid="map-container"
+          aria-label="Interactive environmental map"
+        >
+          {hasMapsJsKey ? (
+            <MapsErrorBoundary variant="map">
+              <MapsLibraryLoader
+                libraries={MAPS_LIBRARIES}
+                fallback={
+                  <div className="map-fallback">
+                    Loading interactive Google Map…
+                  </div>
+                }
+              >
+                <EnvironmentalMap
+                  selectedLocation={selectedLocation}
+                  mapType={mapType}
+                  showAqiLayer={showAqiLayer}
+                  solarData={solar.data}
+                  onSelectLocation={setSelectedLocation}
+                />
+              </MapsLibraryLoader>
+            </MapsErrorBoundary>
+          ) : (
+            <div className="map-fallback">
+              <p style={{ margin: '0 0 8px', fontWeight: 700, fontSize: '1rem' }}>
+                Google Maps API Key Not Configured
+              </p>
+              <p style={{ margin: 0, maxWidth: 420, fontSize: '0.85rem' }}>
+                Set <code>NEXT_PUBLIC_GOOGLE_MAPS_API_KEY</code> in{' '}
+                <code>.env.local</code> and restart the server to render the 2D
+                map and live environmental telemetry.
+              </p>
+            </div>
+          )}
+
+          {(showAqiLayer || solar.data?.boundingBox) && (
+            <div className="map-overlay-legend">
+              {showAqiLayer && (
+                <div className="legend-row">
+                  <span>US AQI</span>
+                  <span className="aqi-gradient-bar" aria-hidden="true" />
+                  <span>Good → Hazardous</span>
+                </div>
+              )}
+              {solar.data?.boundingBox && (
+                <div className="legend-row">
+                  <span className="solar-swatch" aria-hidden="true" />
+                  <span>Inspected Rooftop Footprint</span>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       </main>
     </div>
-  );
-
-  if (!hasApiKey) {
-    return content;
-  }
-
-  return (
-    <APIProvider
-      apiKey={apiKey}
-      libraries={LIBRARIES}
-      language="en"
-      region="US"
-    >
-      {content}
-    </APIProvider>
   );
 }

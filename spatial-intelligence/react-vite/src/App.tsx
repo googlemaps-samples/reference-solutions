@@ -1,680 +1,533 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  APIProvider,
-  AdvancedMarker,
-  InfoWindow,
-  Map as GoogleMap,
-  Pin,
-  useMap,
-  useMapsLibrary
-} from '@vis.gl/react-google-maps';
-import { AlertTriangle, MousePointer, PenTool, Trash2 } from 'lucide-react';
-import { NYC_DISTRICTS_GEOJSON, getDistrictFillColor } from './data/nycDistricts';
-import { NYC_SENSORS } from './data/sensorGenerator';
-import type {
-  BasemapType,
-  CivicHubPlace,
-  DeckGlLayerMode,
-  ElevationSamplePoint,
-  ElevationSummary,
-  SensorPoint,
-  SensorSector,
-  TerraDrawToolMode,
-  ZoneAnalyticsSummary
-} from './types/gis';
-import {
-  computePolygonAreaKm2,
-  getBoundsForRing,
-  getElevationSampleLocations,
-  isPointInPolygon
-} from './utils/geometry';
+  MapsLibraryLoader,
+  MapsSetup,
+  useMapsLibrary,
+  type LibraryName,
+} from '@googlemaps/react';
+import { MapsErrorBoundary } from './components/MapsErrorBoundary';
 import { WorkbenchHeader } from './components/WorkbenchHeader';
 import { AnalyticsSidebar } from './components/AnalyticsSidebar';
-import { GeoJsonDistrictLayer } from './components/GeoJsonDistrictLayer';
-import { DeckGlSensorsOverlay } from './components/DeckGlSensorsOverlay';
-import { TerraDrawController } from './components/TerraDrawController';
+import { SpatialMapView } from './components/SpatialMapView';
+import {
+  CITYWIDE_AREA_SQ_METERS,
+  NYC_DISTRICTS_GEOJSON,
+  NYC_ELEVATION_CORRIDOR_POINTS,
+  NYC_SENSOR_POINTS,
+} from './data/nycSpatialData';
+import type {
+  BasemapType,
+  CivicPlaceHub,
+  DeckLayerMode,
+  ElevationProfileResult,
+  TerraDrawMode,
+  ZoneAnalyticsSummary,
+} from './types/spatial';
+import {
+  computePolygonAreaSqMeters,
+  isPointInPolygon,
+  samplePolygonElevationPoints,
+  summarizeSensors,
+} from './utils/spatial';
 
-const NYC_CENTER: google.maps.LatLngLiteral = { lat: 40.73061, lng: -73.98661 };
-const INITIAL_ZOOM = 12;
-const SEED_SEARCH_QUERY = 'New York City civic transit hub';
+const API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
+const HAS_API_KEY = API_KEY.length > 0;
 
-const DEFAULT_NYC_ELEVATION_TRANSECT: google.maps.LatLngLiteral[] = [
-  { lat: 40.7061, lng: -74.0142 },
-  { lat: 40.7195, lng: -74.0005 },
-  { lat: 40.7348, lng: -73.9911 },
-  { lat: 40.7505, lng: -73.9935 },
-  { lat: 40.758, lng: -73.9855 },
-  { lat: 40.745, lng: -73.952 },
-  { lat: 40.768, lng: -73.925 },
-  { lat: 40.7812, lng: -73.9665 }
-];
-
-const TOTAL_NYC_DISTRICT_AREA_KM2 = NYC_DISTRICTS_GEOJSON.features.reduce(
-  (sum, feat) => sum + computePolygonAreaKm2(feat.geometry.coordinates[0]),
-  0
-);
-
-interface MapServicesBridgeProps {
-  basemap: BasemapType;
-  selectedDistrictId: string | null;
-  drawnPolygons: [number, number][][];
-  elevationSampleNonce: number;
-  fitBoundsTarget: google.maps.LatLngBoundsLiteral | null;
-  panTarget: google.maps.LatLngLiteral | null;
-  onCivicHubsLoaded: (hubs: CivicHubPlace[]) => void;
-  onCivicHubsError: (message: string | null) => void;
-  onElevationUpdate: (summary: ElevationSummary) => void;
-}
-
-/**
- * Bridges Google Maps JS SDK libraries (places, elevation) and camera commands inside <APIProvider>.
- */
-const MapServicesBridge: React.FC<MapServicesBridgeProps> = ({
-  basemap,
-  selectedDistrictId,
-  drawnPolygons,
-  elevationSampleNonce,
-  fitBoundsTarget,
-  panTarget,
-  onCivicHubsLoaded,
-  onCivicHubsError,
-  onElevationUpdate
-}) => {
-  const map = useMap();
-  const placesLibrary = useMapsLibrary('places');
-  const elevationLibrary = useMapsLibrary('elevation');
-  const elevationServiceRef = useRef<google.maps.ElevationService | null>(null);
-  const civicLoadedRef = useRef(false);
-
-  // Sync basemap type smoothly
-  useEffect(() => {
-    if (!map) return;
-    map.setMapTypeId(basemap);
-  }, [map, basemap]);
-
-  // Smooth zoom-to-bounds when district or viewport target changes
-  useEffect(() => {
-    if (!map || !fitBoundsTarget) return;
-    map.fitBounds(fitBoundsTarget, { top: 48, right: 48, bottom: 48, left: 48 });
-  }, [map, fitBoundsTarget]);
-
-  // Pan smoothly when selecting a civic hub
-  useEffect(() => {
-    if (!map || !panTarget) return;
-    map.panTo(panTarget);
-    const currentZoom = map.getZoom() ?? INITIAL_ZOOM;
-    if (currentZoom < 14) {
-      map.setZoom(14);
-    }
-  }, [map, panTarget]);
-
-  // Seed Places API (New) search for NYC civic transit hubs
-  useEffect(() => {
-    if (!placesLibrary || civicLoadedRef.current) return;
-    civicLoadedRef.current = true;
-
-    let cancelled = false;
-    void placesLibrary.Place.searchByText({
-      textQuery: SEED_SEARCH_QUERY,
-      fields: ['id', 'displayName', 'formattedAddress', 'location', 'types'],
-      locationBias: { center: NYC_CENTER, radius: 12000 },
-      maxResultCount: 6,
-      language: 'en-US',
-      region: 'us'
-    })
-      .then(({ places }) => {
-        if (cancelled) return;
-        const normalized: CivicHubPlace[] = places
-          .filter((p) => Boolean(p.location))
-          .map((p) => ({
-            id: p.id,
-            displayName: p.displayName ?? 'NYC Civic Hub',
-            formattedAddress: p.formattedAddress ?? 'New York, NY',
-            location: {
-              lat: p.location!.lat(),
-              lng: p.location!.lng()
-            },
-            types: p.types ?? []
-          }));
-        onCivicHubsLoaded(normalized);
-        onCivicHubsError(null);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          onCivicHubsError('Places API (New) query unavailable for current key/quota.');
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [placesLibrary, onCivicHubsLoaded, onCivicHubsError]);
-
-  // Live Elevation API terrain sampling for drawn polygon, selected district, or city transect
-  useEffect(() => {
-    if (!elevationLibrary) return;
-
-    if (!elevationServiceRef.current) {
-      elevationServiceRef.current = new elevationLibrary.ElevationService();
-    }
-
-    let locations = DEFAULT_NYC_ELEVATION_TRANSECT;
-    let sourceLabel = 'NYC Mid-Harbor Transect';
-
-    if (drawnPolygons.length > 0) {
-      const latestRing = drawnPolygons[drawnPolygons.length - 1];
-      locations = getElevationSampleLocations(latestRing, 12);
-      sourceLabel = 'Custom Terra Draw Zone';
-    } else if (selectedDistrictId) {
-      const dist = NYC_DISTRICTS_GEOJSON.features.find(
-        (d) => d.properties.districtId === selectedDistrictId
-      );
-      if (dist) {
-        locations = getElevationSampleLocations(dist.geometry.coordinates[0], 10);
-        sourceLabel = dist.properties.name;
-      }
-    }
-
-    if (!locations.length) return;
-
-    let cancelled = false;
-    onElevationUpdate({
-      status: 'loading',
-      sourceLabel,
-      minMeters: null,
-      meanMeters: null,
-      maxMeters: null,
-      resolutionMeters: null,
-      samples: []
-    });
-
-    void elevationServiceRef.current
-      .getElevationForLocations({ locations })
-      .then(({ results }) => {
-        if (cancelled) return;
-
-        const samples: ElevationSamplePoint[] = results.map((res, idx) => ({
-          lat: res.location ? res.location.lat() : locations[idx].lat,
-          lng: res.location ? res.location.lng() : locations[idx].lng,
-          elevation: res.elevation,
-          resolution: res.resolution
-        }));
-
-        if (!samples.length) {
-          onElevationUpdate({
-            status: 'unavailable',
-            sourceLabel,
-            minMeters: null,
-            meanMeters: null,
-            maxMeters: null,
-            resolutionMeters: null,
-            samples: [],
-            errorMessage: 'No elevation samples returned.'
-          });
-          return;
-        }
-
-        const values = samples.map((s) => s.elevation);
-        const minMeters = Math.min(...values);
-        const maxMeters = Math.max(...values);
-        const meanMeters = values.reduce((acc, v) => acc + v, 0) / values.length;
-        const resolutionMeters = samples[0]?.resolution ?? null;
-
-        onElevationUpdate({
-          status: 'ready',
-          sourceLabel,
-          minMeters,
-          meanMeters,
-          maxMeters,
-          resolutionMeters,
-          samples
-        });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          onElevationUpdate({
-            status: 'error',
-            sourceLabel,
-            minMeters: null,
-            meanMeters: null,
-            maxMeters: null,
-            resolutionMeters: null,
-            samples: [],
-            errorMessage: 'Elevation API unavailable for the active API key.'
-          });
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    elevationLibrary,
-    drawnPolygons,
-    selectedDistrictId,
-    elevationSampleNonce,
-    onElevationUpdate
-  ]);
-
-  return null;
+const MAPS_OPTIONS = {
+  key: API_KEY,
+  v: 'weekly',
+  solutionChannel: 'gmp_git_agentsamples_v1.0.0',
 };
 
-export function App() {
-  const apiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
-  const hasApiKey = Boolean(apiKey && apiKey !== 'your_google_maps_api_key_here');
+const LIBRARIES: LibraryName[] = [
+  'core',
+  'maps',
+  'marker',
+  'places',
+  'elevation',
+];
 
+const SEED_SEARCH_QUERY = 'New York City civic transit hub';
+const NYC_CENTER: google.maps.LatLngLiteral = { lat: 40.73061, lng: -73.98661 };
+
+interface WorkbenchCoreProps {
+  mapsReady: boolean;
+  civicPlaces: CivicPlaceHub[];
+  placesStatus: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error';
+  placesError?: string;
+  elevation: ElevationProfileResult;
+  onRequestElevationSample: (
+    locations: google.maps.LatLngLiteral[],
+    scopeLabel: string,
+  ) => void;
+}
+
+function WorkbenchCore({
+  mapsReady,
+  civicPlaces,
+  placesStatus,
+  placesError,
+  elevation,
+  onRequestElevationSample,
+}: WorkbenchCoreProps) {
   const [basemap, setBasemap] = useState<BasemapType>('roadmap');
-  const [deckMode, setDeckMode] = useState<DeckGlLayerMode>('scatterplot');
-  const [showGeoJson, setShowGeoJson] = useState<boolean>(true);
-  const [drawMode, setDrawMode] = useState<TerraDrawToolMode>('static');
-  const [clearDrawSignal, setClearDrawSignal] = useState<number>(0);
+  const [deckMode, setDeckMode] = useState<DeckLayerMode>('scatterplot');
+  const [showGeoJson, setShowGeoJson] = useState(true);
+  const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>(
+    null,
+  );
+  const [customPolygon, setCustomPolygon] = useState<number[][][] | null>(null);
+  const [clearPolygonSignal, setClearPolygonSignal] = useState(0);
+  const [drawMode, setDrawMode] = useState<TerraDrawMode>('static');
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [jumpedPlace, setJumpedPlace] = useState<{
+    place: CivicPlaceHub;
+    viewport?: google.maps.LatLngBounds | null;
+    nonce: number;
+  } | null>(null);
 
-  const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>(null);
-  const [drawnPolygons, setDrawnPolygons] = useState<[number, number][][]>([]);
-  const [fitBoundsTarget, setFitBoundsTarget] =
-    useState<google.maps.LatLngBoundsLiteral | null>(null);
-  const [panTarget, setPanTarget] = useState<google.maps.LatLngLiteral | null>(null);
+  const selectedDistrict = useMemo(
+    () =>
+      NYC_DISTRICTS_GEOJSON.features.find(
+        (f) => f.properties.id === selectedDistrictId,
+      ) ?? null,
+    [selectedDistrictId],
+  );
 
-  const [elevationSampleNonce, setElevationSampleNonce] = useState<number>(0);
-  const [elevationSummary, setElevationSummary] = useState<ElevationSummary>({
-    status: 'idle',
-    sourceLabel: 'NYC Mid-Harbor Transect',
-    minMeters: null,
-    meanMeters: null,
-    maxMeters: null,
-    resolutionMeters: null,
-    samples: []
-  });
-
-  const [civicHubs, setCivicHubs] = useState<CivicHubPlace[]>([]);
-  const [civicHubsLoading, setCivicHubsLoading] = useState<boolean>(hasApiKey);
-  const [civicHubsError, setCivicHubsError] = useState<string | null>(null);
-  const [selectedCivicHub, setSelectedCivicHub] = useState<CivicHubPlace | null>(null);
-  const [autocompletePlace, setAutocompletePlace] = useState<CivicHubPlace | null>(null);
-
-  const [hoveredSensor, setHoveredSensor] = useState<SensorPoint | null>(null);
-  const [webglAvailable, setWebglAvailable] = useState<boolean>(true);
-
-  const handleCivicHubsLoaded = useCallback((hubs: CivicHubPlace[]) => {
-    setCivicHubs(hubs);
-    setCivicHubsLoading(false);
-  }, []);
-
-  const handleCivicHubsError = useCallback((message: string | null) => {
-    setCivicHubsError(message);
-    if (message) {
-      setCivicHubsLoading(false);
-    }
-  }, []);
-
-  const handleSelectDistrict = useCallback((districtId: string) => {
-    const feature = NYC_DISTRICTS_GEOJSON.features.find(
-      (f) => f.properties.districtId === districtId
-    );
-    if (!feature) return;
-
-    setSelectedDistrictId(districtId);
-    setDrawnPolygons([]);
-    setClearDrawSignal((prev) => prev + 1);
-    setDrawMode('static');
-    setFitBoundsTarget(getBoundsForRing(feature.geometry.coordinates[0]));
-  }, []);
-
-  const handleResetCitywide = useCallback(() => {
-    setSelectedDistrictId(null);
-    setDrawnPolygons([]);
-    setClearDrawSignal((prev) => prev + 1);
-    setDrawMode('static');
-    setFitBoundsTarget({
-      north: 40.832,
-      south: 40.675,
-      east: -73.88,
-      west: -74.025
-    });
-  }, []);
-
-  const handleClearTerraDraw = useCallback(() => {
-    setDrawnPolygons([]);
-    setDrawMode('static');
-    setClearDrawSignal((prev) => prev + 1);
-  }, []);
-
-  const handlePolygonsChange = useCallback((rings: [number, number][][]) => {
-    setDrawnPolygons(rings);
-    if (rings.length > 0) {
-      setSelectedDistrictId(null);
-    }
-  }, []);
-
-  const handleSelectCivicHub = useCallback((hub: CivicHubPlace) => {
-    setSelectedCivicHub(hub);
-    setPanTarget({ ...hub.location });
-  }, []);
-
-  const handleAutocompleteSelect = useCallback((place: CivicHubPlace) => {
-    setAutocompletePlace(place);
-    setSelectedCivicHub(place);
-  }, []);
-
-  // Compute filtered sensors and KPI summary reactively
-  const { activeSensorIds, analytics } = useMemo(() => {
-    let scopeType: ZoneAnalyticsSummary['scopeType'] = 'citywide';
-    let scopeLabel = 'New York City Metro Grid';
-    let areaKm2 = TOTAL_NYC_DISTRICT_AREA_KM2;
-    let filtered: SensorPoint[] = NYC_SENSORS;
-
-    if (drawnPolygons.length > 0) {
-      scopeType = 'terradraw';
-      scopeLabel = `Custom Study Zone (${drawnPolygons.length} polygon${drawnPolygons.length > 1 ? 's' : ''})`;
-      areaKm2 = drawnPolygons.reduce((sum, ring) => sum + computePolygonAreaKm2(ring), 0);
-      filtered = NYC_SENSORS.filter((sensor) =>
-        drawnPolygons.some((ring) => isPointInPolygon(sensor.lng, sensor.lat, [ring]))
+  const filteredSensors = useMemo(() => {
+    if (customPolygon) {
+      return NYC_SENSOR_POINTS.filter((pt) =>
+        isPointInPolygon(pt.lng, pt.lat, customPolygon),
       );
-    } else if (selectedDistrictId) {
-      const dist = NYC_DISTRICTS_GEOJSON.features.find(
-        (d) => d.properties.districtId === selectedDistrictId
+    }
+    if (selectedDistrictId) {
+      return NYC_SENSOR_POINTS.filter(
+        (pt) => pt.districtId === selectedDistrictId,
       );
-      if (dist) {
-        scopeType = 'district';
-        scopeLabel = dist.properties.name;
-        areaKm2 = computePolygonAreaKm2(dist.geometry.coordinates[0]);
-        filtered = NYC_SENSORS.filter((sensor) =>
-          isPointInPolygon(sensor.lng, sensor.lat, dist.geometry.coordinates)
+    }
+    return NYC_SENSOR_POINTS;
+  }, [customPolygon, selectedDistrictId]);
+
+  const analytics: ZoneAnalyticsSummary = useMemo(() => {
+    const metrics = summarizeSensors(filteredSensors);
+    if (customPolygon) {
+      return {
+        scopeType: 'custom-zone',
+        scopeLabel: 'Custom Terra Draw Study Zone',
+        scopeSubtitle: 'Point-in-polygon live telemetry slice',
+        areaSqMeters: computePolygonAreaSqMeters(customPolygon),
+        ...metrics,
+      };
+    }
+    if (selectedDistrict) {
+      const p = selectedDistrict.properties;
+      return {
+        scopeType: 'district',
+        scopeLabel: p.name,
+        scopeSubtitle: `${p.code} • ${p.borough} • ${p.status} Load`,
+        areaSqMeters: computePolygonAreaSqMeters(
+          selectedDistrict.geometry.coordinates,
+        ),
+        ...metrics,
+      };
+    }
+    return {
+      scopeType: 'citywide',
+      scopeLabel: 'New York City Metro Grid',
+      scopeSubtitle: `${NYC_DISTRICTS_GEOJSON.features.length} GeoJSON infrastructure districts`,
+      areaSqMeters: CITYWIDE_AREA_SQ_METERS,
+      ...metrics,
+    };
+  }, [filteredSensors, customPolygon, selectedDistrict]);
+
+  const getCurrentElevationTarget = useCallback((): {
+    locations: google.maps.LatLngLiteral[];
+    scopeLabel: string;
+  } => {
+    if (customPolygon) {
+      return {
+        locations: samplePolygonElevationPoints(customPolygon, 14),
+        scopeLabel: 'Custom Terra Draw Study Zone',
+      };
+    }
+    if (selectedDistrict) {
+      return {
+        locations: samplePolygonElevationPoints(
+          selectedDistrict.geometry.coordinates,
+          12,
+        ),
+        scopeLabel: selectedDistrict.properties.name,
+      };
+    }
+    return {
+      locations: NYC_ELEVATION_CORRIDOR_POINTS,
+      scopeLabel: 'NYC Metro Corridor',
+    };
+  }, [customPolygon, selectedDistrict]);
+
+  const handleSampleElevation = useCallback(() => {
+    const target = getCurrentElevationTarget();
+    onRequestElevationSample(target.locations, target.scopeLabel);
+  }, [getCurrentElevationTarget, onRequestElevationSample]);
+
+  const handleSelectDistrict = useCallback(
+    (districtId: string | null) => {
+      if (customPolygon) {
+        setCustomPolygon(null);
+        setClearPolygonSignal((n) => n + 1);
+      }
+      setDrawMode('static');
+      setSelectedDistrictId(districtId);
+
+      const targetDistrict = NYC_DISTRICTS_GEOJSON.features.find(
+        (f) => f.properties.id === districtId,
+      );
+      if (targetDistrict) {
+        onRequestElevationSample(
+          samplePolygonElevationPoints(
+            targetDistrict.geometry.coordinates,
+            12,
+          ),
+          targetDistrict.properties.name,
+        );
+      } else {
+        onRequestElevationSample(
+          NYC_ELEVATION_CORRIDOR_POINTS,
+          'NYC Metro Corridor',
         );
       }
-    }
+    },
+    [customPolygon, onRequestElevationSample],
+  );
 
-    const idMap: Record<string, true> | null =
-      scopeType === 'citywide'
-        ? null
-        : filtered.reduce<Record<string, true>>((acc, s) => {
-            acc[s.id] = true;
-            return acc;
-          }, {});
+  const handleCustomPolygonChange = useCallback(
+    (coords: number[][][] | null) => {
+      setCustomPolygon(coords);
+      if (coords) {
+        setSelectedDistrictId(null);
+        onRequestElevationSample(
+          samplePolygonElevationPoints(coords, 14),
+          'Custom Terra Draw Study Zone',
+        );
+      } else {
+        onRequestElevationSample(
+          NYC_ELEVATION_CORRIDOR_POINTS,
+          'NYC Metro Corridor',
+        );
+      }
+    },
+    [onRequestElevationSample],
+  );
 
-    const sectorBreakdown: Record<SensorSector, number> = {
-      power: 0,
-      transit: 0,
-      telecom: 0,
-      water: 0
-    };
+  const handlePlaceJump = useCallback(
+    (place: CivicPlaceHub, viewport?: google.maps.LatLngBounds | null) => {
+      setSelectedPlaceId(null);
+      setJumpedPlace((prev) => ({
+        place,
+        viewport,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+    },
+    [],
+  );
 
-    let sumLoad = 0;
-    let peakLoad = 0;
-    let criticalCount = 0;
+  const handleSelectCivicPlace = useCallback((place: CivicPlaceHub) => {
+    setSelectedPlaceId(place.id);
+  }, []);
 
-    for (const s of filtered) {
-      sumLoad += s.capacityLoad;
-      if (s.capacityLoad > peakLoad) peakLoad = s.capacityLoad;
-      if (s.capacityLoad >= 84) criticalCount++;
-      sectorBreakdown[s.sector]++;
-    }
-
-    const avgCapacityLoad = filtered.length ? sumLoad / filtered.length : 0;
-
-    const summary: ZoneAnalyticsSummary = {
-      scopeLabel,
-      scopeType,
-      sensorCount: filtered.length,
-      totalSensors: NYC_SENSORS.length,
-      avgCapacityLoad,
-      peakCapacityLoad: peakLoad,
-      criticalCount,
-      areaKm2,
-      sectorBreakdown
-    };
-
-    return { activeSensorIds: idMap, analytics: summary };
-  }, [drawnPolygons, selectedDistrictId]);
-
-  const workbenchContent = (
+  return (
     <div className="workbench-shell">
       <WorkbenchHeader
-        hasApiKey={hasApiKey}
+        mapsReady={mapsReady}
         basemap={basemap}
         onBasemapChange={setBasemap}
         deckMode={deckMode}
         onDeckModeChange={setDeckMode}
         showGeoJson={showGeoJson}
-        onToggleGeoJson={() => setShowGeoJson((prev) => !prev)}
-        onAutocompleteSelect={handleAutocompleteSelect}
+        onToggleGeoJson={() => setShowGeoJson((v) => !v)}
+        onPlaceJump={handlePlaceJump}
       />
 
       <div className="workbench-body">
         <AnalyticsSidebar
           analytics={analytics}
-          elevation={elevationSummary}
+          elevation={elevation}
+          onSampleElevation={handleSampleElevation}
           districts={NYC_DISTRICTS_GEOJSON.features}
           selectedDistrictId={selectedDistrictId}
-          civicHubs={civicHubs}
-          civicHubsLoading={civicHubsLoading}
-          civicHubsError={civicHubsError}
-          selectedCivicHubId={selectedCivicHub?.id ?? null}
-          hasApiKey={hasApiKey}
           onSelectDistrict={handleSelectDistrict}
-          onResetCitywide={handleResetCitywide}
-          onSampleElevation={() => setElevationSampleNonce((n) => n + 1)}
-          onSelectCivicHub={handleSelectCivicHub}
+          civicPlaces={civicPlaces}
+          placesStatus={placesStatus}
+          placesError={placesError}
+          selectedPlaceId={selectedPlaceId}
+          onSelectCivicPlace={handleSelectCivicPlace}
         />
 
-        <main className="map-pane">
-          <div className="map-canvas-container" data-testid="map-canvas">
-            {hasApiKey ? (
-              <GoogleMap
-                defaultCenter={NYC_CENTER}
-                defaultZoom={INITIAL_ZOOM}
-                mapId="DEMO_MAP_ID"
-                mapTypeId={basemap}
-                internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-                gestureHandling="greedy"
-                mapTypeControl={false}
-                streetViewControl={false}
-                fullscreenControl={false}
-                style={{ width: '100%', height: '100%' }}
-              >
-                <MapServicesBridge
-                  basemap={basemap}
-                  selectedDistrictId={selectedDistrictId}
-                  drawnPolygons={drawnPolygons}
-                  elevationSampleNonce={elevationSampleNonce}
-                  fitBoundsTarget={fitBoundsTarget}
-                  panTarget={panTarget}
-                  onCivicHubsLoaded={handleCivicHubsLoaded}
-                  onCivicHubsError={handleCivicHubsError}
-                  onElevationUpdate={setElevationSummary}
-                />
-
-                <GeoJsonDistrictLayer
-                  visible={showGeoJson}
-                  selectedDistrictId={selectedDistrictId}
-                  onSelectDistrict={handleSelectDistrict}
-                />
-
-                <DeckGlSensorsOverlay
-                  allSensors={NYC_SENSORS}
-                  activeSensorIds={activeSensorIds}
-                  mode={deckMode}
-                  isDrawingMode={drawMode !== 'static'}
-                  onHoverSensor={setHoveredSensor}
-                  onWebGLStatusChange={setWebglAvailable}
-                />
-
-                <TerraDrawController
-                  activeMode={drawMode}
-                  clearSignal={clearDrawSignal}
-                  onPolygonsChange={handlePolygonsChange}
-                  onModeAutoSwitch={setDrawMode}
-                />
-
-                {civicHubs.map((hub) => (
-                  <AdvancedMarker
-                    key={hub.id}
-                    position={hub.location}
-                    title={hub.displayName}
-                    onClick={() => handleSelectCivicHub(hub)}
-                  >
-                    <Pin
-                      background={selectedCivicHub?.id === hub.id ? '#38bdf8' : '#0f172a'}
-                      borderColor="#38bdf8"
-                      glyphColor={selectedCivicHub?.id === hub.id ? '#0f172a' : '#f8fafc'}
-                    />
-                  </AdvancedMarker>
-                ))}
-
-                {autocompletePlace && (
-                  <AdvancedMarker
-                    position={autocompletePlace.location}
-                    title={autocompletePlace.displayName}
-                    onClick={() => setSelectedCivicHub(autocompletePlace)}
-                  >
-                    <Pin background="#10b981" borderColor="#ecfdf5" glyphColor="#064e3b" />
-                  </AdvancedMarker>
-                )}
-
-                {selectedCivicHub && (
-                  <InfoWindow
-                    position={selectedCivicHub.location}
-                    onCloseClick={() => setSelectedCivicHub(null)}
-                  >
-                    <div style={{ color: '#0f172a', maxWidth: 230, fontFamily: 'Inter, sans-serif' }}>
-                      <strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                        {selectedCivicHub.displayName}
-                      </strong>
-                      <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.4 }}>
-                        {selectedCivicHub.formattedAddress}
-                      </div>
-                    </div>
-                  </InfoWindow>
-                )}
-              </GoogleMap>
-            ) : (
-              <div className="api-key-overlay">
-                <div className="api-key-card">
-                  <h2>Google Maps API Key Required</h2>
-                  <p>
-                    Add your Maps JavaScript API key to <code>.env.local</code> as{' '}
-                    <code>VITE_GOOGLE_MAPS_API_KEY</code> to launch the live NYC map, GeoJSON
-                    district layer, deck.gl WebGL sensor overlay, Terra Draw study-zone tool,
-                    Places API (New), and Elevation API profiler.
-                  </p>
-                  <p>
-                    Need a free prototyping key with zero billing setup?{' '}
-                    <a
-                        href="https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Generate a free Maps Demo Key
-                    </a>{' '}
-                    and copy <code>.env.example</code> to <code>.env.local</code>.
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Floating Terra Draw Polygon Toolbar */}
-          <div
-            className="terradraw-toolbar"
-            role="toolbar"
-            aria-label="Terra Draw study zone tools"
-            data-testid="terradraw-toolbar"
-          >
-            <button
-              type="button"
-              data-testid="terradraw-polygon-btn"
-              className={`draw-btn ${drawMode === 'polygon' ? 'active' : ''}`}
-              aria-pressed={drawMode === 'polygon'}
-              disabled={!hasApiKey}
-              onClick={() => setDrawMode((m) => (m === 'polygon' ? 'static' : 'polygon'))}
-            >
-              <PenTool size={14} />
-              <span>Draw Polygon</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="terradraw-select-btn"
-              className={`draw-btn ${drawMode === 'select' ? 'active' : ''}`}
-              aria-pressed={drawMode === 'select'}
-              disabled={!hasApiKey}
-              onClick={() => setDrawMode((m) => (m === 'select' ? 'static' : 'select'))}
-            >
-              <MousePointer size={14} />
-              <span>Select / Edit</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="terradraw-clear-btn"
-              className="draw-btn danger"
-              disabled={!hasApiKey && drawnPolygons.length === 0}
-              onClick={handleClearTerraDraw}
-            >
-              <Trash2 size={14} />
-              <span>Clear Zone</span>
-            </button>
-          </div>
-
-          {/* Hover Sensor Readout */}
-          {hoveredSensor && (
-            <div className="sensor-hover-card" role="status">
-              <div style={{ fontWeight: 700, color: '#38bdf8', marginBottom: 4 }}>
-                {hoveredSensor.id}
-              </div>
-              <div style={{ color: '#cbd5e1', fontSize: 11.5 }}>
-                Sector: <strong style={{ textTransform: 'capitalize' }}>{hoveredSensor.sector}</strong>
-              </div>
-              <div style={{ color: '#cbd5e1', fontSize: 11.5 }}>
-                Load: <strong>{hoveredSensor.capacityLoad.toFixed(1)}%</strong> (
-                {hoveredSensor.status})
-              </div>
-            </div>
-          )}
-
-          {/* Floating Capacity & Layer Legend */}
-          <div className="map-legend">
-            <div className="legend-title">District & Sensor Load</div>
-            <div className="legend-row">
-              <span className="legend-item">
-                <span className="swatch" style={{ background: getDistrictFillColor(55) }} />
-                &lt;66% Optimal
-              </span>
-              <span className="legend-item">
-                <span className="swatch" style={{ background: getDistrictFillColor(74) }} />
-                66–81% Elevated
-              </span>
-              <span className="legend-item">
-                <span className="swatch" style={{ background: getDistrictFillColor(90) }} />
-                &ge;82% Critical
-              </span>
-            </div>
-            {!webglAvailable && (
-              <div className="webgl-fallback-pill">
-                <AlertTriangle size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                WebGL2 unavailable — deck.gl layer safely bypassed
-              </div>
-            )}
-          </div>
-        </main>
+        <SpatialMapView
+          mapsReady={mapsReady}
+          basemap={basemap}
+          deckMode={deckMode}
+          showGeoJson={showGeoJson}
+          sensors={filteredSensors}
+          selectedDistrictId={selectedDistrictId}
+          onSelectDistrict={handleSelectDistrict}
+          drawMode={drawMode}
+          onDrawModeChange={setDrawMode}
+          onCustomPolygonChange={handleCustomPolygonChange}
+          clearPolygonSignal={clearPolygonSignal}
+          civicPlaces={civicPlaces}
+          selectedPlaceId={selectedPlaceId}
+          onSelectCivicPlace={handleSelectCivicPlace}
+          jumpedPlace={jumpedPlace}
+        />
       </div>
     </div>
   );
+}
 
-  if (!hasApiKey) {
-    return workbenchContent;
-  }
+function LiveMapsWorkbench() {
+  const placesLib = useMapsLibrary('places');
+  const elevationLib = useMapsLibrary('elevation');
+
+  const [civicPlaces, setCivicPlaces] = useState<CivicPlaceHub[]>([]);
+  const [placesStatus, setPlacesStatus] = useState<
+    'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
+  >('loading');
+  const [placesError, setPlacesError] = useState<string | undefined>(undefined);
+
+  const [elevation, setElevation] = useState<ElevationProfileResult>({
+    status: 'loading',
+    scopeLabel: 'NYC Metro Corridor',
+    minMeters: null,
+    meanMeters: null,
+    maxMeters: null,
+    resolutionMeters: null,
+    samples: [],
+  });
+
+  // StrictMode & retry-loop guards
+  const placesInFlightRef = useRef<Promise<void> | null>(null);
+  const placesSettledRef = useRef(false);
+  const elevationSeqRef = useRef(0);
+  const initialElevationDoneRef = useRef(false);
+
+  // Seed Places API (New) query once
+  useEffect(() => {
+    if (!placesLib || placesSettledRef.current) return;
+    let active = true;
+
+    const runSearch = async () => {
+      if (!placesInFlightRef.current) {
+        setPlacesStatus('loading');
+        placesInFlightRef.current = (async () => {
+          const { places } = await placesLib.Place.searchByText({
+            textQuery: SEED_SEARCH_QUERY,
+            fields: [
+              'id',
+              'displayName',
+              'formattedAddress',
+              'location',
+              'types',
+            ],
+            locationBias: { center: NYC_CENTER, radius: 18000 },
+            maxResultCount: 6,
+          });
+          if (!active) return;
+          const mapped: CivicPlaceHub[] = [];
+          for (const place of places) {
+            if (!place.location) continue;
+            mapped.push({
+              id: place.id,
+              displayName: place.displayName ?? 'NYC Civic Hub',
+              formattedAddress: place.formattedAddress ?? 'New York, NY',
+              location: {
+                lat: place.location.lat(),
+                lng: place.location.lng(),
+              },
+              types: place.types ?? [],
+            });
+          }
+          placesSettledRef.current = true;
+          setCivicPlaces(mapped);
+          setPlacesStatus('ready');
+        })();
+      }
+
+      try {
+        await placesInFlightRef.current;
+      } catch (err) {
+        if (!active) return;
+        placesSettledRef.current = true;
+        setPlacesStatus('error');
+        setPlacesError(
+          err instanceof Error
+            ? err.message
+            : 'Places API (New) search unavailable.',
+        );
+      }
+    };
+
+    void runSearch();
+
+    return () => {
+      active = false;
+    };
+  }, [placesLib]);
+
+  const sampleElevation = useCallback(
+    async (locations: google.maps.LatLngLiteral[], scopeLabel: string) => {
+      if (!elevationLib || locations.length === 0) return;
+
+      const seq = ++elevationSeqRef.current;
+      setElevation((prev) => ({
+        ...prev,
+        status: 'loading',
+        scopeLabel,
+        errorMessage: undefined,
+      }));
+
+      try {
+        const service = new elevationLib.ElevationService();
+        const { results } = await service.getElevationForLocations({
+          locations,
+        });
+
+        if (seq !== elevationSeqRef.current) return;
+
+        const samples = results
+          .filter((r) => typeof r.elevation === 'number')
+          .map((r, idx) => ({
+            lat: r.location?.lat() ?? locations[idx]?.lat ?? NYC_CENTER.lat,
+            lng: r.location?.lng() ?? locations[idx]?.lng ?? NYC_CENTER.lng,
+            elevationMeters: r.elevation,
+            resolutionMeters: r.resolution ?? 0,
+          }));
+
+        if (samples.length === 0) {
+          setElevation({
+            status: 'error',
+            scopeLabel,
+            minMeters: null,
+            meanMeters: null,
+            maxMeters: null,
+            resolutionMeters: null,
+            samples: [],
+            errorMessage: 'Elevation API returned zero samples.',
+          });
+          return;
+        }
+
+        const elevations = samples.map((s) => s.elevationMeters);
+        const minMeters = Math.min(...elevations);
+        const maxMeters = Math.max(...elevations);
+        const meanMeters =
+          elevations.reduce((sum, val) => sum + val, 0) / elevations.length;
+        const validResolutions = samples
+          .map((s) => s.resolutionMeters)
+          .filter((r) => r > 0);
+        const resolutionMeters =
+          validResolutions.length > 0
+            ? validResolutions.reduce((sum, r) => sum + r, 0) /
+              validResolutions.length
+            : null;
+
+        setElevation({
+          status: 'ready',
+          scopeLabel,
+          minMeters,
+          meanMeters,
+          maxMeters,
+          resolutionMeters,
+          samples,
+        });
+      } catch (err) {
+        if (seq !== elevationSeqRef.current) return;
+        setElevation({
+          status: 'error',
+          scopeLabel,
+          minMeters: null,
+          meanMeters: null,
+          maxMeters: null,
+          resolutionMeters: null,
+          samples: [],
+          errorMessage:
+            err instanceof Error
+              ? err.message
+              : 'Elevation API request failed.',
+        });
+      }
+    },
+    [elevationLib],
+  );
+
+  // Initial citywide elevation sample once
+  useEffect(() => {
+    if (!elevationLib || initialElevationDoneRef.current) return;
+    initialElevationDoneRef.current = true;
+    void sampleElevation(NYC_ELEVATION_CORRIDOR_POINTS, 'NYC Metro Corridor');
+  }, [elevationLib, sampleElevation]);
+
+  const handleRequestElevationSample = useCallback(
+    (locations: google.maps.LatLngLiteral[], scopeLabel: string) => {
+      void sampleElevation(locations, scopeLabel);
+    },
+    [sampleElevation],
+  );
 
   return (
-    <APIProvider
-      apiKey={apiKey}
-      libraries={['places', 'marker', 'elevation']}
-      language="en"
-      region="US"
-    >
-      {workbenchContent}
-    </APIProvider>
+    <WorkbenchCore
+      mapsReady
+      civicPlaces={civicPlaces}
+      placesStatus={placesStatus}
+      placesError={placesError}
+      elevation={elevation}
+      onRequestElevationSample={handleRequestElevationSample}
+    />
   );
 }
 
-export default App;
+function WorkbenchFallbackShell({ loading }: { loading: boolean }) {
+  const noopElevation = useCallback(() => {}, []);
+  const elevationState: ElevationProfileResult = {
+    status: loading ? 'loading' : 'unavailable',
+    scopeLabel: 'NYC Metro Corridor',
+    minMeters: null,
+    meanMeters: null,
+    maxMeters: null,
+    resolutionMeters: null,
+    samples: [],
+    errorMessage: loading
+      ? 'Loading Google Maps Elevation library...'
+      : 'Configure VITE_GOOGLE_MAPS_API_KEY in .env.local to sample terrain elevation.',
+  };
+
+  return (
+    <WorkbenchCore
+      mapsReady={false}
+      civicPlaces={[]}
+      placesStatus={loading ? 'loading' : 'unavailable'}
+      elevation={elevationState}
+      onRequestElevationSample={noopElevation}
+    />
+  );
+}
+
+export default function App() {
+  if (!HAS_API_KEY) {
+    return <WorkbenchFallbackShell loading={false} />;
+  }
+
+  return (
+    <>
+      <MapsSetup options={MAPS_OPTIONS} />
+      <MapsErrorBoundary>
+        <MapsLibraryLoader
+          libraries={LIBRARIES}
+          fallback={<WorkbenchFallbackShell loading />}
+        >
+          <LiveMapsWorkbench />
+        </MapsLibraryLoader>
+      </MapsErrorBoundary>
+    </>
+  );
+}

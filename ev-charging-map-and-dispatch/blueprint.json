@@ -2,6 +2,13 @@
   "solution_id": "ev-charging-map-and-dispatch",
   "solution_title": "On-Demand Local Services & EV Roadside Dispatch",
   "summary": "Seattle-centered EV fast-charging and roadside auto-service locator & dispatch architecture using strictly modern, non-deprecated Google Maps Platform APIs. On load, the app initializes a 2D vector map centered on Downtown Seattle (47.6062, -122.3321) with mapId=\"DEMO_MAP_ID\" and internalUsageAttributionIds=[\"gmp_git_agentsamples_v1.0.0\"], places a draggable driver breakdown AdvancedMarkerElement with a configurable 5km-15km proximity Circle (default 10km), reverse-geocodes the driver pin via Geocoder, discovers nearby EV charging stations (electric_vehicle_charging_station) and auto repair providers (car_repair) via Places API (New) (including evChargeOptions connector counts/kW and regularOpeningHours), ranks all results by live driving ETA via Routes API RouteMatrix, and draws the selected dispatch route polyline plus turn-by-turn steps via Routes API Route.computeRoutes. Pure client stacks use Maps JS API importLibrary(...) wrappers exclusively; full-stack BFF stacks (Next.js, FastAPI, Node.js Express) additionally route Places/Routes/Geocoding calls through local /api/* endpoints with explicit X-Goog-Api-Key and X-Goog-FieldMask headers.",
+  "readme_summary": "A roadside assistance, mechanic, and EV fast-charging locator set in Seattle, with standalone implementations in 8 web frameworks. Use it as a starting point for on-demand driver support apps that connect stranded or traveling drivers with nearby help.",
+  "readme_highlights": [
+    "Search for an address or drag the driver pin on the map to set a location and look up its street address.",
+    "Find nearby EV charging stations and auto repair providers within a configurable 5 km to 15 km radius.",
+    "Compare options ranked by live driving arrival time, with ratings, opening hours, and charging or service details.",
+    "Select a station or provider to view the driving route and turn-by-turn steps."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API (Map, Circle, AdvancedMarkerElement, PinElement, Polyline, InfoWindow)",
     "Places API (New) (Place.searchNearby, Place.searchByText, PlaceAutocompleteElement, evChargeOptions)",

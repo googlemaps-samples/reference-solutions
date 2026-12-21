@@ -1,276 +1,296 @@
-import React from 'react';
 import {
   Activity,
   Building2,
+  Compass,
   MapPin,
   Mountain,
   RefreshCw,
-  RotateCcw
+  RotateCcw,
 } from 'lucide-react';
 import type {
-  CivicHubPlace,
+  CivicPlaceHub,
   DistrictFeature,
-  ElevationSummary,
-  SensorSector,
-  ZoneAnalyticsSummary
-} from '../types/gis';
+  ElevationProfileResult,
+  ZoneAnalyticsSummary,
+} from '../types/spatial';
+import { formatArea, getCapacityColorHex } from '../utils/spatial';
 
 interface AnalyticsSidebarProps {
   analytics: ZoneAnalyticsSummary;
-  elevation: ElevationSummary;
+  elevation: ElevationProfileResult;
+  onSampleElevation: () => void;
   districts: DistrictFeature[];
   selectedDistrictId: string | null;
-  civicHubs: CivicHubPlace[];
-  civicHubsLoading: boolean;
-  civicHubsError: string | null;
-  selectedCivicHubId: string | null;
-  hasApiKey: boolean;
-  onSelectDistrict: (districtId: string) => void;
-  onResetCitywide: () => void;
-  onSampleElevation: () => void;
-  onSelectCivicHub: (hub: CivicHubPlace) => void;
+  onSelectDistrict: (districtId: string | null) => void;
+  civicPlaces: CivicPlaceHub[];
+  placesStatus: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error';
+  placesError?: string;
+  selectedPlaceId: string | null;
+  onSelectCivicPlace: (place: CivicPlaceHub) => void;
 }
 
-const SECTOR_ORDER: SensorSector[] = ['power', 'transit', 'telecom', 'water'];
+function ElevationSparkline({ elevation }: { elevation: ElevationProfileResult }) {
+  const samples = elevation.samples;
+  if (samples.length < 2) {
+    return (
+      <div className="sparkline-empty">
+        Run elevation sampling to plot terrain profile
+      </div>
+    );
+  }
 
-function renderElevationSparkline(elevation: ElevationSummary) {
-  const { samples } = elevation;
-  if (!samples.length) return null;
-
-  const width = 310;
-  const height = 56;
+  const values = samples.map((s) => s.elevationMeters);
+  const minVal = Math.min(...values);
+  const maxVal = Math.max(...values);
+  const span = Math.max(1, maxVal - minVal);
+  const width = 312;
+  const height = 52;
   const padX = 6;
   const padY = 6;
 
-  const values = samples.map((s) => s.elevation);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = Math.max(0.5, max - min);
-
-  const points = samples.map((sample, idx) => {
-    const x =
-      samples.length === 1
-        ? width / 2
-        : padX + (idx / (samples.length - 1)) * (width - padX * 2);
-    const y = height - padY - ((sample.elevation - min) / span) * (height - padY * 2);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  const coords = samples.map((s, idx) => {
+    const x = padX + (idx / (samples.length - 1)) * (width - padX * 2);
+    const y =
+      height - padY - ((s.elevationMeters - minVal) / span) * (height - padY * 2);
+    return { x, y };
   });
 
-  const polylinePoints = points.join(' ');
-  const areaPoints = `${padX},${height - padY} ${polylinePoints} ${width - padX},${height - padY}`;
+  const linePath = coords
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(' ');
+  const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(height - padY).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(height - padY).toFixed(1)} Z`;
 
   return (
     <svg
-      width="100%"
-      height={height}
+      className="elevation-sparkline"
       viewBox={`0 0 ${width} ${height}`}
       role="img"
-      aria-label="Terrain elevation profile across sampled vertices"
+      aria-label="Terrain elevation profile sparkline"
     >
       <defs>
         <linearGradient id="elevGrad" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.45" />
-          <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.02" />
+          <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.03" />
         </linearGradient>
       </defs>
-      <polygon points={areaPoints} fill="url(#elevGrad)" />
-      <polyline
-        fill="none"
-        stroke="#38bdf8"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={polylinePoints}
-      />
+      <path d={areaPath} fill="url(#elevGrad)" />
+      <path d={linePath} fill="none" stroke="#38bdf8" strokeWidth="2" />
+      {coords.map((pt, idx) => (
+        <circle
+          key={idx}
+          cx={pt.x}
+          cy={pt.y}
+          r={2.3}
+          fill="#e0f2fe"
+          stroke="#0284c7"
+          strokeWidth="1"
+        />
+      ))}
     </svg>
   );
 }
 
-export const AnalyticsSidebar: React.FC<AnalyticsSidebarProps> = ({
+export function AnalyticsSidebar({
   analytics,
   elevation,
+  onSampleElevation,
   districts,
   selectedDistrictId,
-  civicHubs,
-  civicHubsLoading,
-  civicHubsError,
-  selectedCivicHubId,
-  hasApiKey,
   onSelectDistrict,
-  onResetCitywide,
-  onSampleElevation,
-  onSelectCivicHub
-}) => {
-  const maxSectorCount = Math.max(
-    1,
-    ...SECTOR_ORDER.map((s) => analytics.sectorBreakdown[s] ?? 0)
-  );
+  civicPlaces,
+  placesStatus,
+  placesError,
+  selectedPlaceId,
+  onSelectCivicPlace,
+}: AnalyticsSidebarProps) {
+  const scopeBadgeClass =
+    analytics.scopeType === 'custom-zone'
+      ? 'scope-pill is-custom'
+      : analytics.scopeType === 'district'
+        ? 'scope-pill is-district'
+        : 'scope-pill is-citywide';
 
   return (
-    <aside className="analytics-sidebar" aria-label="Spatial Analytics Sidebar">
+    <aside className="analytics-sidebar" aria-label="Spatial analytics sidebar">
       {/* 1. Zone Analytics KPI Card */}
       <section className="panel-card" data-testid="zone-analytics-panel">
-        <div className="panel-header">
-          <span className="panel-title">
-            <Activity size={14} />
-            Zone Analytics
-          </span>
-          <span className={`scope-badge ${analytics.scopeType}`}>
-            {analytics.scopeType === 'terradraw'
+        <div className="panel-header-row">
+          <div className="panel-title-wrap">
+            <Activity size={16} className="panel-icon text-sky" />
+            <h2>Zone Analytics</h2>
+          </div>
+          <span className={scopeBadgeClass}>
+            {analytics.scopeType === 'custom-zone'
               ? 'Custom Terra Draw'
               : analytics.scopeType === 'district'
-                ? 'District Focus'
-                : 'Citywide Baseline'}
+                ? 'District Scope'
+                : 'Citywide'}
           </span>
         </div>
 
-        <h2 className="scope-title">{analytics.scopeLabel}</h2>
+        <div className="scope-caption">
+          <strong>{analytics.scopeLabel}</strong>
+          <span>{analytics.scopeSubtitle}</span>
+        </div>
 
         <div className="kpi-grid">
           <div className="kpi-tile">
-            <div className="kpi-label">Filtered Sensors</div>
-            <div className="kpi-value">{analytics.sensorCount.toLocaleString()}</div>
-            <div className="kpi-sub">of {analytics.totalSensors.toLocaleString()} NYC nodes</div>
+            <span className="kpi-label">Filtered Sensors</span>
+            <strong className="kpi-value">
+              {analytics.sensorCount.toLocaleString()}
+            </strong>
           </div>
-
           <div className="kpi-tile">
-            <div className="kpi-label">Avg Capacity Load</div>
-            <div className="kpi-value">{analytics.avgCapacityLoad.toFixed(1)}%</div>
-            <div className="kpi-sub">Peak {analytics.peakCapacityLoad.toFixed(1)}%</div>
+            <span className="kpi-label">Avg Capacity Load</span>
+            <strong className="kpi-value">
+              {analytics.avgLoadPct.toFixed(1)}%
+            </strong>
           </div>
-
           <div className="kpi-tile">
-            <div className="kpi-label">Critical Alerts</div>
-            <div className="kpi-value" style={{ color: analytics.criticalCount > 0 ? '#f87171' : '#34d399' }}>
-              {analytics.criticalCount.toLocaleString()}
-            </div>
-            <div className="kpi-sub">&ge; 84% load threshold</div>
+            <span className="kpi-label">Peak Node Load</span>
+            <strong className="kpi-value">
+              {analytics.peakLoadPct.toFixed(1)}%
+            </strong>
           </div>
-
           <div className="kpi-tile">
-            <div className="kpi-label">Study Zone Area</div>
-            <div className="kpi-value">{analytics.areaKm2.toFixed(2)} km²</div>
-            <div className="kpi-sub">Geodesic footprint</div>
+            <span className="kpi-label">Study Area</span>
+            <strong className="kpi-value">
+              {formatArea(analytics.areaSqMeters)}
+            </strong>
           </div>
         </div>
 
-        <div className="sector-bars">
-          {SECTOR_ORDER.map((sector) => {
-            const count = analytics.sectorBreakdown[sector] ?? 0;
-            const pct = Math.round((count / maxSectorCount) * 100);
-            return (
-              <div className="sector-row" key={sector}>
-                <span className="sector-name">{sector}</span>
-                <div className="sector-track">
-                  <div className="sector-fill" style={{ width: `${pct}%` }} />
-                </div>
-                <span className="sector-count">{count}</span>
-              </div>
-            );
-          })}
+        <div className="kpi-footer-strip">
+          <span>
+            Critical Nodes (&ge;82%): <strong>{analytics.criticalCount}</strong>
+          </span>
+          <span>
+            Total Grid Draw: <strong>{analytics.totalPowerMw.toFixed(1)} MW</strong>
+          </span>
         </div>
       </section>
 
       {/* 2. Terrain Elevation Inspector */}
       <section className="panel-card" data-testid="elevation-inspector-card">
-        <div className="panel-header">
-          <span className="panel-title">
-            <Mountain size={14} />
-            Terrain Elevation
-          </span>
+        <div className="panel-header-row">
+          <div className="panel-title-wrap">
+            <Mountain size={16} className="panel-icon text-cyan" />
+            <h2>Terrain Elevation Inspector</h2>
+          </div>
           <button
             type="button"
-            className="btn-action"
             data-testid="sample-elevation-btn"
-            disabled={!hasApiKey || elevation.status === 'loading'}
+            className="btn-compact"
             onClick={onSampleElevation}
+            disabled={elevation.status === 'loading'}
           >
-            <RefreshCw size={12} />
-            <span>{elevation.status === 'loading' ? 'Sampling...' : 'Sample Terrain'}</span>
+            <RefreshCw
+              size={13}
+              className={elevation.status === 'loading' ? 'spin' : ''}
+            />
+            <span>{elevation.status === 'loading' ? 'Sampling...' : 'Sample'}</span>
           </button>
         </div>
 
-        <div className="elevation-stats-row">
-          <div className="kpi-tile">
-            <div className="kpi-label">Min Elev</div>
-            <div className="kpi-value" style={{ fontSize: 15 }}>
-              {elevation.minMeters !== null ? `${elevation.minMeters.toFixed(1)} m` : '—'}
-            </div>
-          </div>
-          <div className="kpi-tile">
-            <div className="kpi-label">Mean Elev</div>
-            <div className="kpi-value" style={{ fontSize: 15 }}>
-              {elevation.meanMeters !== null ? `${elevation.meanMeters.toFixed(1)} m` : '—'}
-            </div>
-          </div>
-          <div className="kpi-tile">
-            <div className="kpi-label">Max Elev</div>
-            <div className="kpi-value" style={{ fontSize: 15 }}>
-              {elevation.maxMeters !== null ? `${elevation.maxMeters.toFixed(1)} m` : '—'}
-            </div>
-          </div>
-        </div>
+        <p className="panel-subnote">
+          Elevation API DEM profile for <strong>{elevation.scopeLabel}</strong>
+        </p>
 
-        {elevation.samples.length > 0 ? (
-          <div className="elevation-chart-wrap">
-            {renderElevationSparkline(elevation)}
-            <div className="elevation-meta">
-              <span>{elevation.sourceLabel}</span>
-              <span>
-                {elevation.samples.length} pts
-                {elevation.resolutionMeters !== null
-                  ? ` • ±${elevation.resolutionMeters.toFixed(1)}m res`
-                  : ''}
-              </span>
+        {elevation.status === 'ready' && elevation.meanMeters !== null ? (
+          <>
+            <div className="elev-metrics-row">
+              <div className="elev-stat">
+                <span>Min</span>
+                <strong>{elevation.minMeters?.toFixed(1)} m</strong>
+              </div>
+              <div className="elev-stat">
+                <span>Mean</span>
+                <strong>{elevation.meanMeters.toFixed(1)} m</strong>
+              </div>
+              <div className="elev-stat">
+                <span>Max</span>
+                <strong>{elevation.maxMeters?.toFixed(1)} m</strong>
+              </div>
+              <div className="elev-stat">
+                <span>Resolution</span>
+                <strong>
+                  {elevation.resolutionMeters
+                    ? `${Math.round(elevation.resolutionMeters)} m`
+                    : 'N/A'}
+                </strong>
+              </div>
             </div>
+            <ElevationSparkline elevation={elevation} />
+          </>
+        ) : elevation.status === 'loading' ? (
+          <div className="status-box">Querying Google ElevationService...</div>
+        ) : elevation.status === 'error' ? (
+          <div className="status-box is-warn">
+            {elevation.errorMessage ?? 'Unable to fetch Elevation API sample.'}
           </div>
         ) : (
-          <div className="places-status-note">
-            {!hasApiKey
-              ? 'Configure VITE_GOOGLE_MAPS_API_KEY to query live Elevation API terrain profiles.'
-              : elevation.errorMessage
-                ? elevation.errorMessage
-                : 'Select a district, draw a Terra Draw polygon, or click Sample Terrain.'}
+          <div className="status-box">
+            {elevation.errorMessage ??
+              'Click Sample or draw a Terra Draw zone to profile elevation.'}
           </div>
         )}
       </section>
 
       {/* 3. NYC District Capacity Directory */}
       <section className="panel-card" data-testid="district-selector-list">
-        <div className="panel-header">
-          <span className="panel-title">
-            <Building2 size={14} />
-            NYC District Directory
-          </span>
+        <div className="panel-header-row">
+          <div className="panel-title-wrap">
+            <Compass size={16} className="panel-icon text-emerald" />
+            <h2>NYC District Capacity</h2>
+          </div>
           {selectedDistrictId && (
-            <button type="button" className="btn-ghost" onClick={onResetCitywide}>
-              <RotateCcw size={11} />
+            <button
+              type="button"
+              className="btn-ghost-reset"
+              onClick={() => onSelectDistrict(null)}
+            >
+              <RotateCcw size={12} />
               <span>Citywide</span>
             </button>
           )}
         </div>
 
         <div className="district-list">
-          {districts.map((district) => {
-            const props = district.properties;
-            const isSelected = props.districtId === selectedDistrictId;
+          {districts.map((dist) => {
+            const p = dist.properties;
+            const isSelected = selectedDistrictId === p.id;
+            const barColor = getCapacityColorHex(p.capacityPct);
             return (
               <button
-                key={props.districtId}
+                key={p.id}
                 type="button"
-                className={`district-item ${isSelected ? 'selected' : ''}`}
-                data-testid={`district-item-${props.districtId}`}
-                onClick={() => onSelectDistrict(props.districtId)}
+                data-testid={`district-item-${p.id}`}
+                className={`district-item ${isSelected ? 'is-selected' : ''}`}
+                onClick={() => onSelectDistrict(isSelected ? null : p.id)}
               >
-                <div className="district-item-top">
-                  <span className="district-name">{props.name}</span>
-                  <span className={`capacity-pill ${props.tier}`}>{props.capacityPct}%</span>
-                </div>
-                <div className="district-meta">
-                  <span>{props.borough}</span>
-                  <span>
-                    {props.capacityMw.toLocaleString()} MW • {props.substationCount} substations
+                <div className="district-row-top">
+                  <span className="district-code">{p.code}</span>
+                  <span className="district-name">{p.name}</span>
+                  <span
+                    className="district-pct"
+                    style={{ color: barColor }}
+                  >
+                    {p.capacityPct.toFixed(1)}%
                   </span>
+                </div>
+                <div className="district-bar-track">
+                  <div
+                    className="district-bar-fill"
+                    style={{
+                      width: `${Math.min(100, p.capacityPct)}%`,
+                      backgroundColor: barColor,
+                    }}
+                  />
+                </div>
+                <div className="district-row-meta">
+                  <span>{p.borough}</span>
+                  <span>{p.gridLoadMw} MW</span>
+                  <span>{p.substationCount} substations</span>
                 </div>
               </button>
             );
@@ -278,43 +298,62 @@ export const AnalyticsSidebar: React.FC<AnalyticsSidebarProps> = ({
         </div>
       </section>
 
-      {/* 4. Live NYC Civic Reference Hubs */}
+      {/* 4. Live NYC Civic Reference Hubs (Places API New) */}
       <section className="panel-card" data-testid="live-places-panel">
-        <div className="panel-header">
-          <span className="panel-title">
-            <MapPin size={14} />
-            NYC Civic Transit Hubs
-          </span>
-          <span className="scope-badge">Places API (New)</span>
+        <div className="panel-header-row">
+          <div className="panel-title-wrap">
+            <Building2 size={16} className="panel-icon text-amber" />
+            <h2>NYC Civic Reference Hubs</h2>
+          </div>
+          <span className="places-tag">Places API (New)</span>
         </div>
 
-        {!hasApiKey ? (
-          <div className="places-status-note">
-            Live civic reference anchors load automatically via <code>Place.searchByText</code> when{' '}
-            <code>VITE_GOOGLE_MAPS_API_KEY</code> is set.
+        {placesStatus === 'loading' && (
+          <div className="status-box">
+            Fetching live civic transit hubs via Place.searchByText...
           </div>
-        ) : civicHubsLoading ? (
-          <div className="places-status-note">Querying live NYC civic transit hubs...</div>
-        ) : civicHubsError ? (
-          <div className="places-status-note">{civicHubsError}</div>
-        ) : civicHubs.length === 0 ? (
-          <div className="places-status-note">No civic hub results returned for this viewport.</div>
-        ) : (
-          <div className="places-list">
-            {civicHubs.map((hub) => (
-              <button
-                key={hub.id}
-                type="button"
-                className={`place-card-btn ${selectedCivicHubId === hub.id ? 'selected' : ''}`}
-                onClick={() => onSelectCivicHub(hub)}
-              >
-                <div className="place-name">{hub.displayName}</div>
-                <div className="place-address">{hub.formattedAddress}</div>
-              </button>
-            ))}
+        )}
+
+        {placesStatus === 'error' && (
+          <div className="status-box is-warn">
+            {placesError ?? 'Places search unavailable.'}
           </div>
+        )}
+
+        {placesStatus === 'unavailable' && (
+          <div className="status-box">
+            Configure <code>VITE_GOOGLE_MAPS_API_KEY</code> to load live NYC civic
+            hubs from Places API (New).
+          </div>
+        )}
+
+        {placesStatus === 'ready' && civicPlaces.length === 0 && (
+          <div className="status-box">No civic hubs returned for query.</div>
+        )}
+
+        {civicPlaces.length > 0 && (
+          <ul className="places-list">
+            {civicPlaces.map((hub) => {
+              const active = selectedPlaceId === hub.id;
+              return (
+                <li key={hub.id}>
+                  <button
+                    type="button"
+                    className={`place-item ${active ? 'is-selected' : ''}`}
+                    onClick={() => onSelectCivicPlace(hub)}
+                  >
+                    <MapPin size={15} className="place-pin-icon" />
+                    <div className="place-copy">
+                      <strong>{hub.displayName}</strong>
+                      <span>{hub.formattedAddress}</span>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
     </aside>
   );
-};
+}

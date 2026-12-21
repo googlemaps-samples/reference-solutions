@@ -1,303 +1,171 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
-import type {
-  ClinicPhoto,
-  ClinicReview,
-  ClinicVenueData,
-  OriginLocation,
-  RouteSummaryData,
-  TravelModeKey,
-} from './types';
-import {
-  DEFAULT_SF_CENTER,
-  SEED_CLINIC_QUERY,
-  SEED_ORIGIN_QUERY,
-  computeDistanceMeters,
-  computeOpenStatusFromPeriods,
-} from './utils/geo';
-import { ClinicHeader } from './components/ClinicHeader';
-import { VenueStorefrontCard } from './components/VenueStorefrontCard';
-import { VenueReviewsCard } from './components/VenueReviewsCard';
-import { DirectionsPanel } from './components/DirectionsPanel';
+import { MapsLibraryLoader, MapsSetup } from '@googlemaps/react';
+import { ExternalLink, KeyRound } from 'lucide-react';
 import { BookingFormCard } from './components/BookingFormCard';
-import { ClinicMapViewport } from './components/ClinicMapViewport';
+import { DirectionsPlannerCard } from './components/DirectionsPlannerCard';
+import { HeaderBar } from './components/HeaderBar';
+import { MapsErrorBoundary } from './components/MapsErrorBoundary';
+import { StorefrontWorkspace } from './components/StorefrontWorkspace';
+import { VenueDetailsCard } from './components/VenueDetailsCard';
+import { REQUIRED_LIBRARIES, SEED_ORIGIN } from './constants';
 
-function mapPlaceToVenue(place: google.maps.places.Place): ClinicVenueData | null {
-  if (!place.location) return null;
+const API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
+const HAS_VALID_API_KEY = Boolean(
+  API_KEY && API_KEY !== 'your_google_maps_api_key_here',
+);
 
-  const photos: ClinicPhoto[] = (place.photos ?? [])
-    .slice(0, 5)
-    .map((photo) => ({
-      url: photo.getURI({ maxWidth: 800, maxHeight: 500 }),
-      authorName: photo.authorAttributions?.[0]?.displayName ?? undefined,
-      authorUri: photo.authorAttributions?.[0]?.uri ?? undefined,
-    }));
+const MAPS_OPTIONS = {
+  key: API_KEY,
+  v: 'weekly' as const,
+  language: 'en',
+  region: 'US',
+  solutionChannel: 'gmp_git_agentsamples_v1.0.0',
+};
 
-  const reviews: ClinicReview[] = (place.reviews ?? []).map((review) => ({
-    authorName: review.authorAttribution?.displayName ?? 'Verified Patient',
-    authorUri: review.authorAttribution?.uri ?? undefined,
-    rating: review.rating ?? 5,
-    relativeTime: review.relativePublishTimeDescription ?? '',
-    text: review.text ?? '',
-  }));
+const NOOP = () => {};
 
-  return {
-    id: place.id,
-    name: place.displayName ?? 'San Francisco Dental Clinic',
-    category: place.primaryTypeDisplayName ?? 'Dental Clinic',
-    address: place.formattedAddress ?? 'San Francisco, CA',
-    location: {
-      lat: place.location.lat(),
-      lng: place.location.lng(),
-    },
-    rating: place.rating ?? null,
-    userRatingCount: place.userRatingCount ?? null,
-    phone: place.nationalPhoneNumber ?? null,
-    websiteUri: place.websiteURI ?? null,
-    googleMapsUri: place.googleMapsURI ?? null,
-    weekdayDescriptions: place.regularOpeningHours?.weekdayDescriptions ?? [],
-    openStatus: computeOpenStatusFromPeriods(place.regularOpeningHours),
-    photos,
-    reviews,
-  };
-}
-
-const ClinicWorkspace: React.FC = () => {
-  const placesLib = useMapsLibrary('places');
-  const geometryLib = useMapsLibrary('geometry');
-
-  const [clinic, setClinic] = useState<ClinicVenueData | null>(null);
-  const [clinicLoading, setClinicLoading] = useState(true);
-  const [clinicError, setClinicError] = useState<string | null>(null);
-
-  const seedOriginRef = useRef<OriginLocation | null>(null);
-  const [origin, setOrigin] = useState<OriginLocation | null>(null);
-  const [travelMode, setTravelMode] = useState<TravelModeKey>('DRIVING');
-  const [routeSummary, setRouteSummary] = useState<RouteSummaryData | null>(
-    null
-  );
-  const [routeLoading, setRouteLoading] = useState(false);
-  const [routeError, setRouteError] = useState<string | null>(null);
-
-  const [showCoverage, setShowCoverage] = useState(true);
-  const [showStreetView, setShowStreetView] = useState(false);
-
-  useEffect(() => {
-    if (!placesLib) return;
-
-    let cancelled = false;
-
-    const loadInitialVenueAndOrigin = async () => {
-      setClinicLoading(true);
-      setClinicError(null);
-
-      try {
-        const [clinicResult, originResult] = await Promise.allSettled([
-          placesLib.Place.searchByText({
-            textQuery: SEED_CLINIC_QUERY,
-            locationBias: { center: DEFAULT_SF_CENTER, radius: 5000 },
-            maxResultCount: 1,
-            language: 'en-US',
-            region: 'us',
-            internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
-            fields: [
-              'id',
-              'displayName',
-              'formattedAddress',
-              'location',
-              'rating',
-              'userRatingCount',
-              'regularOpeningHours',
-              'nationalPhoneNumber',
-              'websiteURI',
-              'photos',
-              'reviews',
-              'googleMapsURI',
-              'primaryTypeDisplayName',
-            ],
-          }),
-          placesLib.Place.searchByText({
-            textQuery: SEED_ORIGIN_QUERY,
-            locationBias: { center: DEFAULT_SF_CENTER, radius: 10000 },
-            maxResultCount: 1,
-            language: 'en-US',
-            region: 'us',
-            internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
-            fields: ['id', 'displayName', 'formattedAddress', 'location'],
-          }),
-        ]);
-
-        if (cancelled) return;
-
-        if (clinicResult.status === 'fulfilled') {
-          const firstPlace = clinicResult.value.places[0];
-          const mapped = firstPlace ? mapPlaceToVenue(firstPlace) : null;
-          if (mapped) {
-            setClinic(mapped);
-          } else {
-            setClinicError(
-              'No San Francisco dental clinic details were returned by Places API (New).'
-            );
-          }
-        } else {
-          setClinicError(
-            clinicResult.reason instanceof Error
-              ? clinicResult.reason.message
-              : 'Failed to load clinic details from Places API (New).'
-          );
-        }
-
-        if (originResult.status === 'fulfilled') {
-          const seedPlace = originResult.value.places[0];
-          if (seedPlace?.location) {
-            const resolvedSeed: OriginLocation = {
-              id: seedPlace.id,
-              name: seedPlace.displayName ?? 'Ferry Building',
-              address: seedPlace.formattedAddress ?? SEED_ORIGIN_QUERY,
-              location: {
-                lat: seedPlace.location.lat(),
-                lng: seedPlace.location.lng(),
-              },
-              isSeedDefault: true,
-            };
-            seedOriginRef.current = resolvedSeed;
-            setOrigin((prev) => prev ?? resolvedSeed);
-          }
-        }
-      } finally {
-        if (!cancelled) {
-          setClinicLoading(false);
-        }
-      }
-    };
-
-    void loadInitialVenueAndOrigin();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [placesLib]);
-
-  const handleResetOrigin = useCallback(() => {
-    if (seedOriginRef.current) {
-      setOrigin(seedOriginRef.current);
-    }
-  }, []);
-
-  const straightLineDistanceMeters = useMemo(() => {
-    if (!clinic || !origin) return null;
-    return computeDistanceMeters(origin.location, clinic.location, geometryLib);
-  }, [clinic, origin, geometryLib]);
-
+function MapLoadingShell() {
   return (
     <div className="app-shell">
-      <ClinicHeader
-        clinic={clinic}
-        loading={clinicLoading}
-        showCoverage={showCoverage}
-        onToggleCoverage={() => setShowCoverage((prev) => !prev)}
-        showStreetView={showStreetView}
-        onToggleStreetView={() => setShowStreetView((prev) => !prev)}
+      <HeaderBar
+        clinic={null}
+        showCoverageOverlay
+        onToggleCoverageOverlay={NOOP}
+        viewportMode="map"
+        onChangeViewportMode={NOOP}
+        onToggleStreetView={NOOP}
+        mapsReady={false}
       />
-
       <main className="workspace-split">
-        <aside className="sidebar-panel" aria-label="Clinic Storefront and Booking">
-          <VenueStorefrontCard
-            clinic={clinic}
-            loading={clinicLoading}
-            error={clinicError}
-            distanceFromOriginMeters={straightLineDistanceMeters}
-            originName={origin?.name ?? null}
+        <aside className="sidebar-scroll">
+          <VenueDetailsCard
+            clinic={null}
+            loading
+            error={null}
+            hasApiKey
           />
-
-          <VenueReviewsCard clinic={clinic} loading={clinicLoading} />
-
-          <DirectionsPanel
-            origin={origin}
-            onOriginChange={setOrigin}
-            onResetOrigin={handleResetOrigin}
-            travelMode={travelMode}
-            onTravelModeChange={setTravelMode}
-            routeSummary={routeSummary}
-            routeLoading={routeLoading}
-            routeError={routeError}
-            straightLineDistanceMeters={straightLineDistanceMeters}
+          <DirectionsPlannerCard
+            origin={{
+              label: SEED_ORIGIN.label,
+              formattedAddress: SEED_ORIGIN.formattedAddress,
+              location: { ...SEED_ORIGIN.location },
+            }}
+            onSelectOrigin={NOOP}
+            travelMode="DRIVING"
+            onSelectTravelMode={NOOP}
+            routeState={null}
+            routeLoading
+            routeError={null}
+            straightLineMeters={null}
+            clinicName="450 Sutter Dental"
+            mapsReady={false}
           />
-
           <BookingFormCard
-            clinic={clinic}
-            origin={origin}
-            distanceFromOriginMeters={straightLineDistanceMeters}
+            clinicName="450 Sutter Dental"
+            clinicAddress="450 Sutter St, San Francisco, CA"
+            withinHomeVisitZone={null}
           />
         </aside>
-
-        <ClinicMapViewport
-          clinic={clinic}
-          origin={origin}
-          travelMode={travelMode}
-          showCoverage={showCoverage}
-          showStreetView={showStreetView}
-          onRouteComputed={setRouteSummary}
-          onRouteLoadingChange={setRouteLoading}
-          onRouteError={setRouteError}
-        />
+        <section className="stage-pane">
+          <div className="map-pane map-loading-state" data-testid="map-container">
+            <div className="map-placeholder-card">
+              <div className="spinner-ring" aria-hidden="true" />
+              <h2>Loading Google Maps Platform...</h2>
+              <p>Initializing interactive map, Places API (New), and Routes API.</p>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   );
-};
+}
 
-export const App: React.FC = () => {
-  const apiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
-  const hasValidKey =
-    apiKey.length > 0 && apiKey !== 'your_google_maps_api_key_here';
-
-  if (!hasValidKey) {
-    return (
-      <div style={{ padding: '24px' }}>
-        <div className="api-key-warning">
-          <h2>Google Maps Platform API Key Required</h2>
-          <p>
-            Set <code>VITE_GOOGLE_MAPS_API_KEY</code> in your{' '}
-            <code>.env.local</code> file to load live San Francisco dental
-            clinic details, interactive map markers, Street View, and multimodal
-            directions.
-          </p>
-          <ol style={{ lineHeight: 1.6, paddingLeft: 20 }}>
-            <li>
-              Copy <code>.env.example</code> to <code>.env.local</code>.
-            </li>
-            <li>
-              Obtain a free zero-billing{' '}
+function MissingKeyShell() {
+  return (
+    <div className="app-shell">
+      <HeaderBar
+        clinic={null}
+        showCoverageOverlay
+        onToggleCoverageOverlay={NOOP}
+        viewportMode="map"
+        onChangeViewportMode={NOOP}
+        onToggleStreetView={NOOP}
+        mapsReady={false}
+      />
+      <main className="workspace-split">
+        <aside className="sidebar-scroll">
+          <VenueDetailsCard
+            clinic={null}
+            loading={false}
+            error={null}
+            hasApiKey={false}
+          />
+          <DirectionsPlannerCard
+            origin={{
+              label: SEED_ORIGIN.label,
+              formattedAddress: SEED_ORIGIN.formattedAddress,
+              location: { ...SEED_ORIGIN.location },
+            }}
+            onSelectOrigin={NOOP}
+            travelMode="DRIVING"
+            onSelectTravelMode={NOOP}
+            routeState={null}
+            routeLoading={false}
+            routeError={null}
+            straightLineMeters={null}
+            clinicName="450 Sutter Dental"
+            mapsReady={false}
+          />
+          <BookingFormCard
+            clinicName="450 Sutter Dental"
+            clinicAddress="450 Sutter St, San Francisco, CA"
+            withinHomeVisitZone={null}
+          />
+        </aside>
+        <section className="stage-pane">
+          <div className="map-pane map-missing-key-state" data-testid="map-container">
+            <div className="map-placeholder-card">
+              <KeyRound size={28} className="placeholder-icon" />
+              <h2>Google Maps API Key Required</h2>
+              <p>
+                Create <code>.env.local</code> in this project root and set{' '}
+                <code>VITE_GOOGLE_MAPS_API_KEY</code> to render the interactive map,
+                Street View entrance preview, live clinic reviews, and route planner.
+              </p>
               <a
                 href="https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
+                className="btn-primary"
               >
-                Maps Demo Key
-              </a>{' '}
-              (or a Cloud Console key with Maps JavaScript API, Places API
-              (New), and Routes API enabled).
-            </li>
-            <li>
-              Restart the Vite dev or preview build so{' '}
-              <code>import.meta.env.VITE_GOOGLE_MAPS_API_KEY</code> is bundled.
-            </li>
-          </ol>
-        </div>
-      </div>
-    );
+                <span>Get Free Maps Demo Key</span>
+                <ExternalLink size={14} />
+              </a>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+export function App() {
+  if (!HAS_VALID_API_KEY) {
+    return <MissingKeyShell />;
   }
 
   return (
-    <APIProvider
-      apiKey={apiKey}
-      libraries={['places', 'routes', 'marker', 'streetView', 'geometry', 'core']}
-      language="en"
-      region="US"
-    >
-      <ClinicWorkspace />
-    </APIProvider>
+    <>
+      <MapsSetup options={MAPS_OPTIONS} />
+      <MapsErrorBoundary>
+        <MapsLibraryLoader
+          libraries={REQUIRED_LIBRARIES}
+          fallback={<MapLoadingShell />}
+        >
+          <StorefrontWorkspace />
+        </MapsLibraryLoader>
+      </MapsErrorBoundary>
+    </>
   );
-};
+}
 
 export default App;

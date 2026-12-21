@@ -1,78 +1,55 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerGoogleMapsApiKey } from '@/lib/gmp-server';
+import { getServerMapsApiKey } from '@/lib/server-maps';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-  const apiKey = getServerGoogleMapsApiKey();
+  const apiKey = getServerMapsApiKey();
   if (!apiKey) {
     return NextResponse.json(
       { error: 'Google Maps API key is not configured on the server.' },
-      { status: 503 }
+      { status: 503 },
     );
   }
 
-  const latParam = request.nextUrl.searchParams.get('lat');
-  const lngParam = request.nextUrl.searchParams.get('lng');
-  const lat = Number(latParam);
-  const lng = Number(lngParam);
-
-  if (!latParam || !lngParam || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-    return NextResponse.json(
-      { error: 'Valid numeric lat and lng query parameters are required.' },
-      { status: 400 }
-    );
+  const latParam = Number(request.nextUrl.searchParams.get('lat'));
+  const lngParam = Number(request.nextUrl.searchParams.get('lng'));
+  if (!Number.isFinite(latParam) || !Number.isFinite(lngParam)) {
+    return NextResponse.json({ error: 'Valid lat and lng query parameters are required.' }, { status: 400 });
   }
 
-  const timestampParam = request.nextUrl.searchParams.get('timestamp');
-  const timestamp =
-    timestampParam && Number.isFinite(Number(timestampParam))
-      ? Math.floor(Number(timestampParam))
-      : Math.floor(Date.now() / 1000);
-  const language = request.nextUrl.searchParams.get('language') || 'en';
+  const tsParam = Number(request.nextUrl.searchParams.get('timestamp'));
+  const timestamp = Number.isFinite(tsParam) && tsParam > 0 ? Math.floor(tsParam) : Math.floor(Date.now() / 1000);
+  const language = request.nextUrl.searchParams.get('language')?.trim() || 'en';
 
-  const upstreamUrl = new URL('https://maps.googleapis.com/maps/api/timezone/json');
-  upstreamUrl.searchParams.set('location', `${lat},${lng}`);
-  upstreamUrl.searchParams.set('timestamp', String(timestamp));
-  upstreamUrl.searchParams.set('language', language);
-  upstreamUrl.searchParams.set('key', apiKey);
+  const url = new URL('https://maps.googleapis.com/maps/api/timezone/json');
+  url.searchParams.set('location', `${latParam},${lngParam}`);
+  url.searchParams.set('timestamp', String(timestamp));
+  url.searchParams.set('language', language);
+  url.searchParams.set('key', apiKey);
 
   try {
-    const upstream = await fetch(upstreamUrl.toString(), {
+    const upstream = await fetch(url.toString(), {
       method: 'GET',
       cache: 'no-store',
     });
 
-    const data = (await upstream.json()) as {
-      status?: string;
-      timeZoneId?: string;
-      timeZoneName?: string;
-      rawOffset?: number;
-      dstOffset?: number;
-      errorMessage?: string;
-    };
-
-    if (!upstream.ok || data.status !== 'OK') {
+    const data = await upstream.json();
+    if (!upstream.ok || (data?.status && data.status !== 'OK')) {
       return NextResponse.json(
         {
-          available: false,
-          error:
-            data.errorMessage ||
-            `Time Zone API returned status: ${data.status || upstream.status}`,
-          status: data.status,
+          error: data?.errorMessage || `Time Zone API returned status ${data?.status || upstream.status}`,
+          details: data,
         },
-        { status: 200 }
+        { status: upstream.ok ? 502 : upstream.status },
       );
     }
 
-    return NextResponse.json({
-      available: true,
-      timeZoneId: data.timeZoneId || 'UTC',
-      timeZoneName: data.timeZoneName || 'Coordinated Universal Time',
-      rawOffset: typeof data.rawOffset === 'number' ? data.rawOffset : 0,
-      dstOffset: typeof data.dstOffset === 'number' ? data.dstOffset : 0,
-      source: 'timezone-api',
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unexpected Time Zone error.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(data);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Upstream Time Zone API request failed.' },
+      { status: 502 },
+    );
   }
 }

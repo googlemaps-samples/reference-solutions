@@ -20,21 +20,28 @@ Jump directly to the verified source files for your target stack:
 - **Places, Routes & Geo Services:** [`app.js`](./static-vanilla-js/app.js)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html), [`server.mjs`](./static-vanilla-js/server.mjs)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
 - **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
 - **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
-- **Map & Markers:** [`src/components/ClinicMapViewport.tsx`](./react-vite/src/components/ClinicMapViewport.tsx)
-- **Places, Routes & Geo Services:** [`src/App.tsx`](./react-vite/src/App.tsx), [`src/components/ClinicMapViewport.tsx`](./react-vite/src/components/ClinicMapViewport.tsx), [`src/components/DirectionsPanel.tsx`](./react-vite/src/components/DirectionsPanel.tsx)
+- **Map & Markers:** [`src/components/StorefrontMapStage.tsx`](./react-vite/src/components/StorefrontMapStage.tsx)
+- **Places, Routes & Geo Services:** [`src/components/DirectionsPlannerCard.tsx`](./react-vite/src/components/DirectionsPlannerCard.tsx), [`src/components/StorefrontWorkspace.tsx`](./react-vite/src/components/StorefrontWorkspace.tsx)
 - **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx), [`vite.config.ts`](./react-vite/vite.config.ts)
 
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
+- **Map & Markers:** [`src/components/StorefrontMapPane.tsx`](./react18-vite/src/components/StorefrontMapPane.tsx), [`src/components/StreetViewPanel.tsx`](./react18-vite/src/components/StreetViewPanel.tsx)
+- **Places, Routes & Geo Services:** [`src/components/DirectionsPlanner.tsx`](./react18-vite/src/components/DirectionsPlanner.tsx), [`src/hooks/useClinicVenue.ts`](./react18-vite/src/hooks/useClinicVenue.ts), [`src/hooks/useDirectionsRoute.ts`](./react18-vite/src/hooks/useDirectionsRoute.ts)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx), [`vite.config.ts`](./react18-vite/vite.config.ts)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 - **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
 - **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
 - **Actual `/api/*` Proxy Routes:** `/api/places/photo`, `/api/places/search`, `/api/routes/compute`
-- **Map & Markers:** [`src/components/ClinicMapViewport.tsx`](./nextjs/src/components/ClinicMapViewport.tsx)
-- **Places, Routes & Geo Services:** [`src/components/OriginAutocompleteInput.tsx`](./nextjs/src/components/OriginAutocompleteInput.tsx), [`src/components/StorefrontApp.tsx`](./nextjs/src/components/StorefrontApp.tsx), [`src/components/VenueDetailsCard.tsx`](./nextjs/src/components/VenueDetailsCard.tsx)
-- **Backend API Proxy:** [`src/app/api/places/photo/route.ts`](./nextjs/src/app/api/places/photo/route.ts), [`src/app/api/places/search/route.ts`](./nextjs/src/app/api/places/search/route.ts), [`src/app/api/routes/compute/route.ts`](./nextjs/src/app/api/routes/compute/route.ts)
-- **App Entry & Config:** [`next.config.ts`](./nextjs/next.config.ts), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
+- **Map & Markers:** [`components/MapWorkspace.tsx`](./nextjs/components/MapWorkspace.tsx)
+- **Places, Routes & Geo Services:** [`components/OriginAutocomplete.tsx`](./nextjs/components/OriginAutocomplete.tsx), [`components/StorefrontApp.tsx`](./nextjs/components/StorefrontApp.tsx)
+- **Backend API Proxy:** [`app/api/places/photo/route.ts`](./nextjs/app/api/places/photo/route.ts), [`app/api/places/search/route.ts`](./nextjs/app/api/places/search/route.ts), [`app/api/routes/compute/route.ts`](./nextjs/app/api/routes/compute/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./nextjs/app/page.tsx), [`next.config.ts`](./nextjs/next.config.ts)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 - **Transport:** Client JS SDK | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)

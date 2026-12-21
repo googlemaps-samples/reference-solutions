@@ -1,38 +1,40 @@
-# Agent Guidelines — On-Demand Delivery Checkout & Live Tracker (`react-vite`)
+# AGENTS.md — `react-vite` (`live-order-tracking`)
 
-This repository implements the **Live Order Tracking** sample using **React + Vite + TypeScript (`@vis.gl/react-google-maps`)** with strict zero-deprecation Google Maps Platform standards.
+## Stack & Google Maps Platform APIs Used
 
-## Modern Google Maps Platform APIs Used
+- **Framework:** React 19 + Vite + TypeScript + `@googlemaps/react` (`<MapsSetup>`, `<MapsLibraryLoader>`, `useMapsLibrary`, `useMapsLibraries`, native `<gmp-*>` web components).
+- **Usage Attribution:** `gmp_git_agentsamples_v1.0.0` passed via module-scope `ATTRIBUTION_IDS` (`internalUsageAttributionIds`) and `MAPS_OPTIONS.solutionChannel`.
+- **Modern Google Maps Platform APIs:**
+  - `Maps JavaScript API`: `<gmp-map mapId="DEMO_MAP_ID">` with imperative `google.maps.Polygon` and `google.maps.Polyline` attached to `innerMap`.
+  - `Marker Library`: `<gmp-advanced-marker>` (`AdvancedMarkerElement`) for Fulton Market Kitchen Hub, Customer Drop-Off, and 60 fps `requestAnimationFrame`-animated Courier.
+  - `Places API (New)`: `<gmp-place-autocomplete>` (`PlaceAutocompleteElement`) listening to `ongmp-select` (`event.placePrediction.toPlace().fetchFields(...)`).
+  - `Address Validation API`: `AddressValidation.fetchAddressValidation()` (`importLibrary('addressValidation')`) with weekly-safe verdict fields (`validationGranularity`, `geocodeGranularity`, `addressComplete`, `hasUnconfirmedComponents`, `hasInferredComponents`, `hasReplacedComponents`), `metadata`, and `uspsData`.
+  - `Routes API`: `Route.computeRoutes()` (`importLibrary('routes')`) with explicit field mask (`['path', 'distanceMeters', 'durationMillis', 'localizedValues', 'legs']`) and `TRAFFIC_AWARE` routing.
+  - `Geometry Library`: `google.maps.geometry.poly.containsLocation()` for polygon geofence verification and `google.maps.geometry.encoding.encodePath()` for static receipt route encoding.
+  - `Maps Static API`: Embedded `<img id="static-receipt-map-img">` using `https://maps.googleapis.com/maps/api/staticmap` with `enc:` path and custom markers.
 
-- **`@vis.gl/react-google-maps`**: `<APIProvider>`, `<Map>`, `<AdvancedMarker>`, `<Polygon>`, `<Polyline>`, `useMap`, `useMapsLibrary`, `useApiIsLoaded`, `createStaticMapsUrl`
-- **Maps & Advanced Markers**: `mapId="DEMO_MAP_ID"` with `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` and `<AdvancedMarker>` (`AdvancedMarkerElement`)
-- **Places API (New)**: Imperatively mounted `PlaceAutocompleteElement` (`useRef` + `useEffect`) listening to `gmp-select` (`event.placePrediction.toPlace().fetchFields(...)`)
-- **Address Validation API**: `google.maps.importLibrary('addressValidation')` -> `AddressValidation.fetchAddressValidation` with `uspsCASSEnabled: true` and weekly-safe `verdict`, `metadata`, and `uspsData` fields
-- **Routes API (JS SDK)**: `google.maps.importLibrary('routes')` -> `Route.computeRoutes` with `travelMode: 'DRIVING'` and `routingPreference: 'TRAFFIC_AWARE'`
-- **Geometry Library**: `google.maps.importLibrary('geometry')` -> `poly.containsLocation` and `encoding.encodePath`
-- **Maps Static API**: `createStaticMapsUrl` rendering kitchen/customer pins and `enc:` encoded route polyline
+## Key Implementation Files
 
-## Strict Prohibitions for Coding Agents
+- `src/App.tsx`: Root `<MapsSetup>`, `<MapsLibraryLoader>`, `<MapsErrorBoundary>`, seed workflow, and 60 fps courier animation controller.
+- `src/config/delivery.ts`: Fulton Market Kitchen Hub coordinates, Chicago delivery zone polygon, 8 km distance cap, tiered fee logic, and sample cart items.
+- `src/services/deliveryService.ts`: `validateCheckoutAddress`, `evaluateDeliveryZoneAndRoute`, and `buildStaticReceiptMapUrl`.
+- `src/utils/courierAnimation.ts`: Arc-length path segment builder and constant-speed courier interpolation.
+- `src/components/CheckoutAddressCard.tsx`: `<gmp-place-autocomplete>`, preset controls, and Address Validation verdict UI.
+- `src/components/DeliveryDispatchCard.tsx`: Tiered fee/ETA summary, order dispatch button, and courier progress bar.
+- `src/components/OrderReceiptCard.tsx`: Itemized receipt and Maps Static API route summary image.
+- `src/components/LiveTrackingMap.tsx`: `<gmp-map>` with custom `<gmp-advanced-marker>` pins, polygon/polyline overlays, and floating HUD/legend.
+- `vite.config.ts`: `127.0.0.1` binding and security response headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`).
 
-1. **NEVER introduce deprecated or disabled Google Maps Platform APIs**:
-   - Do NOT use `google.maps.Marker` or `<Marker>` (always use `AdvancedMarkerElement` / `<AdvancedMarker>` with `mapId="DEMO_MAP_ID"`).
-   - Do NOT use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`.
-   - Do NOT listen to retired `gmp-placeselect` (always use `gmp-select`).
-   - Do NOT use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (always use `Route.computeRoutes`).
-   - Do NOT use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-   - Do NOT use `PinElement.element` or `PinElement.glyph` (use `PinElement` directly with `glyphText` / `glyphSrc` or React children inside `<AdvancedMarker>`).
-   - Do NOT call `place.isOpen()` or `possibleNextAction` on the default `weekly` channel.
-2. **NEVER install banned wrapper packages**:
-   - Do NOT install `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
-3. **NEVER shadow the global `Map` constructor**:
-   - Always alias `import { Map as GoogleMap } from '@vis.gl/react-google-maps'`.
-4. **NEVER hardcode API keys or expose secrets**:
-   - Always read `import.meta.env.VITE_GOOGLE_MAPS_API_KEY` from `.env.local`.
-5. **NEVER use `innerHTML` / `outerHTML` / `document.write` / `insertAdjacentHTML`**:
-   - Use `replaceChildren()`, `textContent`, or React JSX.
-6. **Maintain usage attribution and explicit map dimensions**:
-   - Keep `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` on `<GoogleMap>` and API requests.
-   - Keep `.map-panel` height `>= 560px` so the map container never collapses to `0x0`.
+## Strict Agent Mandates (Zero Deprecation & Security)
+
+- **NEVER** introduce deprecated or disabled Google Maps Platform APIs:
+  - Do NOT use `google.maps.Marker` (use `AdvancedMarkerElement` / `<gmp-advanced-marker>` with `mapId="DEMO_MAP_ID"`).
+  - Do NOT use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or retired `gmp-placeselect` (use `<gmp-place-autocomplete>` + `ongmp-select` + `Place.fetchFields`).
+  - Do NOT use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes`).
+  - Do NOT use `@googlemaps/js-api-loader` v1 `new Loader()`, `PinElement.element`, `PinElement.glyph`, or banned wrapper packages (`@vis.gl/react-google-maps`, `@react-google-maps/api`, `google-map-react`, `@googlemaps/react-wrapper`, `@googlemaps/extended-component-library`).
+  - Do NOT call `routes.googleapis.com`, `places.googleapis.com`, or `addressvalidation.googleapis.com` directly via browser `fetch()`.
+- **NEVER** hardcode API keys in source files or `.env.example`. Always load from `import.meta.env.VITE_GOOGLE_MAPS_API_KEY`.
+- Keep `<MapsSetup>` self-closing, keep `ATTRIBUTION_IDS` / `MAPS_OPTIONS` / `MAPS_LIBRARIES` / `INITIAL_CENTER` as stable module-scope constants, and use camelCase JSX props on `<gmp-*>` elements.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -40,21 +42,18 @@ This repository implements the **Live Order Tracking** sample using **React + Vi
 ## Quick Reference Metadata (Auto-Extracted)
 
 - **Solution:** `live-order-tracking` — On-Demand Delivery Checkout, Zone Validation & Live Tracker (Logistics, Dispatch & Tracking)
-- **Framework:** `react-vite` (React + Vite + TypeScript (@vis.gl/react-google-maps))
-- **Transport Mode:** Client + Local Proxy (Vite Middleware)
+- **Framework:** `react-vite` (React 19 + Vite + TypeScript (@googlemaps/react))
+- **Transport Mode:** Client JS SDK + Browser CORS REST
 - **API Key Tier:** Billed Google Cloud key required (Address Validation API, Maps Static API)
 - **Environment Variable:** `VITE_GOOGLE_MAPS_API_KEY` in `.env.local`
-- **Detected JS Libraries:** `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
+- **Detected JS Libraries:** `addressValidation`, `core`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Geo Libraries:** None
-- **Server `/api/*` Proxy Routes:** `/api/address/validate`
-- **Deploy Note:** `/api/*` routes are served by Vite dev/preview middleware in `vite.config.ts`; port them to serverless/backend endpoints before deploying `dist/` to static hosting.
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/components/DeliveryMap.tsx`](./src/components/DeliveryMap.tsx)
-- **Places, Routes & Geo Services:** [`src/App.tsx`](./src/App.tsx), [`src/components/AddressAutocompleteInput.tsx`](./src/components/AddressAutocompleteInput.tsx), [`src/components/CheckoutSidebar.tsx`](./src/components/CheckoutSidebar.tsx), [`src/components/DeliveryMap.tsx`](./src/components/DeliveryMap.tsx), [`src/services/mapsServices.ts`](./src/services/mapsServices.ts)
-- **Backend API Proxy:** [`vite.config.ts`](./vite.config.ts)
-- **App Entry & Config:** [`index.html`](./index.html), [`src/App.tsx`](./src/App.tsx)
+- **Map & Markers:** [`src/App.tsx`](./src/App.tsx), [`src/components/LiveTrackingMap.tsx`](./src/components/LiveTrackingMap.tsx)
+- **Places, Routes & Geo Services:** [`src/App.tsx`](./src/App.tsx), [`src/components/CheckoutAddressCard.tsx`](./src/components/CheckoutAddressCard.tsx), [`src/components/DeliveryDispatchCard.tsx`](./src/components/DeliveryDispatchCard.tsx), [`src/components/LiveTrackingMap.tsx`](./src/components/LiveTrackingMap.tsx), [`src/components/OrderReceiptCard.tsx`](./src/components/OrderReceiptCard.tsx)
+- **App Entry & Config:** [`index.html`](./index.html), [`src/App.tsx`](./src/App.tsx), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 
@@ -73,5 +72,5 @@ npx vite preview --host 127.0.0.1 --port 4172 --strictPort
 
 - **Parent Solution:** [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../verification_report.md`](../verification_report.md)
 - **Catalog Routers:** [`../../AGENTS.md`](../../AGENTS.md) · [`../../BY_API.md`](../../BY_API.md) · [`../../BY_FRAMEWORK.md`](../../BY_FRAMEWORK.md) · [`../../INDEX.md`](../../INDEX.md)
-- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`nextjs`](../nextjs/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
+- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react18-vite`](../react18-vite/AGENTS.md), [`nextjs`](../nextjs/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
 <!-- END GMP-AGENT-REFERENCE -->

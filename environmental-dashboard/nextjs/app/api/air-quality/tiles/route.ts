@@ -1,52 +1,64 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getServerGmpApiKey, missingKeyResponse } from '@/lib/gmp-server';
+import { NextResponse, type NextRequest } from 'next/server';
+import {
+  getServerGoogleMapsApiKey,
+  jsonResponse,
+  missingApiKeyResponse,
+} from '@/lib/server/google-maps';
+
+export const dynamic = 'force-dynamic';
 
 const ALLOWED_MAP_TYPES = new Set([
   'US_AQI',
   'UAQI_RED_GREEN',
   'UAQI_INDIGO_PERSIAN',
   'PM25_INDIGO_PERSIAN',
+  'GBR_DEFRA',
+  'DEU_UBA',
+  'CAN_EC',
+  'FRA_ATMO',
 ]);
 
-// 1x1 transparent PNG returned when an upstream tile has no data (e.g. ocean/edge)
-// so Google Maps ImageMapType avoids console 404 noise.
-const TRANSPARENT_1X1_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-  'base64'
-);
-
 export async function GET(request: NextRequest) {
-  const apiKey = getServerGmpApiKey();
+  const apiKey = getServerGoogleMapsApiKey();
   if (!apiKey) {
-    return missingKeyResponse();
+    return missingApiKeyResponse();
   }
 
-  const { searchParams } = new URL(request.url);
+  const { searchParams } = request.nextUrl;
   const mapTypeRaw = searchParams.get('mapType') ?? 'US_AQI';
   const mapType = ALLOWED_MAP_TYPES.has(mapTypeRaw) ? mapTypeRaw : 'US_AQI';
 
-  const zoom = Number(searchParams.get('zoom'));
+  const z = Number(searchParams.get('z'));
   const x = Number(searchParams.get('x'));
   const y = Number(searchParams.get('y'));
 
   if (
-    !Number.isInteger(zoom) ||
-    zoom < 0 ||
-    zoom > 16 ||
+    !Number.isInteger(z) ||
+    z < 0 ||
+    z > 16 ||
     !Number.isInteger(x) ||
     !Number.isInteger(y) ||
     x < 0 ||
     y < 0
   ) {
-    return NextResponse.json({ error: 'Invalid tile coordinates.' }, { status: 400 });
+    return jsonResponse(
+      {
+        error: 'INVALID_TILE_COORDS',
+        message: 'Valid integer z (0-16), x, and y tile coordinates are required.',
+      },
+      400,
+    );
   }
 
-  const upstreamUrl = `https://airquality.googleapis.com/v1/mapTypes/${encodeURIComponent(
-    mapType
-  )}/heatmapTiles/${zoom}/${x}/${y}`;
+  const tileLimit = 1 << z;
+  if (x >= tileLimit || y >= tileLimit) {
+    return new NextResponse(null, { status: 204 });
+  }
+
+  const upstreamUrl = `https://airquality.googleapis.com/v1/mapTypes/${mapType}/heatmapTiles/${z}/${x}/${y}`;
 
   try {
-    const upstreamRes = await fetch(upstreamUrl, {
+    const response = await fetch(upstreamUrl, {
       method: 'GET',
       headers: {
         'X-Goog-Api-Key': apiKey,
@@ -54,42 +66,28 @@ export async function GET(request: NextRequest) {
       cache: 'no-store',
     });
 
-    if (upstreamRes.status === 404) {
-      return new NextResponse(TRANSPARENT_1X1_PNG, {
-        status: 200,
+    if (!response.ok) {
+      return new NextResponse(null, {
+        status: response.status === 404 ? 204 : response.status,
         headers: {
-          'Content-Type': 'image/png',
-          'Cache-Control': 'public, max-age=300',
+          'X-Content-Type-Options': 'nosniff',
         },
       });
     }
 
-    if (!upstreamRes.ok) {
-      return new NextResponse(TRANSPARENT_1X1_PNG, {
-        status: 200,
-        headers: {
-          'Content-Type': 'image/png',
-          'Cache-Control': 'no-store',
-        },
-      });
-    }
-
-    const arrayBuffer = await upstreamRes.arrayBuffer();
+    const arrayBuffer = await response.arrayBuffer();
     return new NextResponse(arrayBuffer, {
       status: 200,
       headers: {
-        'Content-Type': upstreamRes.headers.get('Content-Type') ?? 'image/png',
+        'Content-Type': response.headers.get('content-type') || 'image/png',
         'Cache-Control': 'public, max-age=300',
+        'X-Content-Type-Options': 'nosniff',
       },
     });
-  } catch (err) {
-    console.error('Air Quality tile proxy error:', err);
-    return new NextResponse(TRANSPARENT_1X1_PNG, {
-      status: 200,
-      headers: {
-        'Content-Type': 'image/png',
-        'Cache-Control': 'no-store',
-      },
+  } catch {
+    return new NextResponse(null, {
+      status: 502,
+      headers: { 'X-Content-Type-Options': 'nosniff' },
     });
   }
 }

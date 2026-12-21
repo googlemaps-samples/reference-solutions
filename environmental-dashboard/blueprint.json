@@ -2,6 +2,13 @@
   "solution_id": "environmental-dashboard",
   "solution_title": "Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard",
   "summary": "Cohesive Phase 2 Shared Solution Architecture Blueprint for the Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard pre-seeded in Downtown Phoenix (Phoenix City Hall). Uses zero-deprecation Maps JS API v2 (2D Vector Map with mapId='DEMO_MAP_ID', AdvancedMarkerElement, PlaceAutocompleteElement with gmp-select, Place.searchByText, Geocoder for map-click reverse geocoding, and native ImageMapType for WebGL-free AQI heatmap tiles) paired with live Weather, Air Quality, Pollen, and Solar APIs—via direct browser calls on client-only stacks and secure /api/* BFF proxies with X-Goog-Api-Key and X-Goog-FieldMask on full-stack frameworks.",
+  "readme_summary": "A hyperlocal weather, air quality, pollen, and rooftop solar dashboard set in Phoenix, with standalone implementations in 8 web frameworks. Use it as a starting point for environmental monitoring or property sustainability apps.",
+  "readme_highlights": [
+    "Search for any address or city, or click a building on the map, to inspect local conditions.",
+    "Check current weather conditions and multi-day forecasts.",
+    "Review the local Air Quality Index, dominant pollutant, health guidance, an optional air quality map overlay, and tree, grass, and weed pollen levels.",
+    "Inspect rooftop solar panel capacity and annual sunshine hours for the selected building, with a clear status message when coverage is unavailable."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API (2D Vector Map, AdvancedMarkerElement, PinElement, ImageMapType, Polygon/Rectangle, Geocoder)",
     "Places API (New) (PlaceAutocompleteElement, Place.searchByText, places:searchText)",

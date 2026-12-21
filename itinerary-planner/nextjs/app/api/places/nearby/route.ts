@@ -1,63 +1,48 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  getServerGoogleMapsApiKey,
-  normalizeRawPlace,
-  RawPlacesApiPlace,
-} from '@/lib/gmp-server';
+import { getServerMapsApiKey, PLACES_SEARCH_FIELD_MASK } from '@/lib/server-maps';
 
-const FIELD_MASK =
-  'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.regularOpeningHours,places.photos,places.primaryTypeDisplayName,places.priceLevel,places.googleMapsUri';
-
-interface NearbyRequestBody {
-  lat?: number;
-  lng?: number;
-  radiusMeters?: number;
-  includedTypes?: string[];
-  maxResultCount?: number;
-  rankPreference?: 'POPULARITY' | 'DISTANCE';
-  languageCode?: string;
-}
+export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-  const apiKey = getServerGoogleMapsApiKey();
+  const apiKey = getServerMapsApiKey();
   if (!apiKey) {
     return NextResponse.json(
       { error: 'Google Maps API key is not configured on the server.' },
-      { status: 503 }
+      { status: 503 },
     );
   }
 
-  let body: NearbyRequestBody;
+  let body: Record<string, unknown>;
   try {
-    body = (await request.json()) as NearbyRequestBody;
+    body = (await request.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
-  if (typeof body.lat !== 'number' || typeof body.lng !== 'number') {
-    return NextResponse.json(
-      { error: 'Numeric lat and lng coordinates are required.' },
-      { status: 400 }
-    );
+  const lat = Number(body.lat);
+  const lng = Number(body.lng);
+  const radius = Number(body.radius ?? 5000);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return NextResponse.json({ error: 'Valid lat and lng coordinates are required.' }, { status: 400 });
   }
 
   const payload: Record<string, unknown> = {
-    maxResultCount: Math.min(Math.max(Number(body.maxResultCount) || 10, 1), 20),
-    languageCode: body.languageCode || 'en',
-    rankPreference: body.rankPreference || 'POPULARITY',
     locationRestriction: {
       circle: {
-        center: {
-          latitude: body.lat,
-          longitude: body.lng,
-        },
-        radius: Math.min(Math.max(body.radiusMeters || 6000, 200), 50000),
+        center: { latitude: lat, longitude: lng },
+        radius: Math.min(Math.max(Number.isFinite(radius) ? radius : 5000, 200), 50000),
       },
     },
+    maxResultCount:
+      typeof body.maxResultCount === 'number' ? Math.min(Math.max(body.maxResultCount, 1), 20) : 10,
+    languageCode: typeof body.languageCode === 'string' ? body.languageCode : 'en',
   };
 
   if (Array.isArray(body.includedTypes) && body.includedTypes.length > 0) {
-    payload.includedTypes = body.includedTypes;
+    payload.includedTypes = body.includedTypes.filter((t): t is string => typeof t === 'string');
+  }
+  if (typeof body.rankPreference === 'string') {
+    payload.rankPreference = body.rankPreference;
   }
 
   try {
@@ -66,34 +51,25 @@ export async function POST(request: NextRequest) {
       headers: {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': FIELD_MASK,
+        'X-Goog-FieldMask': PLACES_SEARCH_FIELD_MASK,
       },
       body: JSON.stringify(payload),
       cache: 'no-store',
     });
 
-    const data = (await upstream.json()) as {
-      places?: RawPlacesApiPlace[];
-      error?: { message?: string; status?: string };
-    };
-
+    const data = await upstream.json();
     if (!upstream.ok) {
       return NextResponse.json(
-        {
-          error: data.error?.message || 'Places Nearby Search request failed.',
-          status: data.error?.status,
-        },
-        { status: upstream.status }
+        { error: data?.error?.message || 'Places Nearby Search request failed.', details: data },
+        { status: upstream.status },
       );
     }
 
-    const places = (data.places || [])
-      .map(normalizeRawPlace)
-      .filter((place): place is NonNullable<typeof place> => place !== null);
-
-    return NextResponse.json({ places });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unexpected server error.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(data);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Upstream Places Nearby API failed.' },
+      { status: 502 },
+    );
   }
 }

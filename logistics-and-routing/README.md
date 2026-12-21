@@ -2,17 +2,16 @@
 
 > **Category:** Logistics, Dispatch & Tracking | **Solution ID:** `logistics-and-routing` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-A cohesive Dallas fleet telematics, road-snapping, and multi-stop dispatch dashboard built strictly on modern zero-deprecation Google Maps Platform APIs. On load, it initializes a distraction-free vector map (mapId with clickableIcons disabled and optional TrafficLayer), discovers real Dallas logistics hubs via Places API (New), renders status-coded fleet vehicles (En Route, Delayed, Idle) using AdvancedMarkerElement, snaps noisy raw vehicle GPS breadcrumbs to Dallas road corridors via Roads API (snapToRoads), and computes multi-stop dispatch polylines and hub-to-stop ETA/distance matrices via Routes API (Route.computeRoutes / RouteMatrix.computeRouteMatrix on pure client stacks; BFF REST proxies with explicit X-Goog-FieldMask on Next.js, FastAPI, and Node.js Express).
+A fleet telematics and multi-stop dispatch dashboard set in Dallas, with standalone implementations in 9 web frameworks. Use it as a starting point for logistics tools that track vehicle status, clean up GPS traces, and plan hub-to-stop routes.
+
+With this sample, users can:
+
+- Monitor active fleet vehicles on a streamlined, road-focused map with status-coded markers (En Route, Delayed, Idle), status filters, and a sidebar showing speed, next stop, and arrival time.
+- Compare raw GPS breadcrumb traces against paths snapped cleanly to actual roads.
+- Calculate multi-stop dispatch routes between a central depot and drop-off hubs.
+- Review travel times and distances across candidate hubs and stops.
 
 > **Google Cloud Billing Key Required:** Uses APIs not covered by the free Maps Demo Key (**Roads API**). Enable these APIs on a billed Google Cloud project and restrict your key via [API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-## Verified Capabilities
-
-- Map renders with status-coded fleet Advanced Markers and telemetry sidebar
-- Raw GPS trace vs. Roads API road-snapped path is visualized on the map
-- Multi-stop dispatch route polyline and hub-to-stop ETAs/distances are displayed
-- Fleet status filtering (e.g., En Route, Delayed, Idle) works cleanly
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -36,6 +35,7 @@ A cohesive Dallas fleet telematics, road-snapping, and multi-stop dispatch dashb
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client + Local Server Proxy (`server.mjs`) | `GOOGLE_MAPS_API_KEY` | 4 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 1 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 4 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Full-Stack Server BFF | `PUBLIC_GOOGLE_MAPS_API_KEY` | 4 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 1 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -44,6 +44,17 @@ A cohesive Dallas fleet telematics, road-snapping, and multi-stop dispatch dashb
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 4 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Map renders with status-coded fleet Advanced Markers and telemetry sidebar
+- Raw GPS trace vs. Roads API road-snapped path is visualized on the map
+- Multi-stop dispatch route polyline and hub-to-stop ETAs/distances are displayed
+- Fleet status filtering (e.g., En Route, Delayed, Idle) works cleanly
+- No console errors
+
+</details>
 
 ---
 

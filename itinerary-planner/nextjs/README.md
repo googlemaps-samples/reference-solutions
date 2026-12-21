@@ -1,66 +1,71 @@
-# Multi-Day Trip Itinerary Planner, Hotels & Time Zone Hub — Next.js App Router + TypeScript (`@vis.gl/react-google-maps` + Route Handlers)
+# Multi-Day Trip Itinerary Planner, Hotels & Time Zone Hub — Next.js App Router + TypeScript (`@googlemaps/react` + Route Handlers)
 
-Built with **Next.js App Router**, **TypeScript**, **`@vis.gl/react-google-maps`** (`<APIProvider>`, `<Map>`, `<AdvancedMarker>`, `<Pin>`, `<InfoWindow>`), **`PlaceAutocompleteElement`** (`gmp-select`), **Places API (New)**, **Routes API v2** (`computeRoutes`), **Time Zone API**, and **Street View** (`StreetViewService` + `StreetViewPanorama`).
+Built with **Next.js App Router**, **React 19**, **TypeScript**, **`@googlemaps/react`**, and Google Maps Platform modern APIs: **`MapElement` (`<gmp-map>`)**, **`AdvancedMarkerElement` (`<gmp-advanced-marker>`)**, **`PlaceAutocompleteElement` (`<gmp-place-autocomplete>`)**, **Places API (New)** (`places:searchText`, `places:searchNearby`, `Place`, Photo Media proxy), **Routes API v2** (`computeRoutes` with `optimizeWaypointOrder` / `Route.computeRoutes`), **Time Zone API**, and **`StreetViewPanorama` + `StreetViewService`**.
 
-## Features
+A multi-day city trip planner and hotel and attraction discovery app set in Tokyo, with standalone implementations in 8 web frameworks. Use it as a starting point for travel apps where visitors discover places, organize daily schedules, and preview stops before going.
 
-- **Destination Search & Quick Switcher:** Imperatively mounted [`PlaceAutocompleteElement`](https://developers.google.com/maps/documentation/javascript/place-autocomplete-overview?utm_campaign=gmp_git_agentsamples_v1.0.0) listening to `gmp-select` (`PlacePrediction.toPlace()` + `place.fetchFields()`), paired with quick presets starting on **Tokyo, Japan**.
-- **Live Time Zone Hub:** Real-time destination clock, localized `timeZoneName`, IANA `timeZoneId`, and UTC offset badge powered by the [Time Zone API](https://developers.google.com/maps/documentation/timezone/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) via `/api/timezone` (with `Place.utcOffsetMinutes` fallback).
-- **Live Places API (New) Discovery:** Discover top-rated **Attractions**, **Restaurants**, and **Hotels** via `/api/places/search` and `/api/places/nearby`, complete with proxied [Place Photos (New)](https://developers.google.com/maps/documentation/places/web-service/place-photos?utm_campaign=gmp_git_agentsamples_v1.0.0) (`/api/places/photo`), live ratings, review counts, and `regularOpeningHours`.
-- **Multi-Day Itinerary & Routes API v2 Optimization:** Organize stops into **Day 1** (Teal `#0F766E`) and **Day 2** (Amber `#D97706`), switch between `DRIVE`, `WALK`, and `TRANSIT`, inspect per-leg travel times/distances, and reorder intermediate stops via [Routes API `computeRoutes`](https://developers.google.com/maps/documentation/routes/compute_route_directions?utm_campaign=gmp_git_agentsamples_v1.0.0) (`optimizeWaypointOrder: true`).
-- **Interactive 2D Map & Street View Preview:** Numbered day-colored `AdvancedMarkerElement` pins, active-day route polylines, marker `InfoWindow` popups, and a docked [`StreetViewPanorama`](https://developers.google.com/maps/documentation/javascript/streetview?utm_campaign=gmp_git_agentsamples_v1.0.0) panel backed by `StreetViewService.getPanorama`.
+## Highlights
 
-## Architecture & BFF Proxy Endpoints
+- Search a destination city or landmark to browse top-rated attractions, restaurants, and nearby hotels with live ratings, photos, and opening hours.
+- Organize stops into separate **Day 1** (`#0F766E` Teal) and **Day 2** (`#D97706` Amber) itinerary tabs.
+- Check the destination's local time and UTC offset via the live Time Zone Hub.
+- Follow numbered, day-colored `AdvancedMarkerElement` pins with optimized multi-stop routes (`Routes API v2`) and preview selected hotels or landmarks in an embedded 360° Street View panel.
 
-All CORS-restricted Google Maps Platform REST calls execute server-side inside Next.js App Router Route Handlers (`app/api/.../route.ts`) with explicit `X-Goog-Api-Key` and `X-Goog-FieldMask` headers:
+## Architecture Summary
 
-| Endpoint | Upstream Google Maps Platform Service | Purpose |
-| :--- | :--- | :--- |
-| `POST /api/places/search` | `places.googleapis.com/v1/places:searchText` | Live attractions & destination text search |
-| `POST /api/places/nearby` | `places.googleapis.com/v1/places:searchNearby` | Nearby restaurants & hotels around destination |
-| `GET /api/places/details` | `places.googleapis.com/v1/places/{placeId}` | Rich place details & viewport metadata |
-| `GET /api/places/photo` | `places.googleapis.com/v1/{photoName}/media` | Server-side photo media proxy (never exposes key) |
-| `POST /api/routes/compute` | `routes.googleapis.com/directions/v2:computeRoutes` | Multi-stop polylines, legs & waypoint optimization |
-| `GET /api/timezone` | `maps.googleapis.com/maps/api/timezone/json` | IANA time zone ID, `rawOffset`, and `dstOffset` |
+- **Server-Side BFF Route Handlers (`127.0.0.1`)**:
+  - [`app/api/places/search/route.ts`](app/api/places/search/route.ts) → `places.googleapis.com/v1/places:searchText`
+  - [`app/api/places/nearby/route.ts`](app/api/places/nearby/route.ts) → `places.googleapis.com/v1/places:searchNearby`
+  - [`app/api/places/details/route.ts`](app/api/places/details/route.ts) → `places.googleapis.com/v1/places/{placeId}`
+  - [`app/api/places/photo/route.ts`](app/api/places/photo/route.ts) → `places.googleapis.com/v1/{photoName}/media` (proxies photo bytes without exposing API keys in `<img>` URLs)
+  - [`app/api/routes/compute/route.ts`](app/api/routes/compute/route.ts) → `routes.googleapis.com/directions/v2:computeRoutes`
+  - [`app/api/timezone/route.ts`](app/api/timezone/route.ts) → `maps.googleapis.com/maps/api/timezone/json`
+- **Client Components (`@googlemaps/react`)**:
+  - [`app/layout.tsx`](app/layout.tsx) renders self-closing `<MapsSetup options={{ key, v: 'weekly', solutionChannel: 'gmp_git_agentsamples_v1.0.0' }} />` with `dynamic = 'force-dynamic'`.
+  - [`components/DestinationSearchBar.tsx`](components/DestinationSearchBar.tsx) renders `<gmp-place-autocomplete>` listening for `ongmp-select`.
+  - [`components/MapAndStreetViewWorkspace.tsx`](components/MapAndStreetViewWorkspace.tsx) wraps `<gmp-map>` (`mapId="DEMO_MAP_ID"`, `internalUsageAttributionIds={ATTRIBUTION_IDS}`) and numbered `<gmp-advanced-marker>` elements inside `<MapsLibraryLoader>` and `<MapsErrorBoundary>`, alongside `Polyline`, `InfoWindow`, and `StreetViewPanorama`.
 
-### Core Map & Marker Snippet
+### Core Implementation Snippet
 
 ```tsx
-<Map
-  mapId="DEMO_MAP_ID"
-  internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-  defaultCenter={destination.center}
-  defaultZoom={destination.zoom}
-  gestureHandling="greedy"
->
-  {activeStops.map((stop, index) => (
-    <AdvancedMarker key={stop.id} position={stop.location} title={stop.displayName}>
-      <Pin
-        background={DAY_COLORS[activeDay].hex}
-        borderColor={DAY_COLORS[activeDay].border}
-        glyphColor="#ffffff"
-        glyphText={String(index + 1)}
-      />
-    </AdvancedMarker>
-  ))}
-</Map>
+<MapsLibraryLoader libraries={MAPS_LIBRARIES} fallback={<div>Loading map...</div>}>
+  <gmp-map
+    ref={mapElRef}
+    mapId="DEMO_MAP_ID"
+    center={INITIAL_CENTER}
+    zoom={INITIAL_ZOOM}
+    internalUsageAttributionIds={ATTRIBUTION_IDS}
+    style={{ width: '100%', height: '100%' }}
+  >
+    {activeStops.map((stop, idx) => (
+      <gmp-advanced-marker
+        key={stop.id}
+        position={stop.location}
+        title={`${stop.name}`}
+        gmpClickable
+        ongmp-click={() => handleSelect(stop)}
+      >
+        <div className="map-stop-pin">{idx + 1}</div>
+      </gmp-advanced-marker>
+    ))}
+  </gmp-map>
+</MapsLibraryLoader>
 ```
 
-## Setup & Local Development
+## Quickstart & API Key Setup
 
-### 1. Obtain a Google Maps Platform API Key
+### 1. Obtain a Free Maps Demo Key (Prototyping)
 
-**Option A — Free Maps Demo Key (Prototyping, no billing card required):**
-1. Open the [Maps Demo Key portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with a Google account and accept the Maps Demo Project Terms.
-3. Generate and reveal your demo key.
+For zero-cost prototyping with no billing card required:
 
-**Option B — Production Google Cloud Key:**
-1. Create an API key in [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Time Zone API**.
-3. Follow [API Key Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [restrict your key](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
+1. Open [Google Maps Platform Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account.
+3. Accept the Maps Demo Project Terms when prompted.
+4. Generate and copy your Demo Key.
 
-### 2. Configure Environment & Run
+*(Note: The Maps Demo Key has a daily reset limit and is for prototyping only. For production, create a standard key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Time Zone API**, and apply [API Key Restrictions](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).)*
+
+### 2. Configure Environment & Run Locally
 
 ```bash
 cp .env.example .env.local
@@ -72,14 +77,24 @@ npm run build
 npx next start --hostname 127.0.0.1 --port 3000
 ```
 
-Then open `http://127.0.0.1:3000`.
+Then open `http://127.0.0.1:3000` in your browser.
 
-> **Billing & Terms Notice:** Usage of Google Maps Platform APIs in production may incur costs against your Google Cloud billing account and is governed by the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
+## Compliance & Licensing
 
-## All Stack Implementations
+- **Terms of Service**: Use of Google Maps Platform APIs in this sample is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Google Maps Platform Acceptable Use Policy](https://cloud.google.com/maps-platform/terms/aup?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- **Cost Notice**: Usage of Google Maps Platform products and services in production may incur costs against your Google Cloud billing account.
+- **License Scope**: Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only Google-sourced snippets, not the entire generated application; review and test your deployment for security and Terms of Service compliance.
+- **Documentation References**:
+  - [Maps JavaScript API Overview](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+  - [Places API (New) Overview](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+  - [Routes API Overview](https://developers.google.com/maps/documentation/routes/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+  - [Time Zone API Overview](https://developers.google.com/maps/documentation/timezone/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+
+## Other Standalone Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/) *(current implementation)*
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)

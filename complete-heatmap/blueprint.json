@@ -2,6 +2,13 @@
   "solution_id": "complete-heatmap",
   "solution_title": "Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router",
   "summary": "A cohesive civic flood/storm hazard monitoring, incident reporting, and safe-shelter evacuation routing portal centered in Miami, FL (25.7743, -80.1937). Built strictly on modern zero-deprecation Google Maps Platform APIs: interactive 2D vector Google Map (DEMO_MAP_ID, attribution ID gmp_git_agentsamples_v1.0.0) with deck.gl HeatmapLayer via GoogleMapsOverlay (with graceful WebGL2 fallback for headless environments) and active flood-hazard zone polygons. Clicking anywhere on the map drops an AdvancedMarkerElement and enriches a geotagged civic incident report in parallel via reverse geocoding (Geocoder / Geocoding API), terrain elevation (ElevationService / Elevation API), and live wind/precipitation conditions (Weather API v1 currentConditions:lookup), allowing residents to submit reports that dynamically update the heatmap. On load and via 'Find Safe Shelter', Places API (New) searches nearby Miami hospitals and community centers, renders them with PinElement Advanced Markers, and computes a flood-zone-bypass evacuation polyline via Routes API (checking polygon intersection with geometry.poly and injecting a safe perimeter via-waypoint when needed). Client-only stacks (static-vanilla-js, react-vite, sveltekit, vue-vite, angular) use Maps JS importLibrary() wrappers + Weather REST; full-stack frameworks (nextjs, python-fastapi, nodejs-web) route Places, Routes, Geocoding, Elevation, and Weather calls through /api/* BFF proxy endpoints with explicit X-Goog-Api-Key and X-Goog-FieldMask headers.",
+  "readme_summary": "A civic flood and storm hazard monitor, incident reporter, and emergency shelter router set in Miami, with standalone implementations in 8 web frameworks. Use it as a starting point for public-safety portals that combine live hazard tracking with citizen reporting and evacuation guidance.",
+  "readme_highlights": [
+    "View a heat map of reported storm and flooding incidents alongside active flood-hazard zones.",
+    "Click anywhere on the map to submit a geotagged incident report automatically filled with street address, elevation, and live wind and precipitation conditions.",
+    "Search nearby hospitals and community centers to locate safe shelters.",
+    "Calculate an evacuation route that avoids active flood-hazard zones."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API (Map, Polygon, Polyline, InfoWindow, AdvancedMarkerElement, PinElement, geometry.poly)",
     "deck.gl HeatmapLayer via GoogleMapsOverlay (@deck.gl/aggregation-layers, @deck.gl/google-maps)",

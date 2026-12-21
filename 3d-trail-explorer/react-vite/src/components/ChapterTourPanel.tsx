@@ -1,70 +1,66 @@
-import React from 'react';
-import { Pause, Play, Route } from 'lucide-react';
-import type { ChapterId, TrailChapter } from '../types/explorer';
+import { Compass, Pause, Play } from 'lucide-react';
+import type { TourChapter } from '../data/trailData';
 
 interface ChapterTourPanelProps {
-  chapters: TrailChapter[];
-  activeChapterId: ChapterId;
+  chapters: ReadonlyArray<TourChapter>;
+  activeChapterId: TourChapter['id'] | null;
   isAutoPlaying: boolean;
-  onSelectChapter: (chapter: TrailChapter) => void;
+  onSelectChapter: (chapter: TourChapter) => void;
   onToggleAutoPlay: () => void;
 }
 
-export const ChapterTourPanel: React.FC<ChapterTourPanelProps> = ({
+export function ChapterTourPanel({
   chapters,
   activeChapterId,
   isAutoPlaying,
   onSelectChapter,
-  onToggleAutoPlay
-}) => {
+  onToggleAutoPlay,
+}: ChapterTourPanelProps) {
   return (
-    <section
-      data-testid="chapter-tour-panel"
-      className="panel-card"
-      aria-label="Guided 3D Camera Chapter Tour"
-    >
+    <section className="panel-card" data-testid="chapter-tour-panel" aria-label="Guided Camera Tour">
       <div className="panel-header">
-        <div className="panel-title-group">
-          <Route size={15} className="panel-icon" />
-          <h2 className="panel-title">Guided Camera Tour</h2>
-        </div>
-
+        <h2 className="panel-title">
+          <Compass size={14} color="#38bdf8" aria-hidden="true" />
+          <span>Guided 3D Camera Tour</span>
+        </h2>
         <button
           type="button"
+          className={`autoplay-btn${isAutoPlaying ? ' active' : ''}`}
           data-testid="tour-autoplay-toggle"
-          className={`autoplay-btn ${isAutoPlaying ? 'is-playing' : ''}`}
           onClick={onToggleAutoPlay}
           aria-pressed={isAutoPlaying}
         >
-          {isAutoPlaying ? <Pause size={13} /> : <Play size={13} />}
-          <span>{isAutoPlaying ? 'Pause Tour' : 'Auto-Play Tour'}</span>
+          {isAutoPlaying ? (
+            <>
+              <Pause size={12} aria-hidden="true" />
+              <span>Pause Tour</span>
+            </>
+          ) : (
+            <>
+              <Play size={12} aria-hidden="true" />
+              <span>Auto-Play</span>
+            </>
+          )}
         </button>
       </div>
 
-      <div className="chapter-list" role="list">
+      <div className="chapter-list">
         {chapters.map((chapter) => {
-          const isActive = chapter.id === activeChapterId;
+          const isActive = activeChapterId === chapter.id;
           return (
             <button
               key={chapter.id}
               type="button"
+              className={`chapter-btn${isActive ? ' active' : ''}`}
               data-testid={chapter.testId}
-              className={`chapter-btn ${isActive ? 'is-active' : ''}`}
               onClick={() => onSelectChapter(chapter)}
-              aria-current={isActive ? 'step' : undefined}
             >
-              <span
-                className="chapter-badge"
-                style={{ backgroundColor: chapter.pinBackground }}
-              >
-                {chapter.stepNumber}
+              <span className="chapter-btn-main">
+                <span className="chapter-num">{chapter.chapterNumber}</span>
+                <span className="chapter-name">{chapter.title}</span>
               </span>
-              <span className="chapter-btn-copy">
-                <span className="chapter-btn-title">{chapter.title}</span>
-                <span className="chapter-btn-sub">{chapter.subtitle}</span>
-              </span>
-              <span className="chapter-camera-meta">
-                {chapter.camera.tilt}° / {chapter.camera.heading}°
+              <span className="chapter-meta">
+                {chapter.camera.heading}° / {chapter.camera.tilt}°
               </span>
             </button>
           );
@@ -72,4 +68,4 @@ export const ChapterTourPanel: React.FC<ChapterTourPanelProps> = ({
       </div>
     </section>
   );
-};
+}

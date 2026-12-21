@@ -1,32 +1,44 @@
-# Coding Agent Guidelines — NYC Store, Kiosk & ATM Locator (`react-vite`)
-
-This project adheres strictly to the **Google Maps Platform Zero-Deprecation & Security Mandate**. Future coding agents modifying this repository MUST follow these rules.
+# AGENTS.md — Coding Agent Guidelines (`react-vite` Store Locator)
 
 ## Modern Google Maps Platform APIs Used
 
-- **React Map SDK**: `@vis.gl/react-google-maps` (`<APIProvider>`, `<Map>`, `<AdvancedMarker>`, `<InfoWindow>`, `useMap`, `useMapsLibrary`)
-- **Markers & Clustering**: `AdvancedMarkerElement` (`mapId="DEMO_MAP_ID"`) + `@googlemaps/markerclusterer` (`MarkerClusterer`, `SuperClusterAlgorithm`) with a custom `AdvancedMarkerElement` cluster renderer
-- **Places API (New)**:
-  - `Place.searchByText()` with explicit `fields` masks and `regularOpeningHours.weekdayDescriptions`
-  - `AutocompleteSuggestion.fetchAutocompleteSuggestions()` + `AutocompleteSessionToken` + `Place.fetchFields()` (or imperatively mounted `PlaceAutocompleteElement` via `useRef` + `useEffect` listening to `gmp-select`)
-- **Routes API (JS SDK)**:
-  - `RouteMatrix.computeRouteMatrix()`
-  - `Route.computeRoutes()` + `route.createPolylines()`
-- **Geocoding**: `Geocoder` from `useMapsLibrary('geocoding')`
-- **Usage Attribution**: `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']` on `<Map>` and SDK requests
+This React 19 + Vite + TypeScript application uses `@googlemaps/react` and modern, zero-deprecation Google Maps Platform SDKs:
 
-## Strictly Prohibited (Never Introduce)
+- **Initialization & Loading**: `<MapsSetup>` (`solutionChannel: 'gmp_git_agentsamples_v1.0.0'`, `v: 'weekly'`) and `<MapsLibraryLoader>` + `useMapsLibrary()` from `@googlemaps/react` inside `MapsErrorBoundary`.
+- **2D Map & Usage Attribution**: `<gmp-map mapId="DEMO_MAP_ID" internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']} />` (camelCase JSX properties only; never hyphenated attributes).
+- **Markers & Clustering**: `AdvancedMarkerElement` (`importLibrary('marker')`) with custom DOM elements via `marker.append(...)` and `gmp-click` event listeners (`gmpClickable: true`), clustered with `@googlemaps/markerclusterer` (`MarkerClusterer` + `SuperClusterAlgorithm`).
+- **Places API (New)**: `Place.searchByText` for live NYC branch discovery, `AutocompleteSuggestion.fetchAutocompleteSuggestions` + `AutocompleteSessionToken` + `Place.fetchFields` for starting location search, and `regularOpeningHours.weekdayDescriptions` on the `weekly` channel (never beta-only `place.isOpen()`).
+- **Routes API & Geocoding**: `RouteMatrix.computeRouteMatrix` and `Route.computeRoutes` + `route.createPolylines()` (`importLibrary('routes')`), with `Geocoder` (`importLibrary('geocoding')`) fallback and `spherical.computeDistanceBetween` (`importLibrary('geometry')`).
 
-- NEVER use `google.maps.Marker` or `@vis.gl/react-google-maps` legacy `<Marker>`.
-- NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`.
-- NEVER listen to retired `gmp-placeselect` (use `gmp-select` if mounting `PlaceAutocompleteElement`).
-- NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService`.
-- NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-- NEVER install or import `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
-- NEVER call `place.isOpen()` on the default `weekly` channel (it is beta-only and throws at runtime). Inspect `regularOpeningHours.weekdayDescriptions` instead.
-- NEVER call Maps REST endpoints (`places.googleapis.com`, `routes.googleapis.com`, `maps.googleapis.com/maps/api/geocode`) directly via browser `fetch()` (CORS trap).
-- NEVER hardcode API keys or shadow the global JS `Map` constructor in files importing `{ Map }` from `@vis.gl/react-google-maps`.
-- NEVER hardcode fake place names, ratings, reviews, or opening hours — always fetch live data from Google Maps Platform APIs.
+## Key Implementation Files
+
+- `src/App.tsx`: Root `<MapsSetup>`, missing-key screen, `<MapsErrorBoundary>`, and `<MapsLibraryLoader>`.
+- `src/types/locator.ts`: Domain types, NYC presets, branch/service metadata, and travel mode mapping.
+- `src/services/placesService.ts`: Live `Place.searchByText` queries and deterministic branch classification.
+- `src/services/routesService.ts`: `RouteMatrix.computeRouteMatrix` ranking and `Route.computeRoutes` polyline computation.
+- `src/components/StoreLocatorWorkspace.tsx`: StrictMode-safe orchestration of branch loading, filtering, matrix ranking, and active route state.
+- `src/components/AppHeader.tsx`: 64px top bar with origin search, travel mode selector, and "Route to Fastest" CTA.
+- `src/components/OriginSearchBox.tsx`: Places API (New) Autocomplete input, prediction dropdown, presets, and `Geocoder` fallback.
+- `src/components/BranchSidebar.tsx`: Branch type/service filter chips, route summary banner, and scrollable branch cards.
+- `src/components/StoreMap.tsx`: `<gmp-map>`, `AdvancedMarkerElement` pins, `MarkerClusterer`, `InfoWindow`, route polylines, and map legend.
+- `src/index.css`: Viewport-locked split-screen layout (`height: 100vh; overflow: hidden;`) and custom marker styles.
+
+## Non-Negotiable Rules for Future Agents
+
+1. **NEVER introduce deprecated or disabled Google Maps Platform APIs**:
+   - Never use `google.maps.Marker` (use `AdvancedMarkerElement`).
+   - Never use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` / `AutocompleteSuggestion` / `Place`).
+   - Never use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` / `RouteMatrix.computeRouteMatrix`).
+   - Never use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
+   - Never use `PinElement.element` or `PinElement.glyph` (use `PinElement` directly with `glyphText`/`glyphSrc`, or `marker.append(htmlElement)`).
+2. **NEVER install banned wrapper packages**:
+   - Do not install `@vis.gl/react-google-maps`, `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
+3. **NEVER call CORS-blocked REST endpoints from browser `fetch()`**:
+   - Always use Maps JS SDK libraries via `useMapsLibrary(...)`.
+4. **Preserve security & ToS compliance**:
+   - Never hardcode API keys or use `innerHTML` / `outerHTML` / `insertAdjacentHTML` / `document.write`.
+   - Never fabricate fake ratings, reviews, or opening hours.
+   - Keep `internalUsageAttributionIds` and `solutionChannel` set to `gmp_git_agentsamples_v1.0.0`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -34,7 +46,7 @@ This project adheres strictly to the **Google Maps Platform Zero-Deprecation & S
 ## Quick Reference Metadata (Auto-Extracted)
 
 - **Solution:** `store-locator` — Multi-Branch Store, ATM & Inventory Locator (Local Discovery & Storefronts)
-- **Framework:** `react-vite` (React + Vite + TypeScript (@vis.gl/react-google-maps))
+- **Framework:** `react-vite` (React 19 + Vite + TypeScript (@googlemaps/react))
 - **Transport Mode:** Client JS SDK
 - **API Key Tier:** Maps Demo Key supported (prototyping only)
 - **Environment Variable:** `VITE_GOOGLE_MAPS_API_KEY` in `.env.local`
@@ -43,8 +55,8 @@ This project adheres strictly to the **Google Maps Platform Zero-Deprecation & S
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/components/MapCanvas.tsx`](./src/components/MapCanvas.tsx)
-- **Places, Routes & Geo Services:** [`src/App.tsx`](./src/App.tsx), [`src/components/HeaderBar.tsx`](./src/components/HeaderBar.tsx), [`src/hooks/useNycBranches.ts`](./src/hooks/useNycBranches.ts), [`src/hooks/useRouteMatrix.ts`](./src/hooks/useRouteMatrix.ts)
+- **Map & Markers:** [`src/components/StoreMap.tsx`](./src/components/StoreMap.tsx)
+- **Places, Routes & Geo Services:** [`src/components/OriginSearchBox.tsx`](./src/components/OriginSearchBox.tsx), [`src/services/routesService.ts`](./src/services/routesService.ts)
 - **App Entry & Config:** [`index.html`](./index.html), [`src/App.tsx`](./src/App.tsx), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
@@ -64,5 +76,5 @@ npx vite preview --host 127.0.0.1 --port 4172 --strictPort
 
 - **Parent Solution:** [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../verification_report.md`](../verification_report.md)
 - **Catalog Routers:** [`../../AGENTS.md`](../../AGENTS.md) · [`../../BY_API.md`](../../BY_API.md) · [`../../BY_FRAMEWORK.md`](../../BY_FRAMEWORK.md) · [`../../INDEX.md`](../../INDEX.md)
-- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`nextjs`](../nextjs/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
+- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react18-vite`](../react18-vite/AGENTS.md), [`nextjs`](../nextjs/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
 <!-- END GMP-AGENT-REFERENCE -->

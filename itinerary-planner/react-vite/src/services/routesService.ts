@@ -1,185 +1,196 @@
+import { ATTRIBUTION_IDS } from '../constants/maps';
 import type {
-  PlaceItem,
+  ComputedDayRoute,
+  ItineraryDayId,
+  LatLngPoint,
+  PlaceCardItem,
   RouteLegSummary,
-  RouteSummaryState,
-  TravelModeOption,
+  TravelModeChoice,
 } from '../types/itinerary';
 
-export interface ComputedDayRoutes {
-  routes: google.maps.routes.Route[];
-  summary: RouteSummaryState;
-  reorderedStops?: PlaceItem[];
+export function toSdkTravelMode(choice: TravelModeChoice): google.maps.TravelModeString {
+  switch (choice) {
+    case 'WALK':
+      return 'WALKING';
+    case 'TRANSIT':
+      return 'TRANSIT';
+    case 'DRIVE':
+    default:
+      return 'DRIVING';
+  }
 }
 
-export async function computeDayItineraryRoute(
-  routesLib: google.maps.RoutesLibrary,
-  stops: PlaceItem[],
-  travelMode: TravelModeOption,
-  optimizeOrder: boolean,
-): Promise<ComputedDayRoutes> {
+export function formatDistanceMeters(meters: number): string {
+  if (!Number.isFinite(meters) || meters <= 0) return '0 m';
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(1)} km`;
+}
+
+export function formatDurationMillis(millis: number): string {
+  if (!Number.isFinite(millis) || millis <= 0) return '0 min';
+  const totalMinutes = Math.max(1, Math.round(millis / 60000));
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins === 0 ? `${hours} hr` : `${hours} hr ${mins} min`;
+}
+
+export async function computeDayRoute(
+  RouteClass: typeof google.maps.routes.Route,
+  params: {
+    dayId: ItineraryDayId;
+    stops: PlaceCardItem[];
+    travelMode: TravelModeChoice;
+    optimize: boolean;
+  },
+): Promise<{
+  routeResult: ComputedDayRoute;
+  reorderedStops?: PlaceCardItem[];
+}> {
+  const { dayId, stops, travelMode, optimize } = params;
+
   if (stops.length < 2) {
     return {
-      routes: [],
-      summary: {
-        totalDistanceMeters: 0,
-        totalDurationMillis: 0,
+      routeResult: {
+        dayId,
+        travelMode,
+        distanceMeters: 0,
+        durationMillis: 0,
         legs: [],
-        isComputing: false,
+        path: stops.map((s) => s.location),
+        routes: [],
         isOptimized: false,
-        note:
-          stops.length === 1
-            ? 'Add at least 1 more stop to compute a route.'
-            : 'Add stops to compute a multi-stop route.',
         error: null,
       },
     };
   }
 
-  const { Route } = routesLib;
+  const sdkTravelMode = toSdkTravelMode(travelMode);
 
-  // Routes API does not support intermediate waypoints in TRANSIT mode.
-  // Compute consecutive leg-by-leg transit segments when >2 stops are selected.
-  if (travelMode === 'TRANSIT' && stops.length > 2) {
+  // Routes API TRANSIT does not support intermediate waypoints, so compute sequential legs cleanly.
+  if (sdkTravelMode === 'TRANSIT' && stops.length > 2) {
     const legRoutes: google.maps.routes.Route[] = [];
     const legs: RouteLegSummary[] = [];
-    let totalDistanceMeters = 0;
-    let totalDurationMillis = 0;
+    const stitchedPath: LatLngPoint[] = [];
+    let totalDistance = 0;
+    let totalDuration = 0;
 
-    for (let i = 0; i < stops.length - 1; i += 1) {
+    for (let i = 0; i < stops.length - 1; i++) {
       const fromStop = stops[i];
       const toStop = stops[i + 1];
-      const result = await Route.computeRoutes({
+      const { routes } = await RouteClass.computeRoutes({
         origin: fromStop.location,
         destination: toStop.location,
         travelMode: 'TRANSIT',
-        fields: ['distanceMeters', 'durationMillis', 'legs', 'path', 'localizedValues'],
+        fields: ['path', 'distanceMeters', 'durationMillis', 'legs'],
+        internalUsageAttributionIds: ATTRIBUTION_IDS,
       });
 
-      const segment = result.routes?.[0];
-      if (segment) {
-        legRoutes.push(segment);
-        const leg = segment.legs?.[0];
-        const dist = segment.distanceMeters ?? leg?.distanceMeters ?? 0;
-        const dur = segment.durationMillis ?? leg?.durationMillis ?? 0;
-        totalDistanceMeters += dist;
-        totalDurationMillis += dur;
-        legs.push({
-          fromName: fromStop.displayName,
-          toName: toStop.displayName,
-          distanceMeters: dist,
-          durationMillis: dur,
-          distanceText: leg?.localizedValues?.distance ?? undefined,
-          durationText: leg?.localizedValues?.duration ?? undefined,
-        });
-      } else {
-        legs.push({
-          fromName: fromStop.displayName,
-          toName: toStop.displayName,
-          distanceMeters: 0,
-          durationMillis: 0,
-        });
+      const seg = routes?.[0];
+      if (!seg) {
+        throw new Error(`No transit route found between ${fromStop.displayName} and ${toStop.displayName}.`);
+      }
+
+      legRoutes.push(seg);
+      const segDistance = seg.distanceMeters ?? 0;
+      const segDuration = seg.durationMillis ?? 0;
+      totalDistance += segDistance;
+      totalDuration += segDuration;
+
+      legs.push({
+        fromName: fromStop.displayName,
+        toName: toStop.displayName,
+        distanceMeters: segDistance,
+        durationMillis: segDuration,
+      });
+
+      if (seg.path) {
+        for (const pt of seg.path) {
+          stitchedPath.push({ lat: pt.lat, lng: pt.lng });
+        }
       }
     }
 
     return {
-      routes: legRoutes,
-      summary: {
-        totalDistanceMeters,
-        totalDurationMillis,
+      routeResult: {
+        dayId,
+        travelMode,
+        distanceMeters: totalDistance,
+        durationMillis: totalDuration,
         legs,
-        isComputing: false,
+        path: stitchedPath,
+        routes: legRoutes,
         isOptimized: false,
-        note: 'Transit mode routes each leg sequentially. Switch to Drive or Walk to optimize stop order.',
         error: null,
       },
     };
   }
 
-  const intermediates =
-    stops.length > 2
-      ? stops.slice(1, -1).map((stop) => ({
-          location: stop.location,
-        }))
-      : undefined;
+  const originStop = stops[0];
+  const destinationStop = stops[stops.length - 1];
+  const middleStops = stops.slice(1, -1);
 
-  const canOptimize = optimizeOrder && stops.length >= 3;
-  const fields = [
-    'distanceMeters',
-    'durationMillis',
-    'legs',
-    'path',
-    'localizedValues',
-    'viewport',
-  ];
-  if (canOptimize) {
-    fields.push('optimizedIntermediateWaypointIndices');
-  }
+  const canOptimize = optimize && sdkTravelMode !== 'TRANSIT' && middleStops.length > 1;
 
-  const response = await Route.computeRoutes({
-    origin: stops[0].location,
-    destination: stops[stops.length - 1].location,
-    intermediates,
-    travelMode,
+  const request: google.maps.routes.ComputeRoutesRequest = {
+    origin: originStop.location,
+    destination: destinationStop.location,
+    intermediates: middleStops.map((s) => ({
+      location: s.location,
+    })),
+    travelMode: sdkTravelMode,
     optimizeWaypointOrder: canOptimize,
-    fields,
-  });
+    fields: canOptimize
+      ? ['path', 'distanceMeters', 'durationMillis', 'legs', 'optimizedIntermediateWaypointIndices']
+      : ['path', 'distanceMeters', 'durationMillis', 'legs'],
+    internalUsageAttributionIds: ATTRIBUTION_IDS,
+  };
 
-  const route = response.routes?.[0];
-  if (!route) {
-    return {
-      routes: [],
-      summary: {
-        totalDistanceMeters: 0,
-        totalDurationMillis: 0,
-        legs: [],
-        isComputing: false,
-        isOptimized: false,
-        note: null,
-        error: 'No route found between the selected stops for this travel mode.',
-      },
-    };
+  const { routes } = await RouteClass.computeRoutes(request);
+  const primaryRoute = routes?.[0];
+  if (!primaryRoute) {
+    throw new Error('No route could be computed for the current stops and travel mode.');
   }
 
   let effectiveStops = stops;
-  let wasReordered = false;
+  let didOptimize = false;
 
   if (
     canOptimize &&
-    route.optimizedIntermediateWaypointIndices &&
-    route.optimizedIntermediateWaypointIndices.length === stops.length - 2
+    primaryRoute.optimizedIntermediateWaypointIndices &&
+    primaryRoute.optimizedIntermediateWaypointIndices.length === middleStops.length
   ) {
-    const middleStops = stops.slice(1, -1);
-    const reorderedMiddle = route.optimizedIntermediateWaypointIndices.map(
+    const reorderedMiddle = primaryRoute.optimizedIntermediateWaypointIndices.map(
       (idx) => middleStops[idx],
     );
-    effectiveStops = [stops[0], ...reorderedMiddle, stops[stops.length - 1]];
-    wasReordered = true;
+    effectiveStops = [originStop, ...reorderedMiddle, destinationStop];
+    didOptimize = true;
   }
 
-  const legs: RouteLegSummary[] = (route.legs ?? []).map((leg, index) => ({
+  const legs: RouteLegSummary[] = (primaryRoute.legs ?? []).map((leg, index) => ({
     fromName: effectiveStops[index]?.displayName ?? `Stop ${index + 1}`,
     toName: effectiveStops[index + 1]?.displayName ?? `Stop ${index + 2}`,
     distanceMeters: leg.distanceMeters ?? 0,
     durationMillis: leg.durationMillis ?? 0,
-    distanceText: leg.localizedValues?.distance ?? undefined,
-    durationText: leg.localizedValues?.duration ?? undefined,
+  }));
+
+  const path: LatLngPoint[] = (primaryRoute.path ?? []).map((pt) => ({
+    lat: pt.lat,
+    lng: pt.lng,
   }));
 
   return {
-    routes: [route],
-    reorderedStops: wasReordered ? effectiveStops : undefined,
-    summary: {
-      totalDistanceMeters: route.distanceMeters ?? 0,
-      totalDurationMillis: route.durationMillis ?? 0,
+    routeResult: {
+      dayId,
+      travelMode,
+      distanceMeters: primaryRoute.distanceMeters ?? 0,
+      durationMillis: primaryRoute.durationMillis ?? 0,
       legs,
-      isComputing: false,
-      isOptimized: canOptimize,
-      note: wasReordered
-        ? 'Intermediate stops reordered for the fastest route.'
-        : canOptimize
-          ? 'Current stop order is already optimal.'
-          : null,
+      path,
+      routes: [primaryRoute],
+      isOptimized: didOptimize,
       error: null,
     },
+    reorderedStops: didOptimize ? effectiveStops : undefined,
   };
 }

@@ -1,61 +1,51 @@
 export type UnitsSystem = 'IMPERIAL' | 'METRIC';
-export type MapTypeOption = 'roadmap' | 'hybrid';
+export type MapTypeMode = 'roadmap' | 'hybrid';
 
-export interface LatLngPoint {
+export interface LocationSelection {
   lat: number;
   lng: number;
-}
-
-export interface InspectedLocation {
   name: string;
-  formattedAddress: string;
-  coords: LatLngPoint;
-  placeId?: string;
-  source: 'seed' | 'autocomplete' | 'map-click';
-  viewport?: google.maps.LatLngBounds | google.maps.LatLngBoundsLiteral | null;
+  address: string;
+  source: 'seed' | 'search' | 'map-click';
 }
 
-/* ---------------- Weather API Types ---------------- */
-
-export interface WeatherLocalizedText {
-  text: string;
-  languageCode?: string;
+export interface WeatherTemperature {
+  degrees?: number;
+  unit?: 'CELSIUS' | 'FAHRENHEIT';
 }
 
 export interface WeatherCondition {
   iconBaseUri?: string;
-  description?: WeatherLocalizedText;
+  description?: {
+    text?: string;
+    languageCode?: string;
+  };
   type?: string;
-}
-
-export interface WeatherTemperature {
-  unit: 'CELSIUS' | 'FAHRENHEIT' | string;
-  degrees: number;
 }
 
 export interface WeatherWind {
   direction?: {
-    cardinal?: string;
     degrees?: number;
+    cardinal?: string;
   };
   speed?: {
-    unit?: string;
     value?: number;
+    unit?: string;
   };
   gust?: {
-    unit?: string;
     value?: number;
+    unit?: string;
   };
 }
 
 export interface WeatherPrecipitation {
   probability?: {
-    type?: string;
     percent?: number;
+    type?: string;
   };
   qpf?: {
-    unit?: string;
     quantity?: number;
+    unit?: string;
   };
 }
 
@@ -75,27 +65,28 @@ export interface WeatherCurrentResponse {
   isDaytime?: boolean;
 }
 
-export interface WeatherForecastDayPart {
-  weatherCondition?: WeatherCondition;
-  precipitation?: WeatherPrecipitation;
-  wind?: WeatherWind;
-  relativeHumidity?: number;
-  uvIndex?: number;
-  cloudCover?: number;
-}
-
 export interface WeatherForecastDay {
   displayDate?: {
     year: number;
     month: number;
     day: number;
   };
-  daytimeForecast?: WeatherForecastDayPart;
-  nighttimeForecast?: WeatherForecastDayPart;
+  daytimeForecast?: {
+    weatherCondition?: WeatherCondition;
+    relativeHumidity?: number;
+    uvIndex?: number;
+    precipitation?: WeatherPrecipitation;
+    wind?: WeatherWind;
+  };
+  nighttimeForecast?: {
+    weatherCondition?: WeatherCondition;
+  };
+  fullDayForecast?: {
+    weatherCondition?: WeatherCondition;
+    precipitation?: WeatherPrecipitation;
+  };
   maxTemperature?: WeatherTemperature;
   minTemperature?: WeatherTemperature;
-  feelsLikeMaxTemperature?: WeatherTemperature;
-  feelsLikeMinTemperature?: WeatherTemperature;
 }
 
 export interface WeatherForecastResponse {
@@ -105,9 +96,7 @@ export interface WeatherForecastResponse {
   };
 }
 
-/* ---------------- Air Quality API Types ---------------- */
-
-export interface AqiColor {
+export interface GoogleColor {
   red?: number;
   green?: number;
   blue?: number;
@@ -115,22 +104,22 @@ export interface AqiColor {
 }
 
 export interface AirQualityIndex {
-  code: string;
-  displayName: string;
+  code?: string;
+  displayName?: string;
   aqi?: number;
   aqiDisplay?: string;
-  color?: AqiColor;
+  color?: GoogleColor;
   category?: string;
   dominantPollutant?: string;
 }
 
 export interface AirQualityPollutant {
-  code: string;
-  displayName: string;
+  code?: string;
+  displayName?: string;
   fullName?: string;
   concentration?: {
-    value: number;
-    units: string;
+    value?: number;
+    units?: string;
   };
   additionalInfo?: {
     sources?: string;
@@ -148,7 +137,7 @@ export interface AirQualityHealthRecommendations {
   children?: string;
 }
 
-export interface AirQualityResponse {
+export interface AirQualityCurrentResponse {
   dateTime?: string;
   regionCode?: string;
   indexes?: AirQualityIndex[];
@@ -156,28 +145,26 @@ export interface AirQualityResponse {
   healthRecommendations?: AirQualityHealthRecommendations;
 }
 
-/* ---------------- Pollen API Types ---------------- */
-
 export interface PollenIndexInfo {
   code?: string;
   displayName?: string;
   value?: number;
   category?: string;
   indexDescription?: string;
-  color?: AqiColor;
+  color?: GoogleColor;
 }
 
 export interface PollenTypeInfo {
-  code: 'TREE' | 'GRASS' | 'WEED' | string;
-  displayName: string;
+  code?: 'TREE' | 'GRASS' | 'WEED' | string;
+  displayName?: string;
   inSeason?: boolean;
   indexInfo?: PollenIndexInfo;
   healthRecommendations?: string[];
 }
 
 export interface PollenPlantInfo {
-  code: string;
-  displayName: string;
+  code?: string;
+  displayName?: string;
   inSeason?: boolean;
   indexInfo?: PollenIndexInfo;
   plantDescription?: {
@@ -185,8 +172,6 @@ export interface PollenPlantInfo {
     family?: string;
     season?: string;
     crossReaction?: string;
-    picture?: string;
-    pictureCloseup?: string;
   };
 }
 
@@ -205,8 +190,6 @@ export interface PollenForecastResponse {
   dailyInfo?: PollenDayInfo[];
 }
 
-/* ---------------- Solar API Types ---------------- */
-
 export interface SolarLatLng {
   latitude: number;
   longitude: number;
@@ -215,11 +198,6 @@ export interface SolarLatLng {
 export interface SolarBoundingBox {
   sw: SolarLatLng;
   ne: SolarLatLng;
-}
-
-export interface SolarPanelConfig {
-  panelsCount: number;
-  yearlyEnergyDcKwh: number;
 }
 
 export interface SolarPotential {
@@ -233,13 +211,17 @@ export interface SolarPotential {
   carbonOffsetFactorKgPerMwh?: number;
   wholeRoofStats?: {
     areaMeters2?: number;
-    groundAreaMeters2?: number;
     sunshineQuantiles?: number[];
+    groundAreaMeters2?: number;
   };
-  solarPanelConfigs?: SolarPanelConfig[];
+  solarPanelConfigs?: Array<{
+    panelsCount?: number;
+    yearlyEnergyDcKwh?: number;
+  }>;
 }
 
-export interface SolarBuildingInsightsResponse {
+export interface SolarCoveredResponse {
+  covered: true;
   name?: string;
   center?: SolarLatLng;
   boundingBox?: SolarBoundingBox;
@@ -248,24 +230,40 @@ export interface SolarBuildingInsightsResponse {
     month: number;
     day: number;
   };
-  imageryQuality?: 'HIGH' | 'MEDIUM' | 'LOW' | 'BASE' | string;
+  imageryQuality?: 'HIGH' | 'MEDIUM' | 'BASE' | string;
   postalCode?: string;
   administrativeArea?: string;
   regionCode?: string;
   solarPotential?: SolarPotential;
 }
 
-export type EndpointResult<T> =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'ok'; data: T }
-  | { status: 'non-coverage'; message: string }
-  | { status: 'error'; message: string };
+export interface SolarNonCoverageResponse {
+  covered: false;
+  status?: string;
+  message?: string;
+}
 
-export interface EnvironmentalSnapshot {
-  weatherCurrent: EndpointResult<WeatherCurrentResponse>;
-  weatherForecast: EndpointResult<WeatherForecastResponse>;
-  airQuality: EndpointResult<AirQualityResponse>;
-  pollen: EndpointResult<PollenForecastResponse>;
-  solar: EndpointResult<SolarBuildingInsightsResponse>;
+export type SolarBuildingInsightsResponse =
+  | SolarCoveredResponse
+  | SolarNonCoverageResponse;
+
+export interface DomainState<T> {
+  loading: boolean;
+  data: T | null;
+  error: string | null;
+}
+
+export interface PlaceSearchResult {
+  places?: Array<{
+    id?: string;
+    displayName?: {
+      text?: string;
+      languageCode?: string;
+    };
+    formattedAddress?: string;
+    location?: {
+      latitude: number;
+      longitude: number;
+    };
+  }>;
 }

@@ -1,80 +1,93 @@
-export type EmissionType = 'GASOLINE' | 'HYBRID' | 'ELECTRIC';
-
-export type RouteKind = 'fastest' | 'eco';
-
-export type RideTierId = 'economy' | 'comfort' | 'green';
+export interface LatLngPoint {
+  lat: number;
+  lng: number;
+}
 
 export interface ResolvedPlace {
   id: string;
-  name: string;
-  address: string;
-  location: google.maps.LatLngLiteral;
+  displayName: string;
+  formattedAddress: string;
+  location: LatLngPoint;
 }
 
-export interface ComputedRouteData {
-  kind: RouteKind;
-  label: string;
-  description: string;
+export type EmissionType = 'GASOLINE' | 'HYBRID' | 'ELECTRIC';
+
+export type RouteVariant = 'fastest' | 'eco';
+
+export interface ComputedRouteOption {
+  variant: RouteVariant;
+  routeLabels: string[];
   distanceMeters: number;
-  durationMillis: number;
-  staticDurationMillis: number;
+  durationSeconds: number;
+  staticDurationSeconds: number;
+  encodedPolyline: string;
+  path: LatLngPoint[];
+  fuelConsumptionMicroliters: number | null;
   distanceText: string;
   durationText: string;
-  fuelConsumptionMicroliters: number | null;
-  path: google.maps.LatLngLiteral[];
-  routeLabels: string[];
+  sameAsFastest?: boolean;
 }
 
-export interface RouteComparisonResult {
-  fastest: ComputedRouteData;
-  eco: ComputedRouteData;
-  isSameRoute: boolean;
+export interface EcoSavingsSummary {
+  hasEcoAlternative: boolean;
+  sameRouteAsFastest: boolean;
+  fuelSavedLiters: number;
+  fuelSavedPercent: number;
+  energySavedKwh: number;
+  co2SavedGrams: number;
+  timeDeltaSeconds: number;
+  emissionType: EmissionType;
+}
+
+export type FareTierId = 'economy' | 'comfort' | 'green';
+
+export interface FareEstimate {
+  id: FareTierId;
+  name: string;
+  subtitle: string;
+  badge?: string;
+  totalUsd: number;
+  baseFareUsd: number;
+  distanceFareUsd: number;
+  timeFareUsd: number;
+  bookingFeeUsd: number;
+  etaMinutes: number;
+  co2SavingsCallout?: string;
 }
 
 export interface CandidateDriver {
   id: string;
   name: string;
-  vehicle: string;
-  plate: string;
   rating: number;
+  vehicleModel: string;
+  licensePlate: string;
+  vehicleType: 'Economy' | 'Comfort' | 'Green EV';
   emissionType: EmissionType;
-  initialLocation: google.maps.LatLngLiteral;
-  neighborhood: string;
-  etaMillis?: number;
-  distanceMeters?: number;
+  location: LatLngPoint;
+  matrixDistanceMeters?: number;
+  matrixDurationSeconds?: number;
 }
 
-export type DriverSimulationPhase =
+export type DispatchPhase =
   | 'idle'
-  | 'en_route_pickup'
+  | 'approaching_pickup'
   | 'arrived_pickup'
-  | 'in_trip'
+  | 'en_route_dropoff'
   | 'completed';
 
-export interface DriverLiveState {
-  driver: CandidateDriver | null;
-  phase: DriverSimulationPhase;
-  position: google.maps.LatLngLiteral | null;
-  heading: number;
-  remainingSeconds: number;
-  remainingMeters: number;
-  progressPct: number;
+export interface DriverSimulationState {
+  phase: DispatchPhase;
   isPaused: boolean;
-  approachPath: google.maps.LatLngLiteral[];
-  approachDurationMillis: number;
+  dispatchedDriver: CandidateDriver | null;
+  approachPath: LatLngPoint[];
+  approachDurationSeconds: number;
   approachDistanceMeters: number;
-}
-
-export interface FareEstimate {
-  tierId: RideTierId;
-  name: string;
-  subtitle: string;
-  badge?: string;
-  baseFare: number;
-  distanceFare: number;
-  timeFare: number;
-  bookingFee: number;
-  totalFare: number;
-  etaMinutes: number;
-  ecoTag?: string;
+  tripPath: LatLngPoint[];
+  tripDurationSeconds: number;
+  tripDistanceMeters: number;
+  currentPosition: LatLngPoint | null;
+  currentHeading: number;
+  remainingEtaSeconds: number;
+  remainingDistanceMeters: number;
+  progressPercent: number;
 }

@@ -1,40 +1,74 @@
-# Multi-Modal Commute Comparator & Trail Elevation Tracker — Next.js App Router + TypeScript (`@vis.gl/react-google-maps` + Route Handlers, `AdvancedMarkerElement`, `PlaceAutocompleteElement`, Routes API v2, Elevation API)
+# Multi-Modal Commute Comparator & Trail Elevation Tracker — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 
-An interactive Denver–Boulder corridor commute comparator and outdoor cycling/walking elevation tracker built with **Next.js App Router**, **TypeScript**, **`@vis.gl/react-google-maps`**, and **Next.js Route Handler BFF proxies** for modern Google Maps Platform web services.
+A multi-modal commute comparator and outdoor route elevation tracker centered on Denver and Boulder, built with **Next.js App Router**, **React 19**, **TypeScript**, **`@googlemaps/react`**, and Google Maps Platform web components (`<gmp-map>`, `<gmp-advanced-marker>`, `<gmp-place-autocomplete>`) paired with server-side Next.js Route Handlers for **Places API (New)**, **Routes API v2**, and **Elevation API**.
 
-## Google Maps Platform Products & Classes Used
+## Highlights
 
-- **Maps JavaScript API (`@vis.gl/react-google-maps`)**: `<APIProvider>`, `<Map mapId="DEMO_MAP_ID" internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}>`, `<AdvancedMarker>`, `<Pin glyphText="..." />`, `google.maps.Polyline`, and `google.maps.BicyclingLayer` ([Maps JS API Docs](https://developers.google.com/maps/documentation/javascript?utm_campaign=gmp_git_agentsamples_v1.0.0)).
-- **Places API (New)**: Imperatively mounted `PlaceAutocompleteElement` (`gmp-select` -> `event.placePrediction.toPlace()` -> `place.fetchFields()`), plus `/api/places/search` (`places:searchText`) and `/api/places/autocomplete` (`places:autocomplete`) server-side Route Handlers ([Places API New Docs](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)).
-- **Routes API v2**: `/api/routes/compute` server-side Route Handler calling `routes.googleapis.com/directions/v2:computeRoutes` with `X-Goog-FieldMask` across `DRIVE`, `BICYCLE`, `WALK`, and `TRANSIT`, supporting alternative routes, `avoidTolls`, `avoidHighways`, `TOLLS` advisory, and `FUEL_EFFICIENT` eco-friendly reference routing ([Routes API Docs](https://developers.google.com/maps/documentation/routes?utm_campaign=gmp_git_agentsamples_v1.0.0)).
-- **Elevation API**: `/api/elevation/profile` server-side Route Handler querying `maps.googleapis.com/maps/api/elevation/json` for 64 equidistant samples along the active route polyline (with client-side `ElevationService.getElevationAlongPath` fallback) to compute cumulative gain, slope grade %, and synchronize an `<AdvancedMarker>` hover indicator with the SVG elevation chart ([Elevation API Docs](https://developers.google.com/maps/documentation/elevation/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)).
+- Enter origin and destination points via `<gmp-place-autocomplete>` (pre-seeded live on load with Denver Union Station and Chautauqua Park, Boulder) and switch between **Driving**, **Cycling**, **Walking**, and **Transit**.
+- Toggle route preferences such as **Avoid Tolls**, **Avoid Highways**, and **Eco-Friendly** (`FUEL_EFFICIENT` reference routing with fuel estimates).
+- Compare alternative routes on the map alongside color-matched travel time, distance, and toll cards.
+- Inspect an interactive 64-sample **Elevation & Slope Profile** chart for cycling and walking routes, synchronized bidirectionally with an `<gmp-advanced-marker>` beacon on the map as you hover.
 
-## Quickstart & API Key Setup
+## Google Maps Platform APIs & Classes Used
 
-### Option A: Zero-Billing Prototyping with Maps Demo Key
+- **Maps JavaScript API (`maps`, `marker`, `core`)**: `<gmp-map>` (`MapElement` with `mapId="DEMO_MAP_ID"` and `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`), `<gmp-advanced-marker>` (`AdvancedMarkerElement`), `Polyline`, and `BicyclingLayer`.
+- **Places API (New) (`places`)**: `<gmp-place-autocomplete>` (`PlaceAutocompleteElement` listening to `gmp-select` -> `event.placePrediction.toPlace()` -> `place.fetchFields()`), `Place.searchByText`, and server-side BFF proxies to `places.googleapis.com/v1/places:searchText` and `places.googleapis.com/v1/places:autocomplete`.
+- **Routes API v2 (`routes`)**: Server-side BFF proxy to `routes.googleapis.com/directions/v2:computeRoutes` with `X-Goog-FieldMask` (and Maps JS `Route.computeRoutes` fallback).
+- **Elevation API (`elevation`)**: Server-side BFF proxy to `maps.googleapis.com/maps/api/elevation/json` sampling 64 equidistant points along the active cycling/walking polyline (and Maps JS `ElevationService.getElevationAlongPath` fallback).
 
-1. Open the [Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card or Cloud project required).
-3. Accept the Maps Demo Project Terms when prompted and generate your Demo Key.
-4. Copy `.env.example` to `.env.local` and set your key:
-   ```bash
-   cp .env.example .env.local
-   ```
-   ```env
-   NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_copied_demo_key
-   ```
-   *(Note: The Maps Demo Key has a daily quota limit and is intended for prototyping only.)*
+## Architecture Summary
 
-### Option B: Production Google Cloud API Key
+1. **Runtime Loader Initialization ([`src/app/layout.tsx`](src/app/layout.tsx))**: Uses `export const dynamic = 'force-dynamic'` and runtime bracket lookup `process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY']` to mount a self-closing `<MapsSetup options={{ key, v: 'weekly', solutionChannel: 'gmp_git_agentsamples_v1.0.0' }} />` sibling element.
+2. **BFF Route Handlers ([`src/app/api/`](src/app/api/))**: Server-side endpoints ([`places/search`](src/app/api/places/search/route.ts), [`places/autocomplete`](src/app/api/places/autocomplete/route.ts), [`routes/compute`](src/app/api/routes/compute/route.ts), and [`elevation/profile`](src/app/api/elevation/profile/route.ts)) proxy CORS-restricted Google Maps REST Web Services with explicit `X-Goog-Api-Key` and `X-Goog-FieldMask` headers.
+3. **Interactive Workspace ([`src/components/TravelRouteComparator.tsx`](src/components/TravelRouteComparator.tsx))**: Wrapped in `<MapsErrorBoundary>` and `<MapsLibraryLoader>` from `@googlemaps/react`, rendering `<gmp-map>` in [`src/components/RouteMapView.tsx`](src/components/RouteMapView.tsx), `<gmp-place-autocomplete>` in [`src/components/PlaceSearchInput.tsx`](src/components/PlaceSearchInput.tsx), and the synchronized SVG chart in [`src/components/ElevationProfileChart.tsx`](src/components/ElevationProfileChart.tsx).
 
-1. Create an API key in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
+### Core Implementation Snippet
+
+```tsx
+// src/app/layout.tsx
+export const dynamic = 'force-dynamic';
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  const apiKey = process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY'] ?? '';
+  return (
+    <html lang="en">
+      <body>
+        <MapsSetup
+          options={{
+            key: apiKey,
+            v: 'weekly',
+            solutionChannel: 'gmp_git_agentsamples_v1.0.0',
+          }}
+        />
+        {children}
+      </body>
+    </html>
+  );
+}
+```
+
+## Setup & Running Locally
+
+### 1. Obtain a Google Maps Platform API Key
+
+For zero-cost prototyping without setting up a billing account:
+1. Open the [Google Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account and accept the Maps Demo Project Terms.
+3. Generate and copy your Maps Demo Key.
+
+For production workloads:
+1. Create an API key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
 2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Elevation API**.
-3. Follow [Restricting an API Key](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0) and [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) to restrict keys by HTTP referrer / server IP and target APIs.
-4. Optionally configure a separate server-only `GOOGLE_MAPS_API_KEY` in `.env.local` for the Next.js Route Handlers (if omitted, Route Handlers fall back to `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`).
+3. Restrict your API key by HTTP referrer (for browser calls) or server IP (for `GOOGLE_MAPS_API_KEY`) and limit allowed APIs following [API Security Best Practices](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
-> **Billing Notice:** Using Google Maps Platform APIs in production may incur charges against your Google Cloud billing account. Subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
+### 2. Configure Environment Variables
 
-## Install, Typecheck, Build & Run
+```bash
+cp .env.example .env.local
+# Edit .env.local and set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=<your_api_key>
+```
+
+### 3. Install, Typecheck, Build, and Run
 
 ```bash
 npm install --no-audit --no-fund
@@ -43,40 +77,18 @@ npm run build
 npx next start --hostname 127.0.0.1 --port 3000
 ```
 
-## Architecture Summary & Core Implementation
+Then open `http://127.0.0.1:3000`.
 
-The Next.js App Router serves a Server Component entry ([`src/app/page.tsx`](src/app/page.tsx)) that passes the configured key into the client workspace ([`src/components/TravelComparatorApp.tsx`](src/components/TravelComparatorApp.tsx)), while four Route Handlers under `src/app/api/` act as a secure Backend-for-Frontend (BFF) so CORS-restricted REST calls never happen from the browser:
+## Compliance & Licensing Notice
 
-- `POST /api/places/search` — resolves seeded and text-searched Denver/Boulder locations via `places:searchText`.
-- `POST /api/places/autocomplete` — proxies `places:autocomplete` biased to the Front Range corridor.
-- `POST /api/routes/compute` — proxies Routes API v2 `computeRoutes` with `X-Goog-FieldMask`, modifiers, and `FUEL_EFFICIENT` eco-friendly routing.
-- `POST /api/elevation/profile` — downsamples long polylines safely below the 512-point limit and queries the Elevation API for 64 samples.
+- **Terms of Service & Pricing:** Usage of Google Maps Platform APIs and SDKs is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and may incur charges against your Google Cloud billing account when moving beyond free prototype limits. Walking and cycling directions are beta features; Eco-Friendly (`FUEL_EFFICIENT`) routing is a Preview feature — review [Google Cloud Launch Stages](https://cloud.google.com/terms/launch-stages?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- **License Scope:** Any Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only those Google-sourced snippets, not the entire project output. You are responsible for reviewing, restricting API keys, and testing for security and compliance.
 
-```tsx
-// Core Map & Synchronized AdvancedMarker + PlaceAutocompleteElement pattern
-<Map
-  mapId="DEMO_MAP_ID"
-  internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-  defaultCenter={{ lat: 39.884, lng: -105.135 }}
-  defaultZoom={11}
-  gestureHandling="greedy"
->
-  <AdvancedMarker position={origin.location}>
-    <Pin background="#0f766e" borderColor="#ffffff" glyphColor="#ffffff" glyphText="A" />
-  </AdvancedMarker>
-  <AdvancedMarker position={destination.location}>
-    <Pin background="#dc2626" borderColor="#ffffff" glyphColor="#ffffff" glyphText="B" />
-  </AdvancedMarker>
-  {hoveredPoint && (
-    <AdvancedMarker position={{ lat: hoveredPoint.lat, lng: hoveredPoint.lng }} />
-  )}
-</Map>
-```
-
-## Other Stack Implementations
+## Other Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/) *(current implementation)*
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)

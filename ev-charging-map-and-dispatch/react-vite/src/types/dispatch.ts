@@ -1,74 +1,66 @@
 export type ProviderCategory = 'ev_charging' | 'auto_repair';
-
 export type CategoryFilter = 'all' | ProviderCategory;
 
-export type RadiusKm = 5 | 10 | 15;
-
-export interface LatLngLiteral {
-  lat: number;
-  lng: number;
-}
-
 export interface EvConnectorSummary {
-  type: string;
-  label: string;
+  typeLabel: string;
   count: number;
   availableCount: number | null;
   outOfServiceCount: number | null;
-  maxChargeRateKw: number | null;
+  maxChargeRateKw: number;
 }
 
-export interface OpeningStatus {
-  state: 'open_24h' | 'open' | 'closed' | 'unknown';
-  label: string;
+export interface EvSummary {
+  totalConnectors: number;
+  totalAvailable: number | null;
+  maxKw: number;
+  connectors: EvConnectorSummary[];
+}
+
+export interface OpenStatusSummary {
+  isOpen: boolean | null;
+  badgeText: string;
   todayHours: string | null;
 }
 
-export interface DispatchProvider {
+export interface ProviderItem {
   id: string;
   name: string;
-  category: ProviderCategory;
   address: string;
-  location: LatLngLiteral;
+  location: google.maps.LatLngLiteral;
+  category: ProviderCategory;
+  primaryType: string | null;
   rating: number | null;
   userRatingCount: number | null;
   phoneNumber: string | null;
   googleMapsUri: string | null;
-  primaryType: string | null;
-  openingStatus: OpeningStatus;
-  weekdayDescriptions: string[];
-  evTotalConnectors: number | null;
-  evAvailableConnectors: number | null;
-  evMaxKw: number | null;
-  evConnectors: EvConnectorSummary[];
-  /** Driving distance in meters from RouteMatrix (or null before ranking) */
+  openStatus: OpenStatusSummary;
+  evSummary: EvSummary | null;
   distanceMeters: number | null;
-  /** Driving duration in seconds from RouteMatrix (or null before ranking) */
-  durationSeconds: number | null;
-  /** Formatted driving distance text */
-  distanceText: string | null;
-  /** Formatted driving ETA text */
-  durationText: string | null;
-  /** Straight-line distance fallback in meters */
+  durationMillis: number | null;
   straightLineMeters: number;
+  placeRef: google.maps.places.Place;
 }
 
-export interface RouteStepSummary {
-  instruction: string;
+export interface RouteStepItem {
+  index: number;
+  instructions: string;
   maneuver: string | null;
-  distanceText: string;
+  distanceMeters: number;
   durationText: string;
 }
 
-export interface ActiveDispatchRoute {
+export interface ActiveRouteInfo {
   providerId: string;
   providerName: string;
   providerCategory: ProviderCategory;
+  providerAddress: string;
+  googleMapsUri: string | null;
   distanceMeters: number;
-  durationSeconds: number;
+  durationMillis: number;
   distanceText: string;
   durationText: string;
-  path: LatLngLiteral[];
+  steps: RouteStepItem[];
+  path: google.maps.LatLngLiteral[];
   viewport: google.maps.LatLngBounds | null;
-  steps: RouteStepSummary[];
+  routeInstance: google.maps.routes.Route;
 }

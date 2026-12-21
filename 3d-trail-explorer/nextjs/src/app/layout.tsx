@@ -1,20 +1,29 @@
 import type { Metadata } from 'next';
+import { MapsSetup } from '@googlemaps/react';
+import type { ReactNode } from 'react';
 import './globals.css';
 
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
-  title: 'Lake Tahoe 3D Trail Explorer | Photorealistic 3D Maps & Camera Tour',
+  title: 'Lake Tahoe 3D Trail Explorer | Photorealistic 3D Map & Camera Tour',
   description:
-    'Interactive Photorealistic 3D terrain storytelling and hiking trail explorer in Lake Tahoe powered by Google Maps Platform 3D Maps, Places API (New), and Elevation API.',
+    'Interactive Photorealistic 3D trail explorer and guided camera tour across Emerald Bay, Lake Tahoe using Google Maps Platform.',
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: { children: ReactNode }) {
+  const apiKey = process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY'] ?? '';
+
   return (
-    <html lang="en" className="dark h-full">
-      <body className="h-full bg-slate-950 text-slate-100 antialiased selection:bg-red-500/30 selection:text-white">
+    <html lang="en">
+      <body>
+        <MapsSetup
+          options={{
+            key: apiKey,
+            v: 'weekly',
+            solutionChannel: 'gmp_git_agentsamples_v1.0.0',
+          }}
+        />
         {children}
       </body>
     </html>

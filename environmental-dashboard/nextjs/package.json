@@ -2,26 +2,25 @@
   "name": "environmental-dashboard-nextjs",
   "version": "1.0.0",
   "private": true,
-  "description": "Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard built with Next.js App Router, TypeScript, @vis.gl/react-google-maps, and Google Maps Platform environmental APIs.",
+  "description": "Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard built with Next.js App Router, React 19, @googlemaps/react, and Google Maps Platform environmental APIs.",
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 3000",
+    "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1 --port 3000",
-    "typecheck": "tsc --noEmit",
-    "lint": "next lint"
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@vis.gl/react-google-maps": "^1.10.2",
-    "lucide-react": "^0.511.0",
-    "next": "^15.5.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "@googlemaps/react": "^1.0.0",
+    "lucide-react": "^1.94.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/google.maps": "^3.58.1",
-    "@types/node": "^22.15.0",
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
-    "typescript": "^5.8.3"
+    "@types/google.maps": "^3.67.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3"
   }
 }

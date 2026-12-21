@@ -1,72 +1,111 @@
-# Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
+# Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router — Next.js App Router + TypeScript (`@googlemaps/react` + Route Handlers)
 
-Built with **`@vis.gl/react-google-maps`** (`<APIProvider>`, `<Map>`, `<AdvancedMarker>`, `<Pin>`, `<InfoWindow>`), **`deck.gl` `HeatmapLayer` via `GoogleMapsOverlay`**, **`PlaceAutocompleteElement` (`gmp-select`)**, **`geometry.poly` / `geometry.encoding`**, and Next.js App Router **`/api/*` Route Handlers** proxying **Places API (New)**, **Routes API v2**, **Geocoding API**, **Elevation API**, and **Weather API**.
+A civic flood and storm hazard monitor, incident reporter, and emergency shelter router set in Miami, with standalone implementations in 8 web frameworks. Use it as a starting point for public-safety portals that combine live hazard tracking with citizen reporting and evacuation guidance.
+
+Built on **Next.js App Router (React 19+)**, **`@googlemaps/react`** (`<MapsSetup>`, `<MapsLibraryLoader>`, `<gmp-map>`), **`deck.gl` (`HeatmapLayer` via `GoogleMapsOverlay` with graceful Canvas 2D fallback)**, **`AdvancedMarkerElement`**, **`PinElement`**, **`Polygon`**, **`Polyline`**, **`InfoWindow`**, **`geometry.poly` / `geometry.encoding`**, and **Next.js Route Handler BFF proxies** for **Places API (New)**, **Routes API v2**, **Geocoding API**, **Elevation API**, and **Weather API**.
+
+## Highlights
+
+- View a heat map of reported storm and flooding incidents alongside active flood-hazard zones.
+- Click anywhere on the map to submit a geotagged incident report automatically filled with street address, elevation, and live wind and precipitation conditions.
+- Search nearby hospitals and community centers to locate safe shelters.
+- Calculate an evacuation route that avoids active flood-hazard zones.
 
 ## Architecture Summary
 
-- **Interactive Vector Map & Heatmap (`src/components/HazardMapCanvas.tsx`, `src/components/DeckGlHeatmapOverlay.tsx`)**: Renders a Miami-centered (`25.7743, -80.1937`, zoom `13`) 2D vector Google Map (`mapId="DEMO_MAP_ID"`, `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`) overlaid with a WebGL2 `deck.gl` `HeatmapLayer` via `GoogleMapsOverlay` (including a graceful 2D circle fallback when WebGL2 is unavailable in headless environments) and active flood-hazard `Polygon` zones.
-- **Parallel Incident Enrichment (`src/components/StormWatchDashboard.tsx`)**: Clicking the map or selecting an address via `PlaceAutocompleteElement` (`src/components/PlaceAutocompleteBox.tsx`) drops an `AdvancedMarker` origin pin and triggers parallel BFF requests to `/api/geocode/reverse`, `/api/elevation`, and `/api/weather/current`. Submitted civic reports dynamically append to the `HeatmapLayer`.
-- **Flood-Avoidance Evacuation Routing (`src/lib/flood-routing.ts`)**: Searches nearby Miami hospitals and community centers via `/api/places/search` (`places.googleapis.com/v1/places:searchText`), renders them with `<Pin>` `<AdvancedMarker>` pins, computes routes via `/api/routes/compute` (`routes.googleapis.com/directions/v2:computeRoutes`), inspects polyline intersections against flood polygons with `google.maps.geometry.poly.containsLocation`, and injects safe perimeter `via: true` waypoints when needed.
+- **Frontend (`src/components/HazardPortalShell.tsx`, `src/components/HazardMapCanvas.tsx`):**
+  - Root layout ([`src/app/layout.tsx`](src/app/layout.tsx)) uses `export const dynamic = 'force-dynamic'` and runtime `process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY']` to configure self-closing `<MapsSetup options={{ key, v: 'weekly', solutionChannel: 'gmp_git_agentsamples_v1.0.0' }} />`.
+  - [`HazardMapCanvas`](src/components/HazardMapCanvas.tsx) wraps `<gmp-map mapId="DEMO_MAP_ID" internalUsageAttributionIds={ATTRIBUTION_IDS}>` inside `<MapsErrorBoundary>` and `<MapsLibraryLoader>`, attaches `deck.gl` `GoogleMapsOverlay` + `HeatmapLayer` (falling back gracefully to an HTML5 2D Canvas `OverlayView` when WebGL2 is unavailable), renders active flood-hazard `Polygon` zones, shelter `AdvancedMarkerElement` pins (`PinElement`), and high-contrast evacuation `Polyline` paths.
+- **Backend-for-Frontend Route Handlers (`src/app/api/*`):**
+  - `POST /api/places/search` ([`src/app/api/places/search/route.ts`](src/app/api/places/search/route.ts)) — Proxies Places API (New) `places:searchText` with `X-Goog-Api-Key` and `X-Goog-FieldMask`.
+  - `POST /api/routes/compute` ([`src/app/api/routes/compute/route.ts`](src/app/api/routes/compute/route.ts)) — Proxies Routes API v2 `directions/v2:computeRoutes` (supporting `via: true` perimeter bypass waypoints) with explicit `X-Goog-FieldMask`.
+  - `GET /api/geocode/reverse` ([`src/app/api/geocode/reverse/route.ts`](src/app/api/geocode/reverse/route.ts)) — Proxies Geocoding API reverse geocoding.
+  - `GET /api/elevation` ([`src/app/api/elevation/route.ts`](src/app/api/elevation/route.ts)) — Proxies Elevation API terrain elevation lookup.
+  - `GET /api/weather/current` ([`src/app/api/weather/current/route.ts`](src/app/api/weather/current/route.ts)) — Proxies Weather API v1 `currentConditions:lookup`.
 
-### Core Implementation Snippet (`DeckGlHeatmapOverlay` + `GoogleMapsOverlay`)
+### Core Implementation Snippet
 
 ```tsx
-const overlay = new GoogleMapsOverlay({ interleaved: false, layers: [] });
-overlay.setMap(map);
-overlay.setProps({
-  layers: [
-    new HeatmapLayer<HazardIncident>({
-      id: 'miami-hazard-heatmap',
-      data: incidents,
-      getPosition: (d) => [d.lng, d.lat],
-      getWeight: (d) => d.weight,
-      radiusPixels: 48,
-    }),
-  ],
-});
+// src/app/layout.tsx
+import { MapsSetup } from '@googlemaps/react';
+
+export const dynamic = 'force-dynamic';
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const apiKey = process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY'] ?? '';
+  return (
+    <html lang="en">
+      <body>
+        <MapsSetup
+          options={{
+            key: apiKey,
+            v: 'weekly',
+            solutionChannel: 'gmp_git_agentsamples_v1.0.0',
+          }}
+        />
+        {children}
+      </body>
+    </html>
+  );
+}
 ```
 
-## Quickstart & API Key Setup
+## Getting Started
 
-1. **Obtain an API Key (Free Prototyping with Maps Demo Key):**
-   - Open [Google Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) and sign in with a Google account (no billing setup required for prototyping).
-   - Accept the Maps Demo Project Terms and copy the generated key.
-   - Alternatively, for production, create and restrict a key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0) following the [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, **Geocoding API**, **Elevation API**, and **Weather API**.
+### 1. Obtain a Google Maps Platform API Key
 
-2. **Configure Environment Variables:**
-   ```bash
-   cp .env.example .env.local
-   # Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY in .env.local
-   ```
+**Option A — Free Maps Demo Key (Prototyping, No Credit Card Needed):**
+1. Visit the [Google Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account and accept the Maps Demo Project Terms.
+3. Generate and copy your Demo Key (subject to daily quota limits; not for production).
 
-3. **Install, Typecheck, Build & Start:**
-   ```bash
-   npm install --no-audit --no-fund
-   npx tsc --noEmit
-   npm run build
-   npx next start --hostname 127.0.0.1 --port 3000
-   ```
+**Option B — Production Google Cloud Key:**
+1. Create or select a project in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Enable: **Maps JavaScript API**, **Places API (New)**, **Routes API**, **Geocoding API**, **Elevation API**, and **Weather API**.
+3. Restrict your key by HTTP referrer (client) or IP address (server) and limit enabled APIs per [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Restricting API Keys](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
-## Google Maps Platform Documentation
+### 2. Configure Environment & Run
 
-- [Maps JavaScript API Overview](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) Text Search](https://developers.google.com/maps/documentation/places/web-service/text-search?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Routes API Compute Routes](https://developers.google.com/maps/documentation/routes/compute_route_directions?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Geocoding API Overview](https://developers.google.com/maps/documentation/geocoding/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Elevation API Overview](https://developers.google.com/maps/documentation/elevation/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Weather API Overview](https://developers.google.com/maps/documentation/weather/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
+```bash
+cp .env.example .env.local
+# Edit .env.local and set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=<your-key>
 
-## Other Stack Implementations
+npm install --no-audit --no-fund
+npx tsc --noEmit
+npm run build
+npx next start --hostname 127.0.0.1 --port 3000
+```
+
+Then open `http://127.0.0.1:3000` in your browser.
+
+## Key Files
+
+- [`src/app/layout.tsx`](src/app/layout.tsx) — Dynamic root layout with `<MapsSetup>`
+- [`src/app/page.tsx`](src/app/page.tsx) — Entry page checking runtime key presence
+- [`src/components/HazardPortalShell.tsx`](src/components/HazardPortalShell.tsx) — Main portal state, parallel telemetry lookups, and flood-bypass route orchestration
+- [`src/components/HazardMapCanvas.tsx`](src/components/HazardMapCanvas.tsx) — `<gmp-map>`, `deck.gl` `HeatmapLayer` / Canvas fallback, flood polygons, `AdvancedMarkerElement`, and `Polyline`
+- [`src/components/CivicControlSidebar.tsx`](src/components/CivicControlSidebar.tsx) — Incident reporter, route summary, and shelter list UI
+- [`src/lib/geo-avoidance.ts`](src/lib/geo-avoidance.ts) — Polygon intersection checks and perimeter via-waypoint detour generator
+- [`src/lib/miami-hazards.ts`](src/lib/miami-hazards.ts) — Miami flood-hazard zones and baseline incident density dataset
+
+## Other Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/) *(current implementation)*
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/)
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Compliance & Licensing Notice
+
+- **Terms of Service:** Use of Google Maps Platform APIs and SDKs in this sample is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), [Maps Service Specific Terms](https://cloud.google.com/maps-platform/terms/maps-service-terms?utm_campaign=gmp_git_agentsamples_v1.0.0), and [Acceptable Use Policy](https://cloud.google.com/maps-platform/terms/aup?utm_campaign=gmp_git_agentsamples_v1.0.0), including [Prohibited Territories](https://cloud.google.com/maps-platform/terms/maps-prohibited-territories?utm_campaign=gmp_git_agentsamples_v1.0.0) and [EEA Terms](https://cloud.google.com/terms/maps-platform/eea?utm_campaign=gmp_git_agentsamples_v1.0.0) where applicable.
+- **Civic Planning Disclaimer:** This application is a sample/prototyping portal for situational awareness and civic planning only. It must not be used for life-safety emergency dispatch; always follow official local emergency management orders.
+- **Billing Notice:** Using Google Maps Platform services in production may incur costs against your Google Cloud billing account.
+- **License Scope:** Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output. You are responsible for reviewing and testing the application for security and Terms of Service compliance.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

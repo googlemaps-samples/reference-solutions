@@ -1,35 +1,44 @@
-# Agent Instructions — Field Workforce Geofenced Attendance & Site Audit Router (Next.js)
+# AGENTS.md — Coding Agent Guidelines
 
-This repository implements a modern, zero-deprecation Google Maps Platform application using **Next.js App Router + TypeScript + `@vis.gl/react-google-maps`**.
+This standalone Next.js App Router + TypeScript sample implements **Field Workforce Geofenced Attendance & Site Audit Router** using modern, non-deprecated Google Maps Platform APIs and `@googlemaps/react` on React 19+.
 
 ## Modern Google Maps Platform APIs Used
 
-- **`@vis.gl/react-google-maps`** (`<APIProvider>`, `<Map>`, `<AdvancedMarker>`, `<Pin>`, `<InfoWindow>`, `<Polygon>`, `<Polyline>`, `useMap`, `useMapsLibrary`)
-- **Map Initialization:** `mapId="DEMO_MAP_ID"` and `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` on `<Map>`
-- **Markers:** `AdvancedMarkerElement` via `<AdvancedMarker>` and `<Pin glyphText={...} />`
-- **Drawing & Geofencing:** `terra-draw` + `terra-draw-google-maps-adapter` (`TerraDrawGoogleMapsAdapter`, `TerraDrawPolygonMode`, `TerraDrawSelectMode`) and `google.maps.geometry.poly.containsLocation`
-- **Places API (New):**
-  - Client-side imperative `PlaceAutocompleteElement` mounted via `useRef` + `useEffect` listening to `gmp-select` (`event.placePrediction.toPlace()` + `place.fetchFields(...)`)
-  - Server-side `POST /api/places/search` proxying `https://places.googleapis.com/v1/places:searchText` with `X-Goog-Api-Key` and `X-Goog-FieldMask`
-- **Routes API (v2):**
-  - Server-side `POST /api/routes/compute` proxying `https://routes.googleapis.com/directions/v2:computeRoutes` with `optimizeWaypointOrder: true`, `routingPreference: 'TRAFFIC_AWARE'`, `X-Goog-Api-Key`, and `X-Goog-FieldMask`
-- **Geocoding API (v4):**
-  - Server-side `GET /api/geocode/reverse` proxying `https://geocode.googleapis.com/v4/geocode/location/{lat},{lng}` with `X-Goog-Api-Key` and `X-Goog-FieldMask`
+- **`@googlemaps/react`** (`MapsSetup`, `MapsLibraryLoader`, `useMapsLibraries`) with `v: 'weekly'` and `solutionChannel: 'gmp_git_agentsamples_v1.0.0'`
+- **Web Components**: `<gmp-map mapId="DEMO_MAP_ID" internalUsageAttributionIds={ATTRIBUTION_IDS}>` and `<gmp-advanced-marker>` (`AdvancedMarkerElement`) with `gmpClickable`, `gmpDraggable`, `ongmp-click`, and `ongmp-dragend`
+- **Usage Attribution ID**: `gmp_git_agentsamples_v1.0.0` (must remain configured on `<MapsSetup>` and `<gmp-map>`)
+- **Geometry & Overlays**: `google.maps.geometry.poly.containsLocation`, `google.maps.geometry.encoding`, `google.maps.Polygon`, `google.maps.Polyline`, `google.maps.InfoWindow`
+- **Drawing**: `terra-draw` (`TerraDraw`, `TerraDrawPolygonMode`, `TerraDrawSelectMode`) + `terra-draw-google-maps-adapter` (`TerraDrawGoogleMapsAdapter`)
+- **Places API (New)**: `POST /api/places/search` -> `places.googleapis.com/v1/places:searchText` (with `Place.searchByText` fallback)
+- **Routes API (v2)**: `POST /api/routes/compute` -> `routes.googleapis.com/directions/v2:computeRoutes` with `optimizeWaypointOrder: true` (with `Route.computeRoutes` fallback)
+- **Geocoding API (v4)**: `GET /api/geocode/reverse` -> `geocode.googleapis.com/v4/geocode/location/{lat},{lng}` (with `Geocoder` fallback)
 
-## Strictly Prohibited Legacy APIs & Patterns
+## Key Implementation Files
 
-Future coding agents **MUST NEVER** introduce any of the following deprecated APIs or insecure patterns:
+- [`app/page.tsx`](app/page.tsx) — `force-dynamic` entry point reading `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` at runtime
+- [`app/layout.tsx`](app/layout.tsx) — Root HTML layout and metadata
+- [`app/globals.css`](app/globals.css) — Viewport-locked split-screen layout and responsive styling
+- [`components/MapsClientSetup.tsx`](components/MapsClientSetup.tsx) — Self-closing `<MapsSetup>` loader configuration
+- [`components/MapsErrorBoundary.tsx`](components/MapsErrorBoundary.tsx) — React ErrorBoundary with retry around `<MapsLibraryLoader>`
+- [`components/FieldOperationsWorkspace.tsx`](components/FieldOperationsWorkspace.tsx) — Main map, Terra Draw polygon controls, geofence containment check, reverse geocoding, and multi-stop audit router UI
+- [`lib/austin-data.ts`](lib/austin-data.ts) — Pre-seeded Austin geofence polygons, worker GPS presets, and formatting helpers
+- [`app/api/places/search/route.ts`](app/api/places/search/route.ts) — Server-side Places API (New) proxy
+- [`app/api/routes/compute/route.ts`](app/api/routes/compute/route.ts) — Server-side Routes API (v2) proxy
+- [`app/api/geocode/reverse/route.ts`](app/api/geocode/reverse/route.ts) — Server-side Geocoding API (v4) proxy
+- [`next.config.ts`](next.config.ts) — Security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`)
 
-1. **NEVER** use `google.maps.Marker` or `<Marker>` — always use `AdvancedMarkerElement` / `<AdvancedMarker>`.
-2. **NEVER** use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` — always use `PlaceAutocompleteElement` (`gmp-select`), `Place.searchByText`, or `places.googleapis.com/v1/places:searchText`.
-3. **NEVER** listen to retired `gmp-placeselect` — always listen to `gmp-select`.
-4. **NEVER** use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` — always use `Route.computeRoutes` or Routes API v2 REST via `/api/routes/compute`.
-5. **NEVER** use `google.maps.drawing` or `google.maps.visualization.HeatmapLayer` — always use Terra Draw for drawing and deck.gl for heatmaps.
-6. **NEVER** use `PinElement.element` or `PinElement.glyph` — pass `PinElement` directly and use `glyphText` / `glyphSrc`.
-7. **NEVER** install banned wrappers (`google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, `@googlemaps/extended-component-library`).
-8. **NEVER** call Google Maps REST APIs (`places.googleapis.com`, `routes.googleapis.com`, `geocode.googleapis.com`) directly from browser `fetch()` — always route through Next.js Route Handlers under `src/app/api/`.
-9. **NEVER** hardcode API keys or use `innerHTML` / `dangerouslySetInnerHTML`.
-10. **NEVER** omit `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` or `mapId="DEMO_MAP_ID"`.
+## Strict Prohibitions for Future Agents
+
+NEVER introduce any of the following deprecated, disabled, or banned APIs or patterns:
+
+1. **NEVER** use `google.maps.Marker` — always use `AdvancedMarkerElement` / `<gmp-advanced-marker>`.
+2. **NEVER** use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` — always use `Place.searchByText`, `Place.searchNearby`, `PlaceAutocompleteElement` (`gmp-select`), or Places API (New) REST endpoints via server Route Handlers.
+3. **NEVER** use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` — always use `Route.computeRoutes` or Routes API v2 REST endpoints via server Route Handlers.
+4. **NEVER** use `google.maps.drawing` or `google.maps.visualization.HeatmapLayer` — use `terra-draw` + `terra-draw-google-maps-adapter` for drawing.
+5. **NEVER** install or import `@vis.gl/react-google-maps`, `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
+6. **NEVER** call `places.googleapis.com`, `routes.googleapis.com`, or `geocode.googleapis.com` directly from client-side `fetch()`; always route through Next.js Route Handlers (`/api/...`) or use Maps JS SDK libraries.
+7. **NEVER** hardcode API keys or use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`.
+8. **NEVER** add `output: 'export'` or `output: 'standalone'` to [`next.config.ts`](next.config.ts).
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -37,20 +46,20 @@ Future coding agents **MUST NEVER** introduce any of the following deprecated AP
 ## Quick Reference Metadata (Auto-Extracted)
 
 - **Solution:** `driving-and-geofencing` — Field Workforce Geofenced Attendance & Site Audit Router (Logistics, Dispatch & Tracking)
-- **Framework:** `nextjs` (Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers))
+- **Framework:** `nextjs` (Next.js App Router + TypeScript (@googlemaps/react + Route Handlers))
 - **Transport Mode:** Full-Stack Server BFF
 - **API Key Tier:** Maps Demo Key supported (prototyping only)
 - **Environment Variable:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` in `.env.local`
-- **Detected JS Libraries:** `geometry`, `marker`, `places`
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Geo Libraries:** `terra-draw`
 - **Server `/api/*` Proxy Routes:** `/api/geocode/reverse`, `/api/places/search`, `/api/routes/compute`
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/components/GeofenceMapCanvas.tsx`](./src/components/GeofenceMapCanvas.tsx)
-- **Places, Routes & Geo Services:** [`src/components/AttendanceAuditWorkspace.tsx`](./src/components/AttendanceAuditWorkspace.tsx), [`src/components/OperationsSidebar.tsx`](./src/components/OperationsSidebar.tsx)
-- **Backend API Proxy:** [`src/app/api/geocode/reverse/route.ts`](./src/app/api/geocode/reverse/route.ts), [`src/app/api/places/search/route.ts`](./src/app/api/places/search/route.ts), [`src/app/api/routes/compute/route.ts`](./src/app/api/routes/compute/route.ts)
-- **App Entry & Config:** [`next.config.ts`](./next.config.ts), [`src/app/page.tsx`](./src/app/page.tsx)
+- **Map & Markers:** [`components/FieldOperationsWorkspace.tsx`](./components/FieldOperationsWorkspace.tsx)
+- **Places, Routes & Geo Services:** [`components/FieldOperationsWorkspace.tsx`](./components/FieldOperationsWorkspace.tsx)
+- **Backend API Proxy:** [`app/api/geocode/reverse/route.ts`](./app/api/geocode/reverse/route.ts), [`app/api/places/search/route.ts`](./app/api/places/search/route.ts), [`app/api/routes/compute/route.ts`](./app/api/routes/compute/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./app/page.tsx), [`next.config.ts`](./next.config.ts)
 
 ### Verified Commands
 
@@ -69,5 +78,5 @@ npx next start --hostname 127.0.0.1 --port 4173
 
 - **Parent Solution:** [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../verification_report.md`](../verification_report.md)
 - **Catalog Routers:** [`../../AGENTS.md`](../../AGENTS.md) · [`../../BY_API.md`](../../BY_API.md) · [`../../BY_FRAMEWORK.md`](../../BY_FRAMEWORK.md) · [`../../INDEX.md`](../../INDEX.md)
-- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
+- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`react18-vite`](../react18-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
 <!-- END GMP-AGENT-REFERENCE -->

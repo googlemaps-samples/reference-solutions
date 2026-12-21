@@ -22,21 +22,30 @@ Jump directly to the verified source files for your target stack:
 - **Backend API Proxy:** [`server.mjs`](./static-vanilla-js/server.mjs)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
-- **Transport:** Client + Local Proxy (Vite Middleware) | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1010x596) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
-- **Detected JS Libraries:** `maps`, `marker`, `places`, `routes`, `streetView`
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
+- **Transport:** Client + Local Proxy (Vite Middleware) | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1020x596) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
+- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
 - **Actual `/api/*` Proxy Routes:** `/api/timezone`
 - **Map & Markers:** [`src/components/MapWorkspace.tsx`](./react-vite/src/components/MapWorkspace.tsx), [`src/components/StreetViewPanel.tsx`](./react-vite/src/components/StreetViewPanel.tsx)
-- **Places, Routes & Geo Services:** [`src/components/DestinationHeader.tsx`](./react-vite/src/components/DestinationHeader.tsx), [`src/services/placesService.ts`](./react-vite/src/services/placesService.ts), [`src/services/routesService.ts`](./react-vite/src/services/routesService.ts), [`src/services/timezoneService.ts`](./react-vite/src/services/timezoneService.ts)
+- **Places, Routes & Geo Services:** [`src/components/HeaderBar.tsx`](./react-vite/src/components/HeaderBar.tsx), [`src/services/timezoneService.ts`](./react-vite/src/services/timezoneService.ts)
 - **Backend API Proxy:** [`vite.config.ts`](./react-vite/vite.config.ts)
 - **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx)
 
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
-- **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1020x587) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
-- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `streetView`
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client + Local Proxy (Vite Middleware) | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1020x596) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
+- **Actual `/api/*` Proxy Routes:** `/api/timezone`
+- **Map & Markers:** [`src/components/MapWorkspace.tsx`](./react18-vite/src/components/MapWorkspace.tsx), [`src/components/StreetViewPanel.tsx`](./react18-vite/src/components/StreetViewPanel.tsx)
+- **Places, Routes & Geo Services:** [`src/components/TopHeader.tsx`](./react18-vite/src/components/TopHeader.tsx), [`src/services/placesService.ts`](./react18-vite/src/services/placesService.ts), [`src/services/routesService.ts`](./react18-vite/src/services/routesService.ts), [`src/services/timezoneService.ts`](./react18-vite/src/services/timezoneService.ts)
+- **Backend API Proxy:** [`vite.config.ts`](./react18-vite/vite.config.ts)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
+- **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1020x612) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
+- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
 - **Actual `/api/*` Proxy Routes:** `/api/places/details`, `/api/places/nearby`, `/api/places/photo`, `/api/places/search`, `/api/routes/compute`, `/api/timezone`
-- **Map & Markers:** [`components/StreetViewPanel.tsx`](./nextjs/components/StreetViewPanel.tsx), [`components/TripMap.tsx`](./nextjs/components/TripMap.tsx)
-- **Places, Routes & Geo Services:** [`components/DestinationSearch.tsx`](./nextjs/components/DestinationSearch.tsx), [`components/ItineraryWorkspace.tsx`](./nextjs/components/ItineraryWorkspace.tsx)
+- **Map & Markers:** [`components/MapAndStreetViewWorkspace.tsx`](./nextjs/components/MapAndStreetViewWorkspace.tsx)
+- **Places, Routes & Geo Services:** [`components/DestinationSearchBar.tsx`](./nextjs/components/DestinationSearchBar.tsx), [`lib/maps-client.ts`](./nextjs/lib/maps-client.ts)
 - **Backend API Proxy:** [`app/api/places/details/route.ts`](./nextjs/app/api/places/details/route.ts), [`app/api/places/nearby/route.ts`](./nextjs/app/api/places/nearby/route.ts), [`app/api/places/photo/route.ts`](./nextjs/app/api/places/photo/route.ts), [`app/api/places/search/route.ts`](./nextjs/app/api/places/search/route.ts), [`app/api/routes/compute/route.ts`](./nextjs/app/api/routes/compute/route.ts), [`app/api/timezone/route.ts`](./nextjs/app/api/timezone/route.ts)
 - **App Entry & Config:** [`app/page.tsx`](./nextjs/app/page.tsx), [`next.config.ts`](./nextjs/next.config.ts)
 

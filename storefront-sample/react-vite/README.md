@@ -1,89 +1,95 @@
-# React + Vite + TypeScript (`@vis.gl/react-google-maps`) — `AdvancedMarkerElement`, `Place.searchByText`, `PlaceAutocompleteElement`, `Route.computeRoutes` & `StreetViewPanorama` — Single-Venue Storefront, Booking & Get Directions Hub
+# Single-Venue Storefront, Booking & Get Directions Hub — React 19 + Vite + TypeScript (`@googlemaps/react`)
 
-A standalone, modern appointment-booking, storefront, and multimodal directions hub for a multi-specialty dental clinic in San Francisco, built with **React 19**, **Vite**, **TypeScript**, and the official **`@vis.gl/react-google-maps`** SDK.
+A storefront, appointment-booking, and directions app for a dental clinic in San Francisco, built with **React 19 + Vite + TypeScript (`@googlemaps/react`)** using **`<gmp-map>`**, **`AdvancedMarkerElement`** (`<gmp-advanced-marker>`), **`PlaceAutocompleteElement`** (`<gmp-place-autocomplete>`), **`Place.searchByText`**, **`Route.computeRoutes`**, **`Circle`**, and **`StreetViewPanorama`**. Use it as a starting point for single-location business pages that help visitors inspect a venue, plan their trip, and book a visit.
 
-## Architecture Summary
+## Highlights
 
-All Google Maps Platform requests are executed natively through the Maps JavaScript SDK libraries loaded via `<APIProvider>` (avoiding client-side CORS failures and deprecated callback services):
+- View the clinic on an interactive 2D Google Map (`<gmp-map mapId="DEMO_MAP_ID">`) alongside its toggleable 3.5 km local home-visit service area (`google.maps.Circle`).
+- Preview the building entrance with a synchronized Street View toggle (`StreetViewService` + `StreetViewPanorama` oriented via `spherical.computeHeading`).
+- Browse live business details including ratings, reviews, opening hours, timezone-aware open-now status, and attributed photos via **Places API (New)** (`Place.searchByText`).
+- Enter a starting address in the pre-seeded **Place Autocomplete** (`<gmp-place-autocomplete>`) to compare driving, transit, and walking routes with travel time and distance (`Route.computeRoutes`), then submit a non-PHI appointment booking request.
 
-- **Interactive 2D Map & Coverage Overlay (`maps` + `marker`):** Renders `<Map mapId="DEMO_MAP_ID" internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}>` with custom branded `<AdvancedMarker>` pins (`AdvancedMarkerElement`), interactive `<InfoWindow>` popups, and a toggleable 5,000 m `google.maps.Circle` home-visit coverage radius overlay.
-- **Live Storefront & Reviews (`places`):** Queries `Place.searchByText()` on load for a San Francisco dental clinic (`displayName`, `formattedAddress`, `location`, `rating`, `userRatingCount`, `regularOpeningHours`, `nationalPhoneNumber`, `websiteURI`, `photos`, `reviews`, `googleMapsURI`) and evaluates open/closed status cleanly from `regularOpeningHours.periods`.
-- **Origin Autocomplete (`places`):** Imperatively mounts `PlaceAutocompleteElement` (`<gmp-place-autocomplete>`) via `useRef` + `useEffect`, pre-seeded on load with `Ferry Building, San Francisco, CA`, listening to the modern `gmp-select` event (`placePrediction.toPlace().fetchFields(...)`).
-- **Multimodal Directions (`routes` + `core`):** Computes live **Driving**, **Transit**, and **Walking** routes via `Route.computeRoutes()`, drawing color-coded route polylines (`route.createPolylines()`), fitting map bounds (`LatLngBounds`), and displaying live travel duration and distance.
-- **Street View Entrance Preview (`streetView` + `geometry`):** Synchronized `StreetViewService.getPanorama()` + `StreetViewPanorama` split-view panel oriented toward the clinic entrance using `geometry.spherical.computeHeading()`.
-- **Appointment Booking:** Specialty selector, In-Clinic vs. Home Visit (5 km radius eligibility check) toggle, date/time slot picker, and instant confirmation banner.
-
-### Core Implementation Snippet
-
-```tsx
-// Imperative PlaceAutocompleteElement mount + gmp-select listener (no JSX prop stringification)
-const autocompleteEl = new placesLib.PlaceAutocompleteElement();
-autocompleteEl.setAttribute('internal-usage-attribution-ids', 'gmp_git_agentsamples_v1.0.0');
-autocompleteEl.includedRegionCodes = ['us'];
-autocompleteEl.locationBias = { center: DEFAULT_SF_CENTER, radius: 15000 };
-
-autocompleteEl.addEventListener('gmp-select', async (rawEvent: Event) => {
-  const event = rawEvent as google.maps.places.PlacePredictionSelectEvent;
-  const place = event.placePrediction.toPlace();
-  await place.fetchFields({ fields: ['id', 'displayName', 'formattedAddress', 'location'] });
-  // Update origin marker & recompute Route.computeRoutes(...)
-});
-```
-
-## Setup & Running Locally
+## Quickstart
 
 ### 1. Obtain a Google Maps Platform API Key
 
-**Option A — Free Zero-Billing Maps Demo Key (Prototyping Only):**
+**Option A — Free Maps Demo Key (Prototyping, No Billing Account Required):**
 1. Open the [Maps Demo Key portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card or Cloud project required).
-3. Accept the Maps Demo Project Terms and generate/reveal your key.
-4. Note: Demo keys have a daily reset limit and are not for production use.
+2. Sign in with any Google account and accept the Maps Demo Project Terms.
+3. Generate and copy your demo key (supports Maps JavaScript API, Places API (New), and Routes API with daily prototyping quotas; not for production use).
 
-**Option B — Production Google Cloud API Key:**
-1. Create a key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0) page.
+**Option B — Google Cloud Console Key (Production):**
+1. Create or select a project in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
 2. Enable **Maps JavaScript API**, **Places API (New)**, and **Routes API**.
-3. Restrict the key by HTTP referrer and allowed APIs following [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
+3. Follow the [API Key Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Add API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0) to restrict your key by HTTP referrer and designated APIs.
 
-### 2. Configure `.env.local`
+### 2. Configure Environment & Run Locally
 
 ```bash
 cp .env.example .env.local
-```
+# Edit .env.local and set VITE_GOOGLE_MAPS_API_KEY=<your-api-key>
 
-Edit `.env.local` and set:
-
-```env
-VITE_GOOGLE_MAPS_API_KEY=your_actual_key_here
-```
-
-### 3. Install, Typecheck, Build, and Preview
-
-```bash
 npm install --no-audit --no-fund
 npx tsc --noEmit
+npm run dev
+```
+
+To test the production build locally:
+
+```bash
 npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-For local hot-reloading development:
+## Architecture Summary
 
-```bash
-npm run dev
+- **Loader & Custom Element Registration**: [src/App.tsx](src/App.tsx) mounts a self-closing `<MapsSetup>` near the root with `v: 'weekly'` and `solutionChannel: 'gmp_git_agentsamples_v1.0.0'`, paired with [`MapsErrorBoundary`](src/components/MapsErrorBoundary.tsx) and `<MapsLibraryLoader>` loading `['core', 'maps', 'marker', 'places', 'routes', 'streetView', 'geometry']`.
+- **Storefront Data & Routing**: [src/components/StorefrontWorkspace.tsx](src/components/StorefrontWorkspace.tsx) queries live venue details once with `Place.searchByText`, computes San Francisco local open/closed status from `regularOpeningHours.periods` in [src/utils/openingHours.ts](src/utils/openingHours.ts) (avoiding beta-only `Place.isOpen()`), and calculates multi-modal routes with `Route.computeRoutes`.
+- **Interactive Map & Street View**: [src/components/StorefrontMapStage.tsx](src/components/StorefrontMapStage.tsx) renders `<gmp-map>` with `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`, custom `<gmp-advanced-marker>` pins for the clinic and origin, an imperative `Circle` overlay, `route.createPolylines()`, and a synchronized `StreetViewPanorama`.
+- **Origin Autocomplete & Booking**: [src/components/DirectionsPlannerCard.tsx](src/components/DirectionsPlannerCard.tsx) pre-seeds `<gmp-place-autocomplete>` with `'Ferry Building, San Francisco, CA'` and listens to `ongmp-select`, while [src/components/BookingFormCard.tsx](src/components/BookingFormCard.tsx) handles non-PHI appointment scheduling metadata.
+
+### Core Implementation Snippet
+
+```tsx
+<MapsSetup options={MAPS_OPTIONS} />
+<MapsErrorBoundary>
+  <MapsLibraryLoader libraries={REQUIRED_LIBRARIES} fallback={<MapLoadingShell />}>
+    <StorefrontWorkspace />
+  </MapsLibraryLoader>
+</MapsErrorBoundary>
 ```
 
-## Google Maps Platform Documentation
+```tsx
+<gmp-map
+  ref={mapElementRef}
+  center={CLINIC_DEFAULT_CENTER}
+  zoom={13}
+  mapId="DEMO_MAP_ID"
+  internalUsageAttributionIds={ATTRIBUTION_IDS}
+  style={{ width: '100%', height: '100%', display: 'block' }}
+>
+  <gmp-advanced-marker
+    position={stableClinicPosition}
+    title={clinicName}
+    gmpClickable
+    ongmp-click={handleClinicMarkerClick}
+  >
+    <div className="clinic-marker-pin">{clinicName}</div>
+  </gmp-advanced-marker>
+</gmp-map>
+```
 
-- [Maps JavaScript API Overview](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Advanced Markers](https://developers.google.com/maps/documentation/javascript/advanced-markers/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) — Place Class & PlaceAutocompleteElement](https://developers.google.com/maps/documentation/javascript/place-class?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Routes API — Route Class](https://developers.google.com/maps/documentation/javascript/routes?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Street View Service](https://developers.google.com/maps/documentation/javascript/streetview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+## Compliance & Licensing Notice
 
-## Other Standalone Samples
+- **Google Maps Platform Terms of Service**: Use of Google Maps Platform APIs and generated code is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), [Maps Service Specific Terms](https://cloud.google.com/maps-platform/terms/maps-service-terms?utm_campaign=gmp_git_agentsamples_v1.0.0), and [Acceptable Use Policy](https://cloud.google.com/maps-platform/terms/aup?utm_campaign=gmp_git_agentsamples_v1.0.0). Usage of Google Maps Platform services may incur costs against your Google Cloud billing account when moving beyond free prototyping quotas.
+- **No HIPAA / Sensitive Medical Records**: The appointment request form collects non-PHI scheduling metadata only and never sends medical records or patient health information to Google Maps Platform APIs.
+- **Apache 2.0 License Scope**: Google-sourced code snippets are provided "as-is" under the Apache 2.0 License (`https://www.apache.org/licenses/LICENSE-2.0`). This license covers only the Google-sourced snippets, not the full generated project output. Developers are responsible for review and testing to ensure security and compliance with relevant Terms of Service.
+
+## Related Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/) *(current implementation)*
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)

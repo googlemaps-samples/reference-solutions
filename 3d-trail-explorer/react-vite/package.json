@@ -1,25 +1,28 @@
 {
-  "name": "lake-tahoe-3d-trail-explorer",
+  "name": "lake-tahoe-3d-trail-explorer-react-vite",
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "description": "Photorealistic 3D Map Explorer, Camera Tour & 3D Trail Route in Lake Tahoe built with React 19, Vite, TypeScript, and @googlemaps/react.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview --host 127.0.0.1 --strictPort"
   },
   "dependencies": {
-    "@vis.gl/react-google-maps": "^1.10.2",
-    "lucide-react": "^0.511.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "@googlemaps/react": "^1.0.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/google.maps": "^3.60.0",
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
-    "@vitejs/plugin-react": "^4.4.1",
-    "typescript": "~5.8.2",
-    "vite": "^6.3.5"
+    "@types/google.maps": "^3.67.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
   }
 }

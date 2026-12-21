@@ -1,66 +1,71 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getServerGmpApiKey, missingKeyResponse, parseCoordinates, proxyGmpJson } from '@/lib/gmp-server';
+import { type NextRequest } from 'next/server';
+import {
+  forwardGoogleApiJson,
+  getServerGoogleMapsApiKey,
+  invalidCoordinatesResponse,
+  jsonResponse,
+  missingApiKeyResponse,
+  parseLatLng,
+} from '@/lib/server/google-maps';
 
-const SOLAR_FIELD_MASK =
-  'name,center,boundingBox,imageryDate,imageryQuality,postalCode,administrativeArea,regionCode,solarPotential';
+export const dynamic = 'force-dynamic';
+
+const ALLOWED_QUALITIES = new Set(['HIGH', 'MEDIUM', 'BASE']);
 
 export async function GET(request: NextRequest) {
-  const apiKey = getServerGmpApiKey();
+  const apiKey = getServerGoogleMapsApiKey();
   if (!apiKey) {
-    return missingKeyResponse();
+    return missingApiKeyResponse();
   }
 
-  const { searchParams } = new URL(request.url);
-  const coords = parseCoordinates(searchParams.get('lat'), searchParams.get('lng'));
+  const { searchParams } = request.nextUrl;
+  const coords = parseLatLng(searchParams.get('lat'), searchParams.get('lng'));
   if (!coords) {
-    return NextResponse.json(
-      { error: 'Valid lat and lng query parameters are required.' },
-      { status: 400 }
-    );
+    return invalidCoordinatesResponse();
   }
 
-  const upstreamUrl = new URL('https://solar.googleapis.com/v1/buildingInsights:findClosest');
+  const rawQuality = searchParams.get('requiredQuality') ?? 'MEDIUM';
+  const requiredQuality = ALLOWED_QUALITIES.has(rawQuality)
+    ? rawQuality
+    : 'MEDIUM';
+
+  const upstreamUrl = new URL(
+    'https://solar.googleapis.com/v1/buildingInsights:findClosest',
+  );
   upstreamUrl.searchParams.set('location.latitude', String(coords.lat));
   upstreamUrl.searchParams.set('location.longitude', String(coords.lng));
-  upstreamUrl.searchParams.set('requiredQuality', 'MEDIUM');
+  upstreamUrl.searchParams.set('requiredQuality', requiredQuality);
 
   try {
-    const upstreamRes = await proxyGmpJson({
-      url: upstreamUrl.toString(),
-      method: 'GET',
+    const { status, data } = await forwardGoogleApiJson(
+      upstreamUrl.toString(),
+      { method: 'GET' },
       apiKey,
-      fieldMask: SOLAR_FIELD_MASK,
-    });
+    );
 
-    const data = await upstreamRes.json();
-
-    if (upstreamRes.status === 404) {
-      return NextResponse.json(
+    if (status === 404) {
+      return jsonResponse(
         {
-          covered: false,
+          coverage: false,
+          reason: 'NOT_FOUND',
           message:
-            'No 3D rooftop solar coverage found within 50m of this coordinate. Try clicking directly on a nearby building roof.',
+            'No rooftop solar building insights coverage was found within 50m of these coordinates. Try clicking directly on a nearby building roof.',
         },
-        { status: 200 }
+        404,
       );
     }
 
-    if (!upstreamRes.ok) {
-      return NextResponse.json(
-        {
-          covered: false,
-          error: data?.error?.message ?? 'Solar API building insights lookup failed.',
-        },
-        { status: upstreamRes.status }
-      );
-    }
-
-    return NextResponse.json({
-      covered: true,
-      ...data,
-    });
-  } catch (err) {
-    console.error('Solar buildingInsights proxy error:', err);
-    return NextResponse.json({ error: 'Unable to reach Solar API.' }, { status: 502 });
+    return jsonResponse(data, status);
+  } catch (error) {
+    return jsonResponse(
+      {
+        error: 'SOLAR_UPSTREAM_ERROR',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Failed to fetch building solar insights.',
+      },
+      502,
+    );
   }
 }

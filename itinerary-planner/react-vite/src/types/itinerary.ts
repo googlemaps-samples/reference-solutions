@@ -1,15 +1,28 @@
 export type DiscoveryCategory = 'attractions' | 'restaurants' | 'hotels';
 
-export type ItineraryDay = 1 | 2;
+export type ItineraryDayId = 'day1' | 'day2';
 
-export type TravelModeOption = 'DRIVING' | 'WALKING' | 'TRANSIT';
+export type TravelModeChoice = 'DRIVE' | 'WALK' | 'TRANSIT';
 
 export interface LatLngPoint {
   lat: number;
   lng: number;
 }
 
-export interface PlaceItem {
+export interface DestinationPreset {
+  id: string;
+  name: string;
+  countryLabel: string;
+  center: LatLngPoint;
+  zoom: number;
+}
+
+export interface PhotoAttributionItem {
+  displayName: string;
+  uri: string | null;
+}
+
+export interface PlaceCardItem {
   id: string;
   displayName: string;
   formattedAddress: string;
@@ -17,30 +30,13 @@ export interface PlaceItem {
   rating: number | null;
   userRatingCount: number | null;
   weekdayDescriptions: string[];
-  photoUrl: string | null;
+  photoUri: string | null;
+  photoAttributions: PhotoAttributionItem[];
   primaryTypeDisplayName: string | null;
   priceLevel: string | null;
   googleMapsURI: string | null;
   utcOffsetMinutes: number | null;
-  category: DiscoveryCategory | 'custom';
-}
-
-export interface DestinationPreset {
-  id: string;
-  label: string;
-  cityQuery: string;
-  center: LatLngPoint;
-  zoom: number;
-}
-
-export interface TimeZoneState {
-  timeZoneId: string | null;
-  timeZoneName: string;
-  rawOffsetSeconds: number;
-  dstOffsetSeconds: number;
-  totalOffsetSeconds: number;
-  utcOffsetLabel: string;
-  source: 'timezone-api' | 'places-fallback' | 'loading';
+  categoryHint: DiscoveryCategory;
 }
 
 export interface RouteLegSummary {
@@ -48,16 +44,25 @@ export interface RouteLegSummary {
   toName: string;
   distanceMeters: number;
   durationMillis: number;
-  distanceText?: string;
-  durationText?: string;
 }
 
-export interface RouteSummaryState {
-  totalDistanceMeters: number;
-  totalDurationMillis: number;
+export interface ComputedDayRoute {
+  dayId: ItineraryDayId;
+  travelMode: TravelModeChoice;
+  distanceMeters: number;
+  durationMillis: number;
   legs: RouteLegSummary[];
-  isComputing: boolean;
+  path: LatLngPoint[];
+  routes: google.maps.routes.Route[];
   isOptimized: boolean;
-  note: string | null;
   error: string | null;
+}
+
+export interface TimeZoneInfo {
+  timeZoneId: string | null;
+  timeZoneName: string;
+  rawOffset: number;
+  dstOffset: number;
+  totalOffsetMinutes: number;
+  source: 'timezone-api' | 'place-utc-offset' | 'local-fallback';
 }

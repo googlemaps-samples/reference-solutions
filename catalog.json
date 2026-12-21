@@ -2,7 +2,7 @@
  "schema_version": "1.0",
  "attribution_id": "gmp_git_agentsamples_v1.0.0",
  "total_solutions": 15,
- "total_framework_apps": 120,
+ "total_framework_apps": 135,
  "path_templates": {
   "solution_readme": "./{solution_id}/README.md",
   "solution_agents": "./{solution_id}/AGENTS.md",
@@ -26,7 +26,19 @@
   },
   "react-vite": {
    "slug": "react-vite",
-   "display_name": "React + Vite + TypeScript (@vis.gl/react-google-maps)",
+   "display_name": "React 19 + Vite + TypeScript (@googlemaps/react)",
+   "language": "TypeScript",
+   "env_var": "VITE_GOOGLE_MAPS_API_KEY",
+   "env_file": ".env.local",
+   "core_packages": [
+    "@googlemaps/react",
+    "@types/google.maps"
+   ],
+   "serve_command": "npx vite preview --host 127.0.0.1 --port {port} --strictPort"
+  },
+  "react18-vite": {
+   "slug": "react18-vite",
+   "display_name": "React 18 + Vite + TypeScript (@vis.gl/react-google-maps)",
    "language": "TypeScript",
    "env_var": "VITE_GOOGLE_MAPS_API_KEY",
    "env_file": ".env.local",
@@ -38,12 +50,12 @@
   },
   "nextjs": {
    "slug": "nextjs",
-   "display_name": "Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)",
+   "display_name": "Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)",
    "language": "TypeScript",
    "env_var": "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY",
    "env_file": ".env.local",
    "core_packages": [
-    "@vis.gl/react-google-maps",
+    "@googlemaps/react",
     "@types/google.maps",
     "next"
    ],
@@ -336,7 +348,7 @@
    ]
   },
   {
-   "modern_api": "@vis.gl/react-google-maps (React/Next.js) / @angular/google-maps (Angular) / native Web Components (Vue/Svelte)",
+   "modern_api": "@googlemaps/react (React 19+/Next.js) / @vis.gl/react-google-maps (React 18) / @angular/google-maps (Angular) / native Web Components (Vue/Svelte)",
    "deprecated_symbol_never_emit": "@react-google-maps/api / google-map-react / use-places-autocomplete / @googlemaps/react-wrapper / @googlemaps/extended-component-library (<gmpx-*>) / svelte-google-maps / vue3-google-map",
    "status": "DEPRECATED_DO_NOT_USE",
    "trigger_or_error": "React 19 peer-dep conflicts, unmaintained wrappers, or retired `<gmpx-*>` elements",
@@ -402,6 +414,7 @@
    "frameworks": {
     "static-vanilla-js": "client-js:PASS",
     "react-vite": "client-js:PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(3):PASS",
     "sveltekit": "bff(3):PASS",
     "vue-vite": "client-js:PASS",
@@ -459,7 +472,8 @@
    ],
    "frameworks": {
     "static-vanilla-js": "client+cors-rest:PASS",
-    "react-vite": "client+cors-rest:PASS",
+    "react-vite": "vite-proxy(1):PASS",
+    "react18-vite": "client+cors-rest:PASS",
     "nextjs": "bff(5):PASS",
     "sveltekit": "client+cors-rest:PASS",
     "vue-vite": "client+cors-rest:PASS",
@@ -512,6 +526,7 @@
    "frameworks": {
     "static-vanilla-js": "client-js:PASS",
     "react-vite": "client-js:PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(3):PASS",
     "sveltekit": "bff(3):PASS",
     "vue-vite": "client-js:PASS",
@@ -569,7 +584,8 @@
    ],
    "frameworks": {
     "static-vanilla-js": "local-proxy(8):PASS",
-    "react-vite": "client+cors-rest:PASS",
+    "react-vite": "vite-proxy(8):PASS",
+    "react18-vite": "vite-proxy(7):PASS",
     "nextjs": "bff(7):PASS",
     "sveltekit": "bff(7):PASS",
     "vue-vite": "client+cors-rest:PASS",
@@ -621,6 +637,7 @@
    "frameworks": {
     "static-vanilla-js": "client-js:PASS",
     "react-vite": "client-js:PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(5):PASS",
     "sveltekit": "client-js:PASS",
     "vue-vite": "client-js:PASS",
@@ -675,6 +692,7 @@
    "frameworks": {
     "static-vanilla-js": "local-proxy(1):PASS",
     "react-vite": "vite-proxy(1):PASS",
+    "react18-vite": "vite-proxy(1):PASS",
     "nextjs": "bff(6):PASS",
     "sveltekit": "bff(1):PASS",
     "vue-vite": "client+cors-rest:PASS",
@@ -728,7 +746,8 @@
    ],
    "frameworks": {
     "static-vanilla-js": "local-proxy(3):PASS",
-    "react-vite": "vite-proxy(1):PASS",
+    "react-vite": "client+cors-rest:PASS",
+    "react18-vite": "client+cors-rest:PASS",
     "nextjs": "bff(3):PASS",
     "sveltekit": "bff(3):PASS",
     "vue-vite": "client+cors-rest:PASS",
@@ -781,6 +800,7 @@
    "frameworks": {
     "static-vanilla-js": "local-proxy(4):PASS",
     "react-vite": "vite-proxy(1):PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(4):PASS",
     "sveltekit": "bff(4):PASS",
     "vue-vite": "vite-proxy(1):PASS",
@@ -827,6 +847,7 @@
    "frameworks": {
     "static-vanilla-js": "client-js:PASS",
     "react-vite": "client-js:PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(5):PASS",
     "sveltekit": "client-js:PASS",
     "vue-vite": "client-js:PASS",
@@ -886,6 +907,7 @@
    "frameworks": {
     "static-vanilla-js": "client-js:PASS",
     "react-vite": "client-js:PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(4):PASS",
     "sveltekit": "bff(4):PASS",
     "vue-vite": "client-js:PASS",
@@ -933,7 +955,8 @@
    ],
    "frameworks": {
     "static-vanilla-js": "local-proxy(3):PASS",
-    "react-vite": "client-js:PASS",
+    "react-vite": "vite-proxy(3):PASS",
+    "react18-vite": "vite-proxy(3):PASS",
     "nextjs": "bff(3):PASS",
     "sveltekit": "bff(3):PASS",
     "vue-vite": "client-js:PASS",
@@ -985,6 +1008,7 @@
    "frameworks": {
     "static-vanilla-js": "local-proxy(2):PASS",
     "react-vite": "client-js:PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(2):PASS",
     "sveltekit": "bff(2):PASS",
     "vue-vite": "client-js:PASS",
@@ -1039,6 +1063,7 @@
    "frameworks": {
     "static-vanilla-js": "client-js:PASS",
     "react-vite": "client-js:PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(5):PASS",
     "sveltekit": "client-js:PASS",
     "vue-vite": "client-js:PASS",
@@ -1088,6 +1113,7 @@
    "frameworks": {
     "static-vanilla-js": "client-js:PASS",
     "react-vite": "client-js:PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(3):PASS",
     "sveltekit": "client-js:PASS",
     "vue-vite": "client-js:PASS",
@@ -1141,6 +1167,7 @@
    "frameworks": {
     "static-vanilla-js": "client-js:PASS",
     "react-vite": "client-js:PASS",
+    "react18-vite": "client-js:PASS",
     "nextjs": "bff(4):PASS",
     "sveltekit": "client-js:PASS",
     "vue-vite": "client-js:PASS",

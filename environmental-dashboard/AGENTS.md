@@ -22,19 +22,30 @@ Jump directly to the verified source files for your target stack:
 - **Backend API Proxy:** [`server.mjs`](./static-vanilla-js/server.mjs)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
-- **Transport:** Client JS SDK + Browser CORS REST | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1020x829) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
-- **Detected JS Libraries:** `geocoding`, `maps`, `marker`, `places`
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
+- **Transport:** Client + Local Proxy (Vite Middleware) | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1020x836) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
+- **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`
+- **Actual `/api/*` Proxy Routes:** `/api/air-quality/current`, `/api/air-quality/tiles`, `/api/air-quality/tiles`, `/api/places/search-text`, `/api/pollen/forecast`, `/api/solar/building-insights`, `/api/weather/current`, `/api/weather/forecast`
 - **Map & Markers:** [`src/components/EnvironmentalMap.tsx`](./react-vite/src/components/EnvironmentalMap.tsx)
-- **Places, Routes & Geo Services:** [`src/App.tsx`](./react-vite/src/App.tsx), [`src/components/EnvironmentalMap.tsx`](./react-vite/src/components/EnvironmentalMap.tsx), [`src/components/PlacesSearchInput.tsx`](./react-vite/src/components/PlacesSearchInput.tsx), [`src/services/environmentalApi.ts`](./react-vite/src/services/environmentalApi.ts)
-- **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx), [`vite.config.ts`](./react-vite/vite.config.ts)
+- **Places, Routes & Geo Services:** [`src/components/EnvironmentalMap.tsx`](./react-vite/src/components/EnvironmentalMap.tsx), [`src/components/PlaceSearchBox.tsx`](./react-vite/src/components/PlaceSearchBox.tsx), [`src/services/environmentalApi.ts`](./react-vite/src/services/environmentalApi.ts)
+- **Backend API Proxy:** [`vite.config.ts`](./react-vite/vite.config.ts)
+- **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx)
 
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client + Local Proxy (Vite Middleware) | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1020x836) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`
+- **Actual `/api/*` Proxy Routes:** `/api/air-quality/current`, `/api/air-quality/tiles`, `/api/places/search-text`, `/api/pollen/forecast`, `/api/solar/building-insights`, `/api/weather/current`, `/api/weather/forecast`
+- **Map & Markers:** [`src/components/EnvironmentalMap.tsx`](./react18-vite/src/components/EnvironmentalMap.tsx)
+- **Places, Routes & Geo Services:** [`src/components/EnvironmentalMap.tsx`](./react18-vite/src/components/EnvironmentalMap.tsx), [`src/components/PlaceAutocompleteBox.tsx`](./react18-vite/src/components/PlaceAutocompleteBox.tsx), [`src/services/environmentalApi.ts`](./react18-vite/src/services/environmentalApi.ts)
+- **Backend API Proxy:** [`vite.config.ts`](./react18-vite/vite.config.ts)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 - **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1020x836) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
-- **Detected JS Libraries:** `geocoding`, `maps`, `marker`, `places`
+- **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`
 - **Actual `/api/*` Proxy Routes:** `/api/air-quality/current`, `/api/air-quality/tiles`, `/api/places/search-text`, `/api/pollen/forecast`, `/api/solar/building-insights`, `/api/weather/current`, `/api/weather/forecast`
 - **Map & Markers:** [`components/EnvironmentalMap.tsx`](./nextjs/components/EnvironmentalMap.tsx)
-- **Places, Routes & Geo Services:** [`components/EnvironmentalDashboard.tsx`](./nextjs/components/EnvironmentalDashboard.tsx), [`components/EnvironmentalMap.tsx`](./nextjs/components/EnvironmentalMap.tsx), [`components/PlaceAutocompleteControl.tsx`](./nextjs/components/PlaceAutocompleteControl.tsx)
+- **Places, Routes & Geo Services:** [`components/EnvironmentalDashboard.tsx`](./nextjs/components/EnvironmentalDashboard.tsx), [`components/EnvironmentalMap.tsx`](./nextjs/components/EnvironmentalMap.tsx), [`components/PlaceSearchBox.tsx`](./nextjs/components/PlaceSearchBox.tsx)
 - **Backend API Proxy:** [`app/api/air-quality/current/route.ts`](./nextjs/app/api/air-quality/current/route.ts), [`app/api/air-quality/tiles/route.ts`](./nextjs/app/api/air-quality/tiles/route.ts), [`app/api/places/search-text/route.ts`](./nextjs/app/api/places/search-text/route.ts), [`app/api/pollen/forecast/route.ts`](./nextjs/app/api/pollen/forecast/route.ts), [`app/api/solar/building-insights/route.ts`](./nextjs/app/api/solar/building-insights/route.ts), [`app/api/weather/current/route.ts`](./nextjs/app/api/weather/current/route.ts), [`app/api/weather/forecast/route.ts`](./nextjs/app/api/weather/forecast/route.ts)
 - **App Entry & Config:** [`app/page.tsx`](./nextjs/app/page.tsx), [`next.config.ts`](./nextjs/next.config.ts)
 

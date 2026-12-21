@@ -1,31 +1,55 @@
-# Agent Guidelines — Hyperlocal Neighborhood Directory & Spot Mapper (Next.js)
-
-This repository enforces the **Google Maps Platform Zero-Legacy Mandate**. Future coding agents modifying this codebase MUST adhere strictly to these APIs and architectural rules.
+# AGENTS.md — Next.js App Router + TypeScript (`@googlemaps/react` + Route Handlers)
 
 ## Modern Google Maps Platform APIs Used
 
-- **React SDK:** `@vis.gl/react-google-maps` (`<APIProvider>`, `<Map>`, `<AdvancedMarker>`, `<Pin>`, `<InfoWindow>`, `<Circle>`, `useMap`, `useMapsLibrary`)
-- **Map Initialization:** `mapId="DEMO_MAP_ID"` (or a valid Cloud Map ID) and `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`
-- **Markers:** `AdvancedMarkerElement` (`<AdvancedMarker>` + `<Pin glyphText=... />`)
-- **Places Autocomplete:** `PlaceAutocompleteElement` (`<gmp-place-autocomplete>`) mounted imperatively via `useRef` + `useEffect`, listening to `gmp-select` and calling `event.placePrediction.toPlace().fetchFields(...)`
-- **Places Discovery & Details:**
-  - Server-side Next.js Route Handlers (`/api/places/nearby`, `/api/places/search`, `/api/places/details`, `/api/places/photo`) calling `places.googleapis.com/v1/places:searchNearby`, `places.googleapis.com/v1/places:searchText`, and `places.googleapis.com/v1/places/{placeId}` with `X-Goog-Api-Key` and `X-Goog-FieldMask`
-  - Client-side JS SDK fallback (`placesLibrary.Place.searchNearby`, `placesLibrary.Place.searchByText`, `place.fetchFields`)
-- **Geocoding (Forward & Reverse):**
-  - Server-side Route Handler (`/api/geocode`) calling `maps.googleapis.com/maps/api/geocode/json`
-  - Client-side JS SDK fallback (`geocodingLibrary.Geocoder`)
-- **Routing (if added in future extensions):** `Route.computeRoutes()` (`useMapsLibrary('routes')`) or Routes API v2 (`routes.googleapis.com/directions/v2:computeRoutes`) via a server-side Route Handler.
+This project strictly uses modern, non-deprecated Google Maps Platform APIs with usage attribution `gmp_git_agentsamples_v1.0.0`:
 
-## Strictly Prohibited (NEVER Introduce)
+- **Maps JavaScript API (`v: 'weekly'`, `@googlemaps/react`):**
+  - `<MapsSetup options={{ key, v: 'weekly', solutionChannel: 'gmp_git_agentsamples_v1.0.0' }} />` (self-closing in `src/app/layout.tsx`)
+  - `<MapsLibraryLoader libraries={['maps', 'marker', 'places', 'geocoding', 'core']}>` inside `MapsErrorBoundary`
+  - `<gmp-map mapId="DEMO_MAP_ID" internalUsageAttributionIds={ATTRIBUTION_IDS}>` (`MapElement`)
+  - `<gmp-advanced-marker>` (`AdvancedMarkerElement`) + `PinElement` (attached directly via `replaceChildren(pinElement)`, using `glyphText`)
+  - `google.maps.Circle` on `innerMap` for the 5 km radius overlay (`clickable: false`)
+- **Places API (New):**
+  - `<gmp-place-autocomplete>` (`PlaceAutocompleteElement`) listening to `ongmp-select` (`event.placePrediction.toPlace().fetchFields(...)`)
+  - REST endpoints proxied via Next.js Route Handlers with `X-Goog-Api-Key` and `X-Goog-FieldMask`:
+    - `https://places.googleapis.com/v1/places:searchNearby`
+    - `https://places.googleapis.com/v1/places:searchText`
+    - `https://places.googleapis.com/v1/places/{placeId}`
+    - `https://places.googleapis.com/v1/{name}/media`
+- **Geocoding API:**
+  - `https://maps.googleapis.com/maps/api/geocode/json` proxied via `/api/geocode` for forward and reverse geocoding.
 
-1. **Legacy Markers:** NEVER use `google.maps.Marker` or `<Marker>` from `@vis.gl/react-google-maps`.
-2. **Legacy Places APIs:** NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or the retired `gmp-placeselect` event.
-3. **Legacy Routing / Geometry / Visualization:** NEVER use `DirectionsService`, `DirectionsRenderer`, `DistanceMatrixService`, `google.maps.visualization.HeatmapLayer`, or `google.maps.drawing`.
-4. **Banned Wrapper Packages:** NEVER install `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
-5. **Deprecated Pin Properties:** NEVER use `PinElement.element` or `PinElement.glyph`; use `<Pin glyphText=... />` / `PinElementOptions.glyphText` or `glyphSrc`.
-6. **Beta-Only Calls on Weekly Channel:** NEVER call `place.isOpen()` unless explicitly configured on `v="beta"`; use `regularOpeningHours.weekdayDescriptions` instead.
-7. **Client-Side CORS Traps:** NEVER call `places.googleapis.com`, `routes.googleapis.com`, `addressvalidation.googleapis.com`, or `maps.googleapis.com/maps/api/geocode` directly from browser `fetch()`. Always route REST requests through `/api/...` Route Handlers or official Maps JS SDK libraries.
-8. **Security & Secrets:** NEVER hardcode API keys in source files or `.env.example`, NEVER use `innerHTML` / `outerHTML` / `document.write` / `insertAdjacentHTML`, and always bind servers to `127.0.0.1`.
+## Key Implementation Files
+
+- [`next.config.ts`](next.config.ts) — Security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`); no static export override.
+- [`src/app/layout.tsx`](src/app/layout.tsx) — `force-dynamic` runtime key lookup and self-closing `<MapsSetup />`.
+- [`src/app/page.tsx`](src/app/page.tsx) — `force-dynamic` entry passing runtime key status.
+- [`src/app/globals.css`](src/app/globals.css) — Viewport-locked split-screen layout and `<gmp-*>` sizing.
+- [`src/lib/constants.ts`](src/lib/constants.ts) — Central London presets, 5 km radius, category pin styles, attribution IDs.
+- [`src/lib/places-utils.ts`](src/lib/places-utils.ts) — Places API (New) normalization and `weekly`-channel safe opening hours formatting.
+- [`src/lib/server-api-key.ts`](src/lib/server-api-key.ts) — Server-side API key helper and security headers.
+- [`src/app/api/places/nearby/route.ts`](src/app/api/places/nearby/route.ts) — BFF proxy for `places:searchNearby`.
+- [`src/app/api/places/search/route.ts`](src/app/api/places/search/route.ts) — BFF proxy for `places:searchText`.
+- [`src/app/api/places/details/route.ts`](src/app/api/places/details/route.ts) — BFF proxy for `places/{placeId}`.
+- [`src/app/api/places/photo/route.ts`](src/app/api/places/photo/route.ts) — BFF proxy for Places photo media.
+- [`src/app/api/geocode/route.ts`](src/app/api/geocode/route.ts) — BFF proxy for forward & reverse geocoding.
+- [`src/components/NeighborhoodDiscoveryApp.tsx`](src/components/NeighborhoodDiscoveryApp.tsx) — Client state orchestrator wrapped in `<MapsErrorBoundary>` and `<MapsLibraryLoader>`.
+- [`src/components/NeighborhoodHeader.tsx`](src/components/NeighborhoodHeader.tsx) — Fixed header with `<gmp-place-autocomplete>`, Geocode action, neighborhood presets, 5 km toggle, and Compare toggle.
+- [`src/components/NeighborhoodMap.tsx`](src/components/NeighborhoodMap.tsx) — 2D `<gmp-map>` with `AdvancedMarkerElement` + `PinElement` markers, 5 km `Circle`, and map-click reverse geocoding.
+- [`src/components/DirectorySidebar.tsx`](src/components/DirectorySidebar.tsx) — Category chips, keyword filter, scrollable place cards, and session Community Spots list.
+- [`src/components/PlaceDetailsDrawer.tsx`](src/components/PlaceDetailsDrawer.tsx) — Live place details drawer (photos, ratings, hours, reviews) and reverse-geocode community spot pinning inspector.
+- [`src/components/ComparisonPanel.tsx`](src/components/ComparisonPanel.tsx) — Side-by-side comparison panel for up to 3 places.
+
+## Strict Guardrails for Future Agents
+
+**NEVER** introduce deprecated or banned Google Maps Platform APIs or patterns:
+- **NEVER** use `google.maps.Marker`, `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, `DirectionsService`, `DirectionsRenderer`, `DistanceMatrixService`, `google.maps.visualization.HeatmapLayer`, or `google.maps.drawing`.
+- **NEVER** listen to retired `gmp-placeselect` (use `ongmp-select`).
+- **NEVER** call beta-only `Place.prototype.isOpen()` on the `weekly` channel; use `regularOpeningHours.weekdayDescriptions` or `openNow` from Places API (New).
+- **NEVER** use `PinElement.element` or `PinElement.glyph` (use `PinElement` directly with `glyphText` / `glyphSrc`).
+- **NEVER** install `@vis.gl/react-google-maps`, `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
+- **NEVER** hardcode API keys or call `googleapis.com` REST endpoints directly from browser `fetch()`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -33,20 +57,20 @@ This repository enforces the **Google Maps Platform Zero-Legacy Mandate**. Futur
 ## Quick Reference Metadata (Auto-Extracted)
 
 - **Solution:** `neighborhood-discovery` — Hyperlocal Neighborhood Directory & Spot Mapper (Local Discovery & Storefronts)
-- **Framework:** `nextjs` (Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers))
+- **Framework:** `nextjs` (Next.js App Router + TypeScript (@googlemaps/react + Route Handlers))
 - **Transport Mode:** Full-Stack Server BFF
 - **API Key Tier:** Maps Demo Key supported (prototyping only)
 - **Environment Variable:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` in `.env.local`
-- **Detected JS Libraries:** `geocoding`, `maps`, `marker`, `places`
+- **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`
 - **Geo Libraries:** None
 - **Server `/api/*` Proxy Routes:** `/api/geocode`, `/api/places/details`, `/api/places/nearby`, `/api/places/photo`, `/api/places/search`
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`app/components/MapCanvas.tsx`](./app/components/MapCanvas.tsx)
-- **Places, Routes & Geo Services:** [`app/components/NeighborhoodExplorer.tsx`](./app/components/NeighborhoodExplorer.tsx), [`app/components/PlaceAutocompleteInput.tsx`](./app/components/PlaceAutocompleteInput.tsx), [`lib/gmp-client-fallback.ts`](./lib/gmp-client-fallback.ts), [`lib/gmp-server.ts`](./lib/gmp-server.ts)
-- **Backend API Proxy:** [`app/api/geocode/route.ts`](./app/api/geocode/route.ts), [`app/api/places/details/route.ts`](./app/api/places/details/route.ts), [`app/api/places/nearby/route.ts`](./app/api/places/nearby/route.ts), [`app/api/places/photo/route.ts`](./app/api/places/photo/route.ts), [`app/api/places/search/route.ts`](./app/api/places/search/route.ts)
-- **App Entry & Config:** [`app/page.tsx`](./app/page.tsx), [`next.config.mjs`](./next.config.mjs)
+- **Map & Markers:** [`src/components/NeighborhoodMap.tsx`](./src/components/NeighborhoodMap.tsx)
+- **Places, Routes & Geo Services:** [`src/components/NeighborhoodDiscoveryApp.tsx`](./src/components/NeighborhoodDiscoveryApp.tsx), [`src/components/NeighborhoodHeader.tsx`](./src/components/NeighborhoodHeader.tsx), [`src/components/PlaceDetailsDrawer.tsx`](./src/components/PlaceDetailsDrawer.tsx)
+- **Backend API Proxy:** [`src/app/api/geocode/route.ts`](./src/app/api/geocode/route.ts), [`src/app/api/places/details/route.ts`](./src/app/api/places/details/route.ts), [`src/app/api/places/nearby/route.ts`](./src/app/api/places/nearby/route.ts), [`src/app/api/places/photo/route.ts`](./src/app/api/places/photo/route.ts), [`src/app/api/places/search/route.ts`](./src/app/api/places/search/route.ts)
+- **App Entry & Config:** [`next.config.ts`](./next.config.ts), [`src/app/page.tsx`](./src/app/page.tsx)
 
 ### Verified Commands
 
@@ -65,5 +89,5 @@ npx next start --hostname 127.0.0.1 --port 4173
 
 - **Parent Solution:** [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../verification_report.md`](../verification_report.md)
 - **Catalog Routers:** [`../../AGENTS.md`](../../AGENTS.md) · [`../../BY_API.md`](../../BY_API.md) · [`../../BY_FRAMEWORK.md`](../../BY_FRAMEWORK.md) · [`../../INDEX.md`](../../INDEX.md)
-- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
+- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`react18-vite`](../react18-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
 <!-- END GMP-AGENT-REFERENCE -->

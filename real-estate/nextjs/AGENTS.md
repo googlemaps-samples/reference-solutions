@@ -1,44 +1,56 @@
-# AGENTS.md — Google Maps Platform Modern API Mandates
+# AGENTS.md — Coding Agent Guidelines (`real-estate/nextjs`)
 
-This Next.js App Router + TypeScript application (`sf-real-estate-explorer-nextjs`) strictly enforces **Zero-Legacy Google Maps Platform** standards and secure Backend-for-Frontend (BFF) practices.
+This standalone Next.js App Router + TypeScript application implements the **Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer** using React 19+ and the official `@googlemaps/react` library.
 
 ## Modern Google Maps Platform APIs Used
 
-- **React Map SDK:** `@vis.gl/react-google-maps` (`<APIProvider>`, `<Map>`, `<AdvancedMarker>`, `<MapControl>`, `useMap`, `useMapsLibrary`)
-- **Attribution & Vector Map ID:** `mapId="DEMO_MAP_ID"` and `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` on `<Map>` (and `internal-usage-attribution-ids="gmp_git_agentsamples_v1.0.0"` on `PlaceAutocompleteElement`, plus `X-Goog-Maps-Solution-ID: gmp_git_agentsamples_v1.0.0` in server Route Handlers)
-- **Markers & Clustering:** `google.maps.marker.AdvancedMarkerElement` (via `<AdvancedMarker>`) + `@googlemaps/markerclusterer` (`MarkerClusterer`)
-- **Places Search & Autocomplete (New):**
-  - `PlaceAutocompleteElement` imperatively mounted via `useRef` + `useEffect`, listening to `gmp-select` and calling `event.placePrediction.toPlace().fetchFields(...)`
-  - Server-side BFF `POST /api/places/search-text` -> `https://places.googleapis.com/v1/places:searchText` with explicit `X-Goog-FieldMask`
-  - Server-side BFF `POST /api/places/nearby` -> `https://places.googleapis.com/v1/places:searchNearby` with explicit `X-Goog-FieldMask`
-- **Routes API v2:**
-  - Server-side BFF `POST /api/routes/matrix` -> `https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix` with explicit `X-Goog-FieldMask`
-  - Server-side BFF `POST /api/routes/compute` -> `https://routes.googleapis.com/directions/v2:computeRoutes` with explicit `X-Goog-FieldMask`
-  - Client-side `Route.computeRoutes` / `geometry.encoding.decodePath` + `google.maps.Polyline`
-- **Drawing & Containment:** `terra-draw` + `terra-draw-google-maps-adapter` paired with `google.maps.geometry.poly.containsLocation`
-- **Street View & Parcels:** `google.maps.StreetViewService` + `google.maps.StreetViewPanorama`, and `google.maps.Polygon`
+- **`@googlemaps/react` (`MapsSetup`, `MapsLibraryLoader`, `useMapsLibrary`, `useMapsLibraries`)**:
+  - Self-closing `<MapsSetup options={{ key, v: 'weekly', solutionChannel: 'gmp_git_agentsamples_v1.0.0' }} />` in `app/layout.tsx` with `export const dynamic = 'force-dynamic'`.
+  - All `<gmp-*>` custom elements and `useMapsLibrary` hooks are wrapped inside `<MapsErrorBoundary>` and `<MapsLibraryLoader libraries={LIBRARIES}>` using module-level constant props (`center`, `libraries`, `internalUsageAttributionIds`, `locationBias`, `includedRegionCodes`).
+- **Usage Attribution**: `gmp_git_agentsamples_v1.0.0` passed via `solutionChannel` in `MapsSetup` and `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` on `<gmp-map>` and `<gmp-place-autocomplete>`.
+- **2D Vector Map & Parcel Overlays**: `<gmp-map mapId="DEMO_MAP_ID">` with `innerMap` hosting `google.maps.Polygon` cadastral outlines, `google.maps.Polyline` commute routes, and `StreetViewPanorama` / `StreetViewService`.
+- **Markers & Clustering**: `AdvancedMarkerElement` (`importLibrary('marker')`) with custom HTML price-pill elements and `@googlemaps/markerclusterer` (`MarkerClusterer`).
+- **Places API (New)**: `<gmp-place-autocomplete>` (`PlaceAutocompleteElement` listening to `ongmp-select` + `event.placePrediction.toPlace().fetchFields(...)`) and server-proxied `places.googleapis.com/v1/places:searchText` and `places.googleapis.com/v1/places:searchNearby` with explicit `X-Goog-FieldMask` headers.
+- **Routes API**: Server-proxied `routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix` and `routes.googleapis.com/directions/v2:computeRoutes` with explicit `X-Goog-FieldMask` headers.
+- **Polygon Area Search**: `terra-draw` (`TerraDraw`, `TerraDrawPolygonMode`, `TerraDrawRenderMode`) + `terra-draw-google-maps-adapter` (`TerraDrawGoogleMapsAdapter`) combined with `google.maps.geometry.poly.containsLocation`.
 
-## Strictly Prohibited (Do NOT Introduce)
+## Key Implementation Files
 
-Future coding agents MUST NEVER introduce any of the following deprecated, disabled, or insecure patterns:
+- `app/layout.tsx` — Dynamic root layout configuring `<MapsSetup />` from runtime `process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY']`.
+- `app/page.tsx` — Dynamic entry page checking API key presence at runtime.
+- `app/globals.css` — Viewport-locked split-screen layout (`100vh`), price-pill marker styles, and responsive rules.
+- `next.config.ts` — Security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`); keeps SSR/Route Handlers enabled.
+- `components/RealEstateExplorer.tsx` — Top-level client workspace managing `<MapsLibraryLoader>`, attribute + geometry filters, and bidirectional hover/selection state.
+- `components/TopFilterBar.tsx` — Top 64px bar with `<gmp-place-autocomplete>`, price/bed/type filters, and live count badge.
+- `components/PropertyList.tsx` — Scrollable synchronized SF listing cards.
+- `components/MapPane.tsx` — Vector `<gmp-map>`, clustered HTML price-pill `AdvancedMarkerElement`s, cadastral `Polygon`, Terra Draw area filter, and commute `Polyline`.
+- `components/ListingDetailPanel.tsx` — Selected parcel metadata, live `StreetViewPanorama`, 5 km nearby Places tabs, and Workplace Commute Calculator.
+- `components/MapsErrorBoundary.tsx` — React Error Boundary for Maps loader failures.
+- `data/listings.ts` — San Francisco property listings with cadastral parcel polygons and formatters.
+- `types/real-estate.ts` — Shared TypeScript interfaces.
+- `lib/gmp-server.ts` — Server-only key resolution and duration/distance helpers.
+- `app/api/places/search-text/route.ts` — Proxy for Places API (New) Text Search.
+- `app/api/places/nearby/route.ts` — Proxy for Places API (New) Nearby Search.
+- `app/api/routes/matrix/route.ts` — Proxy for Routes API `computeRouteMatrix` (Drive + Transit).
+- `app/api/routes/compute/route.ts` — Proxy for Routes API `computeRoutes` polyline.
 
-1. **Deprecated Map & Marker APIs:**
-   - NEVER use `google.maps.Marker` or `<Marker>` from `@vis.gl/react-google-maps`
-   - NEVER use `PinElement.element` or `PinElement.glyph`
-   - NEVER use `google.maps.drawing` or `google.maps.visualization.HeatmapLayer`
-2. **Disabled Legacy Places & Routing APIs:**
-   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`
-   - NEVER listen to the retired `gmp-placeselect` event (always use `gmp-select`)
-   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService`
-3. **Banned Wrapper Libraries:**
-   - NEVER install or import `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`)
-4. **Client-Side CORS Violations & Key Leaks:**
-   - NEVER call `places.googleapis.com`, `routes.googleapis.com`, `addressvalidation.googleapis.com`, or `maps.googleapis.com/maps/api/geocode` directly from browser `fetch()` — always route REST calls through Next.js App Router `/api/...` Route Handlers
-   - NEVER hardcode any Google Maps API key in source files or `.env.example`
-   - NEVER use `new Map()` in files that import `{ Map }` from `@vis.gl/react-google-maps` (always alias `Map as GoogleMap` and/or use `Record<string, T>`)
-5. **DOM & Server Security:**
-   - NEVER use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`
-   - NEVER set `output: 'export'` or `output: 'standalone'` in `next.config.ts`
+## Strict Zero-Deprecation & Security Rules for Future Agents
+
+1. **NEVER introduce deprecated or disabled Google Maps Platform APIs**:
+   - NEVER use `google.maps.Marker` (use `AdvancedMarkerElement`).
+   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` with `ongmp-select`, `Place`, or Places API New REST proxies).
+   - NEVER listen to retired `gmp-placeselect` (always use `ongmp-select`).
+   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` / `RouteMatrix.computeRouteMatrix` or Routes API v2 REST proxies).
+   - NEVER use `google.maps.drawing` or `google.maps.visualization.HeatmapLayer` (use Terra Draw / deck.gl).
+   - NEVER use `PinElement.element` or `PinElement.glyph` (pass `PinElement` directly with `glyphText` / `glyphSrc`).
+2. **NEVER install banned wrapper packages**:
+   - Do NOT install `@vis.gl/react-google-maps`, `@react-google-maps/api`, `google-map-react`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
+3. **NEVER bypass CORS or expose keys**:
+   - Do NOT call `places.googleapis.com` or `routes.googleapis.com` directly from browser `fetch()`; always route REST calls through `app/api/.../route.ts`.
+   - Do NOT hardcode any API keys or bake `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` at build time (`export const dynamic = 'force-dynamic'` must remain intact).
+4. **Preserve `@googlemaps/react` React 19 invariants**:
+   - Always keep `<MapsSetup />` self-closing (no children).
+   - Always use camelCase props on `<gmp-*>` custom elements (never kebab-case attributes like `map-id`) and pass stable references for non-primitive props and event handlers.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -46,20 +58,20 @@ Future coding agents MUST NEVER introduce any of the following deprecated, disab
 ## Quick Reference Metadata (Auto-Extracted)
 
 - **Solution:** `real-estate` — Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer (Real Estate & Property Mapping)
-- **Framework:** `nextjs` (Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers))
+- **Framework:** `nextjs` (Next.js App Router + TypeScript (@googlemaps/react + Route Handlers))
 - **Transport Mode:** Full-Stack Server BFF
 - **API Key Tier:** Maps Demo Key supported (prototyping only)
 - **Environment Variable:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` in `.env.local`
-- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `streetView`
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
 - **Geo Libraries:** `@googlemaps/markerclusterer`, `terra-draw`
 - **Server `/api/*` Proxy Routes:** `/api/places/nearby`, `/api/places/search-text`, `/api/routes/compute`, `/api/routes/matrix`
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/components/RealEstateMap.tsx`](./src/components/RealEstateMap.tsx), [`src/components/StreetViewPreview.tsx`](./src/components/StreetViewPreview.tsx)
-- **Places, Routes & Geo Services:** [`src/components/CommuteCalculatorPanel.tsx`](./src/components/CommuteCalculatorPanel.tsx), [`src/components/NearbyAmenitiesPanel.tsx`](./src/components/NearbyAmenitiesPanel.tsx), [`src/components/TopSearchBar.tsx`](./src/components/TopSearchBar.tsx)
-- **Backend API Proxy:** [`src/app/api/places/nearby/route.ts`](./src/app/api/places/nearby/route.ts), [`src/app/api/places/search-text/route.ts`](./src/app/api/places/search-text/route.ts), [`src/app/api/routes/compute/route.ts`](./src/app/api/routes/compute/route.ts), [`src/app/api/routes/matrix/route.ts`](./src/app/api/routes/matrix/route.ts)
-- **App Entry & Config:** [`next.config.ts`](./next.config.ts), [`src/app/page.tsx`](./src/app/page.tsx)
+- **Map & Markers:** [`components/ListingDetailPanel.tsx`](./components/ListingDetailPanel.tsx), [`components/MapPane.tsx`](./components/MapPane.tsx)
+- **Places, Routes & Geo Services:** [`components/ListingDetailPanel.tsx`](./components/ListingDetailPanel.tsx), [`components/TopFilterBar.tsx`](./components/TopFilterBar.tsx)
+- **Backend API Proxy:** [`app/api/places/nearby/route.ts`](./app/api/places/nearby/route.ts), [`app/api/places/search-text/route.ts`](./app/api/places/search-text/route.ts), [`app/api/routes/compute/route.ts`](./app/api/routes/compute/route.ts), [`app/api/routes/matrix/route.ts`](./app/api/routes/matrix/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./app/page.tsx), [`next.config.ts`](./next.config.ts)
 
 ### Verified Commands
 
@@ -78,5 +90,5 @@ npx next start --hostname 127.0.0.1 --port 4173
 
 - **Parent Solution:** [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../verification_report.md`](../verification_report.md)
 - **Catalog Routers:** [`../../AGENTS.md`](../../AGENTS.md) · [`../../BY_API.md`](../../BY_API.md) · [`../../BY_FRAMEWORK.md`](../../BY_FRAMEWORK.md) · [`../../INDEX.md`](../../INDEX.md)
-- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
+- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`react18-vite`](../react18-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
 <!-- END GMP-AGENT-REFERENCE -->

@@ -2,18 +2,16 @@
 
 > **Category:** Local Discovery & Storefronts | **Solution ID:** `ev-charging-map-and-dispatch` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Seattle-centered EV fast-charging and roadside auto-service locator & dispatch architecture using strictly modern, non-deprecated Google Maps Platform APIs. On load, the app initializes a 2D vector map centered on Downtown Seattle (47.6062, -122.3321) with mapId="DEMO_MAP_ID" and internalUsageAttributionIds=["gmp_git_agentsamples_v1.0.0"], places a draggable driver breakdown AdvancedMarkerElement with a configurable 5km-15km proximity Circle (default 10km), reverse-geocodes the driver pin via Geocoder, discovers nearby EV charging stations (electric_vehicle_charging_station) and auto repair providers (car_repair) via Places API (New) (including evChargeOptions connector counts/kW and regularOpeningHours), ranks all results by live driving ETA via Routes API RouteMatrix, and draws the selected dispatch route polyline plus turn-by-turn steps via Routes API Route.computeRoutes. Pure client stacks use Maps JS API importLibrary(...) wrappers exclusively; full-stack BFF stacks (Next.js, FastAPI, Node.js Express) additionally route Places/Routes/Geocoding calls through local /api/* endpoints with explicit X-Goog-Api-Key and X-Goog-FieldMask headers.
+A roadside assistance, mechanic, and EV fast-charging locator set in Seattle, with standalone implementations in 9 web frameworks. Use it as a starting point for on-demand driver support apps that connect stranded or traveling drivers with nearby help.
+
+With this sample, users can:
+
+- Search for an address or drag the driver pin on the map to set a location and look up its street address.
+- Find nearby EV charging stations and auto repair providers within a configurable 5 km to 15 km radius.
+- Compare options ranked by live driving arrival time, with ratings, opening hours, and charging or service details.
+- Select a station or provider to view the driving route and turn-by-turn steps.
 
 > **Full Maps Demo Key Support:** Runs end-to-end with a free zero-billing [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) (prototyping only; daily reset limit).
-
-## Verified Capabilities
-
-- Interactive map shows user pin, proximity search ring, and nearby EV/service Advanced Markers
-- Address search and draggable or clickable user location with reverse geocoding work
-- Sidebar displays real nearby EV charging or auto service details and ratings
-- Providers/stations show calculated driving distance and ETA
-- Selecting a station or provider draws the route polyline on the map
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -38,6 +36,7 @@ Seattle-centered EV fast-charging and roadside auto-service locator & dispatch a
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client JS SDK | `GOOGLE_MAPS_API_KEY` | 0 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 5 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Client JS SDK | `PUBLIC_GOOGLE_MAPS_API_KEY` | 0 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -46,6 +45,18 @@ Seattle-centered EV fast-charging and roadside auto-service locator & dispatch a
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 5 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Interactive map shows user pin, proximity search ring, and nearby EV/service Advanced Markers
+- Address search and draggable or clickable user location with reverse geocoding work
+- Sidebar displays real nearby EV charging or auto service details and ratings
+- Providers/stations show calculated driving distance and ETA
+- Selecting a station or provider draws the route polyline on the map
+- No console errors
+
+</details>
 
 ---
 

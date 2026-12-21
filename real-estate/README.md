@@ -2,17 +2,16 @@
 
 > **Category:** Real Estate & Property Mapping | **Solution ID:** `real-estate` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Zillow-style split-screen San Francisco real estate search, cadastral lot-boundary, and neighborhood commute explorer across all 8 web stacks. Features synchronized filterable property cards and custom HTML price-pill AdvancedMarkerElement markers with @googlemaps/markerclusterer clustering and bidirectional hover highlighting, cadastral parcel google.maps.Polygon outlines on selected listings, Terra Draw polygon search-area filtering (via google.maps.geometry.poly.containsLocation), roadmap/satellite map type toggle, embedded StreetViewPanorama neighborhood preview, live 5km nearby schools/groceries/transit discovery via Places API (New) searchNearby, and a live Driving + Transit workplace Commute Time Calculator powered by Routes API RouteMatrix.computeRouteMatrix (with server-side BFF proxy routes on Next.js, FastAPI, and Node.js Express). All stacks enforce zero-deprecation APIs, explicit field masks, mapId: 'DEMO_MAP_ID', and internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'].
+A split-screen property search, lot-boundary, and commute explorer set in San Francisco, with standalone implementations in 9 web frameworks. Use it as a starting point for real estate portals that combine listing discovery with neighborhood context and commute checks.
+
+With this sample, users can:
+
+- Browse a filterable list of property cards synced with custom price-tag map markers that group into clusters when zoomed out and highlight on hover.
+- Draw a custom search area on the map to filter listings, switch between roadmap and satellite views, and inspect lot boundary outlines on selected properties.
+- Preview the surrounding neighborhood in Street View and discover nearby schools, groceries, and transit within 5 km.
+- Calculate live driving and transit commute times from a selected listing to a workplace.
 
 > **Full Maps Demo Key Support:** Runs end-to-end with a free zero-billing [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) (prototyping only; daily reset limit).
-
-## Verified Capabilities
-
-- Split-screen property list and map with custom HTML price-tag Advanced Markers are synchronized
-- Drawing a search polygon filters visible properties or parcel lot boundaries render on selection
-- Selected listing panel displays nearby Places amenities (schools/transit) and Street View preview
-- Workplace commute calculator computes and displays real driving and transit ETAs
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -36,6 +35,7 @@ Zillow-style split-screen San Francisco real estate search, cadastral lot-bounda
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client JS SDK | `GOOGLE_MAPS_API_KEY` | 0 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 4 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Full-Stack Server BFF | `PUBLIC_GOOGLE_MAPS_API_KEY` | 4 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -44,6 +44,17 @@ Zillow-style split-screen San Francisco real estate search, cadastral lot-bounda
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 4 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Split-screen property list and map with custom HTML price-tag Advanced Markers are synchronized
+- Drawing a search polygon filters visible properties or parcel lot boundaries render on selection
+- Selected listing panel displays nearby Places amenities (schools/transit) and Street View preview
+- Workplace commute calculator computes and displays real driving and transit ETAs
+- No console errors
+
+</details>
 
 ---
 

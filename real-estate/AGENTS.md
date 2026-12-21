@@ -21,23 +21,31 @@ Jump directly to the verified source files for your target stack:
 - **Places, Routes & Geo Services:** [`app.js`](./static-vanilla-js/app.js)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html), [`server.mjs`](./static-vanilla-js/server.mjs)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
 - **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
-- **Detected JS Libraries:** `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
 - **Geo Libraries:** `@googlemaps/markerclusterer`, `terra-draw`
-- **Map & Markers:** [`src/components/ListingDetailPanel.tsx`](./react-vite/src/components/ListingDetailPanel.tsx), [`src/components/RealEstateMap.tsx`](./react-vite/src/components/RealEstateMap.tsx)
-- **Places, Routes & Geo Services:** [`src/components/ListingDetailPanel.tsx`](./react-vite/src/components/ListingDetailPanel.tsx), [`src/components/TopSearchBar.tsx`](./react-vite/src/components/TopSearchBar.tsx)
+- **Map & Markers:** [`src/components/PropertyMapPane.tsx`](./react-vite/src/components/PropertyMapPane.tsx), [`src/components/StreetViewPreview.tsx`](./react-vite/src/components/StreetViewPreview.tsx)
+- **Places, Routes & Geo Services:** [`src/components/CommuteCalculator.tsx`](./react-vite/src/components/CommuteCalculator.tsx), [`src/components/NearbyAmenitiesPanel.tsx`](./react-vite/src/components/NearbyAmenitiesPanel.tsx), [`src/components/TopFilterBar.tsx`](./react-vite/src/components/TopFilterBar.tsx)
 - **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx), [`vite.config.ts`](./react-vite/vite.config.ts)
 
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
+- **Geo Libraries:** `@googlemaps/markerclusterer`, `terra-draw`
+- **Map & Markers:** [`src/components/RealEstateMap.tsx`](./react18-vite/src/components/RealEstateMap.tsx), [`src/components/StreetViewPreview.tsx`](./react18-vite/src/components/StreetViewPreview.tsx)
+- **Places, Routes & Geo Services:** [`src/components/CommuteCalculatorPanel.tsx`](./react18-vite/src/components/CommuteCalculatorPanel.tsx), [`src/components/NearbyAmenitiesPanel.tsx`](./react18-vite/src/components/NearbyAmenitiesPanel.tsx), [`src/components/SearchFilterBar.tsx`](./react18-vite/src/components/SearchFilterBar.tsx)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx), [`vite.config.ts`](./react18-vite/vite.config.ts)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 - **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
-- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `streetView`
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
 - **Geo Libraries:** `@googlemaps/markerclusterer`, `terra-draw`
 - **Actual `/api/*` Proxy Routes:** `/api/places/nearby`, `/api/places/search-text`, `/api/routes/compute`, `/api/routes/matrix`
-- **Map & Markers:** [`src/components/RealEstateMap.tsx`](./nextjs/src/components/RealEstateMap.tsx), [`src/components/StreetViewPreview.tsx`](./nextjs/src/components/StreetViewPreview.tsx)
-- **Places, Routes & Geo Services:** [`src/components/CommuteCalculatorPanel.tsx`](./nextjs/src/components/CommuteCalculatorPanel.tsx), [`src/components/NearbyAmenitiesPanel.tsx`](./nextjs/src/components/NearbyAmenitiesPanel.tsx), [`src/components/TopSearchBar.tsx`](./nextjs/src/components/TopSearchBar.tsx)
-- **Backend API Proxy:** [`src/app/api/places/nearby/route.ts`](./nextjs/src/app/api/places/nearby/route.ts), [`src/app/api/places/search-text/route.ts`](./nextjs/src/app/api/places/search-text/route.ts), [`src/app/api/routes/compute/route.ts`](./nextjs/src/app/api/routes/compute/route.ts), [`src/app/api/routes/matrix/route.ts`](./nextjs/src/app/api/routes/matrix/route.ts)
-- **App Entry & Config:** [`next.config.ts`](./nextjs/next.config.ts), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
+- **Map & Markers:** [`components/ListingDetailPanel.tsx`](./nextjs/components/ListingDetailPanel.tsx), [`components/MapPane.tsx`](./nextjs/components/MapPane.tsx)
+- **Places, Routes & Geo Services:** [`components/ListingDetailPanel.tsx`](./nextjs/components/ListingDetailPanel.tsx), [`components/TopFilterBar.tsx`](./nextjs/components/TopFilterBar.tsx)
+- **Backend API Proxy:** [`app/api/places/nearby/route.ts`](./nextjs/app/api/places/nearby/route.ts), [`app/api/places/search-text/route.ts`](./nextjs/app/api/places/search-text/route.ts), [`app/api/routes/compute/route.ts`](./nextjs/app/api/routes/compute/route.ts), [`app/api/routes/matrix/route.ts`](./nextjs/app/api/routes/matrix/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./nextjs/app/page.tsx), [`next.config.ts`](./nextjs/next.config.ts)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 - **Transport:** Full-Stack Server BFF | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)

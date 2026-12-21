@@ -2,17 +2,16 @@
 
 > **Category:** Logistics, Dispatch & Tracking | **Solution ID:** `driving-and-geofencing` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Cohesive split-screen Austin field workforce attendance and multi-site store audit planning application across all 8 web frameworks. On load, it initializes a 2D Google Map centered on Austin (30.2672, -97.7431, zoom 12) with mapId="DEMO_MAP_ID" and internalUsageAttributionIds=["gmp_git_agentsamples_v1.0.0"], renders 3 pre-seeded Austin client site geofence polygons, mounts a Terra Draw polygon drawing toolbar (terra-draw + terra-draw-google-maps-adapter) so supervisors can draw/edit new polygon geofence zones, evaluates simulated worker GPS presets (inside vs. outside polygons) via google.maps.geometry.poly.containsLocation to unlock or lock the Verified Clock-In badge, reverse-geocodes the worker's coordinates into a street address via Geocoder (client stacks) or /api/geocode/reverse (BFF stacks), discovers live Austin audit sites via Place.searchByText("retail stores in Austin, TX") or /api/places/search, and computes/renders an optimized multi-stop driving route with numbered AdvancedMarkerElement pins via Route.computeRoutes (optimizeWaypointOrder: true) or /api/routes/compute. Zero deprecated APIs (no google.maps.Marker, PlacesService, DirectionsService, or google.maps.drawing).
+A field workforce attendance check-in and multi-site store audit planner set in Austin, with standalone implementations in 9 web frameworks. Use it as a starting point for operations apps that verify on-site arrivals and plan efficient daily visits.
+
+With this sample, users can:
+
+- View existing client site geofence zones and draw or edit new custom boundary areas on the map.
+- Test simulated worker locations inside or outside a geofence to see live entry and exit status and unlock or lock verified clock-in.
+- View the worker's current street address resolved from their coordinates.
+- Generate an optimized multi-stop driving route connecting assigned audit sites with numbered stops.
 
 > **Full Maps Demo Key Support:** Runs end-to-end with a free zero-billing [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) (prototyping only; daily reset limit).
-
-## Verified Capabilities
-
-- Site geofence polygons and interactive polygon drawing toolbar are visible and functional
-- Geofence entry/exit status and clock-in eligibility update accurately when testing inside vs. outside coordinates
-- Worker coordinates are reverse-geocoded into a human-readable site address
-- Optimized multi-stop driving route polyline and ordered audit stop markers are displayed
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -35,6 +34,7 @@ Cohesive split-screen Austin field workforce attendance and multi-site store aud
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client JS SDK | `GOOGLE_MAPS_API_KEY` | 0 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 3 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Full-Stack Server BFF | `PUBLIC_GOOGLE_MAPS_API_KEY` | 3 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -43,6 +43,17 @@ Cohesive split-screen Austin field workforce attendance and multi-site store aud
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 3 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Site geofence polygons and interactive polygon drawing toolbar are visible and functional
+- Geofence entry/exit status and clock-in eligibility update accurately when testing inside vs. outside coordinates
+- Worker coordinates are reverse-geocoded into a human-readable site address
+- Optimized multi-stop driving route polyline and ordered audit stop markers are displayed
+- No console errors
+
+</details>
 
 ---
 

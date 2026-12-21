@@ -2,6 +2,13 @@
   "solution_id": "logistics-and-routing",
   "solution_title": "Fleet Telematics, Road-Snapped GPS & Dispatch Dashboard",
   "summary": "A cohesive Dallas fleet telematics, road-snapping, and multi-stop dispatch dashboard built strictly on modern zero-deprecation Google Maps Platform APIs. On load, it initializes a distraction-free vector map (mapId with clickableIcons disabled and optional TrafficLayer), discovers real Dallas logistics hubs via Places API (New), renders status-coded fleet vehicles (En Route, Delayed, Idle) using AdvancedMarkerElement, snaps noisy raw vehicle GPS breadcrumbs to Dallas road corridors via Roads API (snapToRoads), and computes multi-stop dispatch polylines and hub-to-stop ETA/distance matrices via Routes API (Route.computeRoutes / RouteMatrix.computeRouteMatrix on pure client stacks; BFF REST proxies with explicit X-Goog-FieldMask on Next.js, FastAPI, and Node.js Express).",
+  "readme_summary": "A fleet telematics and multi-stop dispatch dashboard set in Dallas, with standalone implementations in 8 web frameworks. Use it as a starting point for logistics tools that track vehicle status, clean up GPS traces, and plan hub-to-stop routes.",
+  "readme_highlights": [
+    "Monitor active fleet vehicles on a streamlined, road-focused map with status-coded markers (En Route, Delayed, Idle), status filters, and a sidebar showing speed, next stop, and arrival time.",
+    "Compare raw GPS breadcrumb traces against paths snapped cleanly to actual roads.",
+    "Calculate multi-stop dispatch routes between a central depot and drop-off hubs.",
+    "Review travel times and distances across candidate hubs and stops."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API (Vector Map, AdvancedMarkerElement, PinElement, InfoWindow, Polyline, TrafficLayer)",
     "Routes API (Route.computeRoutes / computeRoutes & RouteMatrix.computeRouteMatrix / computeRouteMatrix)",

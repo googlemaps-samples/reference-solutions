@@ -2,6 +2,13 @@
   "solution_id": "driving-and-geofencing",
   "solution_title": "Field Workforce Geofenced Attendance & Site Audit Router",
   "summary": "Cohesive split-screen Austin field workforce attendance and multi-site store audit planning application across all 8 web frameworks. On load, it initializes a 2D Google Map centered on Austin (30.2672, -97.7431, zoom 12) with mapId=\"DEMO_MAP_ID\" and internalUsageAttributionIds=[\"gmp_git_agentsamples_v1.0.0\"], renders 3 pre-seeded Austin client site geofence polygons, mounts a Terra Draw polygon drawing toolbar (terra-draw + terra-draw-google-maps-adapter) so supervisors can draw/edit new polygon geofence zones, evaluates simulated worker GPS presets (inside vs. outside polygons) via google.maps.geometry.poly.containsLocation to unlock or lock the Verified Clock-In badge, reverse-geocodes the worker's coordinates into a street address via Geocoder (client stacks) or /api/geocode/reverse (BFF stacks), discovers live Austin audit sites via Place.searchByText(\"retail stores in Austin, TX\") or /api/places/search, and computes/renders an optimized multi-stop driving route with numbered AdvancedMarkerElement pins via Route.computeRoutes (optimizeWaypointOrder: true) or /api/routes/compute. Zero deprecated APIs (no google.maps.Marker, PlacesService, DirectionsService, or google.maps.drawing).",
+  "readme_summary": "A field workforce attendance check-in and multi-site store audit planner set in Austin, with standalone implementations in 8 web frameworks. Use it as a starting point for operations apps that verify on-site arrivals and plan efficient daily visits.",
+  "readme_highlights": [
+    "View existing client site geofence zones and draw or edit new custom boundary areas on the map.",
+    "Test simulated worker locations inside or outside a geofence to see live entry and exit status and unlock or lock verified clock-in.",
+    "View the worker's current street address resolved from their coordinates.",
+    "Generate an optimized multi-stop driving route connecting assigned audit sites with numbered stops."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API (maps, marker, places, routes, geocoding, geometry libraries)",
     "Places API (New) — Text Search",

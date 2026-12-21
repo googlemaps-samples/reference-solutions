@@ -2,16 +2,16 @@
 
 > **Category:** Travel, Navigation & Itineraries | **Solution ID:** `travel-route-comparator` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Unified zero-deprecation architecture for a Denver-to-Boulder Multi-Modal Commute Comparator & Trail Elevation Tracker across all 8 web stacks. On initial load, the app resolves the seeded endpoints ('Denver Union Station, Denver, CO' and 'Chautauqua Park, Boulder, CO') live via Places API (New) (Place.searchByText on client-only stacks; /api/places/search BFF on full-stack apps), populates origin/destination displays alongside PlaceAutocompleteElement inputs (listening to 'gmp-select' -> event.placePrediction.toPlace() -> place.fetchFields()), and immediately computes live routes across Driving, Cycling, Walking, and Transit using the modern Routes API (Route.computeRoutes on client stacks; /api/routes/compute BFF on Next.js, FastAPI, and Node.js Express). Cycling (BICYCLING) is initialized as the active map & elevation mode on load so that comparative multi-modal ETA/distance cards, color-coded route polylines, AdvancedMarkerElement pins (on mapId='DEMO_MAP_ID' with internalUsageAttributionIds=['gmp_git_agentsamples_v1.0.0']), and the interactive Elevation API profile chart (ElevationService.getElevationAlongPath / /api/elevation/profile with 64 samples) all render immediately on load with zero console errors. Users can switch travel modes, toggle Avoid Tolls, Avoid Highways, and Eco-Friendly (FUEL_EFFICIENT reference route + alternative routes) at any time—recomputing live Routes API responses and updating route comparison cards and polylines—and hover along the SVG elevation & slope profile chart to scrub a synchronized AdvancedMarkerElement indicator along the active route on the map. Walking and cycling routes surface the required beta path advisory, and all stacks strictly forbid legacy Marker, DirectionsService, DistanceMatrixService, Autocomplete, PlacesService, innerHTML, and direct browser fetch() to googleapis.com.
+A multi-modal commute comparator and outdoor route elevation tracker centered on Denver and Boulder, with standalone implementations in 9 web frameworks. Use it as a starting point for trip-planning or fitness apps that compare travel modes and terrain difficulty.
+
+With this sample, users can:
+
+- Enter origin and destination points and switch between driving, cycling, walking, and transit.
+- Toggle route preferences such as avoiding tolls, avoiding highways, and eco-friendly routing.
+- Compare alternative routes on the map alongside travel time and distance cards.
+- Inspect an interactive elevation-gain and slope chart for cycling and walking routes, synchronized with a marker on the map as you hover.
 
 > **Google Cloud Billing Key Required:** Uses APIs not covered by the free Maps Demo Key (**Elevation API (REST)**). Enable these APIs on a billed Google Cloud project and restrict your key via [API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-## Verified Capabilities
-
-- Origin/destination inputs, travel mode selector, and route modifier toggles (tolls/highways/eco) are functional
-- Route polylines, travel times, and distances render on load via Routes API
-- Elevation API profile chart displays elevation gain and syncs with the map
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -35,6 +35,7 @@ Unified zero-deprecation architecture for a Denver-to-Boulder Multi-Modal Commut
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client JS SDK | `GOOGLE_MAPS_API_KEY` | 0 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 4 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Client JS SDK | `PUBLIC_GOOGLE_MAPS_API_KEY` | 0 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -43,6 +44,16 @@ Unified zero-deprecation architecture for a Denver-to-Boulder Multi-Modal Commut
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 4 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Origin/destination inputs, travel mode selector, and route modifier toggles (tolls/highways/eco) are functional
+- Route polylines, travel times, and distances render on load via Routes API
+- Elevation API profile chart displays elevation gain and syncs with the map
+- No console errors
+
+</details>
 
 ---
 

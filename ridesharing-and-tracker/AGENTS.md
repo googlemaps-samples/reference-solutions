@@ -22,21 +22,32 @@ Jump directly to the verified source files for your target stack:
 - **Backend API Proxy:** [`server.mjs`](./static-vanilla-js/server.mjs)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
-- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x844) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
+- **Transport:** Client + Local Proxy (Vite Middleware) | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x844) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
 - **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`
-- **Map & Markers:** [`src/components/RideshareMap.tsx`](./react-vite/src/components/RideshareMap.tsx)
-- **Places, Routes & Geo Services:** [`src/components/PlaceAutocompleteInput.tsx`](./react-vite/src/components/PlaceAutocompleteInput.tsx), [`src/services/mapsService.ts`](./react-vite/src/services/mapsService.ts)
-- **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx), [`vite.config.ts`](./react-vite/vite.config.ts)
-
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
-- **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x844) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
-- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`
 - **Actual `/api/*` Proxy Routes:** `/api/places/search`, `/api/routes/compute`, `/api/routes/matrix`
-- **Map & Markers:** [`src/components/RideshareMap.tsx`](./nextjs/src/components/RideshareMap.tsx)
-- **Places, Routes & Geo Services:** [`src/components/PlaceAutocompleteInput.tsx`](./nextjs/src/components/PlaceAutocompleteInput.tsx), [`src/components/RideshareWorkspace.tsx`](./nextjs/src/components/RideshareWorkspace.tsx)
-- **Backend API Proxy:** [`src/app/api/places/search/route.ts`](./nextjs/src/app/api/places/search/route.ts), [`src/app/api/routes/compute/route.ts`](./nextjs/src/app/api/routes/compute/route.ts), [`src/app/api/routes/matrix/route.ts`](./nextjs/src/app/api/routes/matrix/route.ts)
-- **App Entry & Config:** [`next.config.mjs`](./nextjs/next.config.mjs), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
+- **Map & Markers:** [`src/App.tsx`](./react-vite/src/App.tsx), [`src/components/RideshareMap.tsx`](./react-vite/src/components/RideshareMap.tsx)
+- **Places, Routes & Geo Services:** [`src/components/PlaceAutocompleteInput.tsx`](./react-vite/src/components/PlaceAutocompleteInput.tsx), [`src/services/rideshareApi.ts`](./react-vite/src/services/rideshareApi.ts)
+- **Backend API Proxy:** [`vite.config.ts`](./react-vite/vite.config.ts)
+- **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx)
+
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client + Local Proxy (Vite Middleware) | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x844) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`
+- **Actual `/api/*` Proxy Routes:** `/api/places/search`, `/api/routes/compute`, `/api/routes/matrix`
+- **Map & Markers:** [`src/components/RideshareMapCanvas.tsx`](./react18-vite/src/components/RideshareMapCanvas.tsx)
+- **Places, Routes & Geo Services:** [`src/components/PlaceAutocompleteInput.tsx`](./react18-vite/src/components/PlaceAutocompleteInput.tsx), [`src/services/gmpApi.ts`](./react18-vite/src/services/gmpApi.ts)
+- **Backend API Proxy:** [`vite.config.ts`](./react18-vite/vite.config.ts)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
+- **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x844) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
+- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`
+- **Actual `/api/*` Proxy Routes:** `/api/places/search`, `/api/routes/compute`, `/api/routes/matrix`
+- **Map & Markers:** [`components/RideshareMap.tsx`](./nextjs/components/RideshareMap.tsx), [`components/RideshareWorkspace.tsx`](./nextjs/components/RideshareWorkspace.tsx)
+- **Places, Routes & Geo Services:** [`components/RideshareWorkspace.tsx`](./nextjs/components/RideshareWorkspace.tsx)
+- **Backend API Proxy:** [`app/api/places/search/route.ts`](./nextjs/app/api/places/search/route.ts), [`app/api/routes/compute/route.ts`](./nextjs/app/api/routes/compute/route.ts), [`app/api/routes/matrix/route.ts`](./nextjs/app/api/routes/matrix/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./nextjs/app/page.tsx), [`next.config.ts`](./nextjs/next.config.ts)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 - **Transport:** Full-Stack Server BFF | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1040x844) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)

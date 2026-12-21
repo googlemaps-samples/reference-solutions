@@ -1,54 +1,71 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getServerGmpApiKey, missingKeyResponse } from '@/lib/gmp-server';
+import { type NextRequest } from 'next/server';
+import {
+  forwardGoogleApiJson,
+  getServerGoogleMapsApiKey,
+  jsonResponse,
+  missingApiKeyResponse,
+} from '@/lib/server/google-maps';
 
-const PLACES_TEXT_SEARCH_FIELD_MASK =
+export const dynamic = 'force-dynamic';
+
+const FIELD_MASK =
   'places.id,places.displayName,places.formattedAddress,places.location';
 
 export async function POST(request: NextRequest) {
-  const apiKey = getServerGmpApiKey();
+  const apiKey = getServerGoogleMapsApiKey();
   if (!apiKey) {
-    return missingKeyResponse();
+    return missingApiKeyResponse();
   }
 
-  let body: { textQuery?: string } | null = null;
+  let body: { textQuery?: unknown };
   try {
-    body = (await request.json()) as { textQuery?: string };
+    body = (await request.json()) as { textQuery?: unknown };
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    return jsonResponse(
+      { error: 'INVALID_JSON', message: 'Request body must be valid JSON.' },
+      400,
+    );
   }
 
-  const textQuery = body?.textQuery?.trim();
-  if (!textQuery) {
-    return NextResponse.json({ error: 'textQuery is required.' }, { status: 400 });
+  const textQuery =
+    typeof body.textQuery === 'string' ? body.textQuery.trim() : '';
+  if (!textQuery || textQuery.length > 256) {
+    return jsonResponse(
+      {
+        error: 'INVALID_TEXT_QUERY',
+        message: 'A non-empty textQuery string (max 256 chars) is required.',
+      },
+      400,
+    );
   }
 
   try {
-    const upstreamRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': PLACES_TEXT_SEARCH_FIELD_MASK,
+    const { status, data } = await forwardGoogleApiJson(
+      'https://places.googleapis.com/v1/places:searchText',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-FieldMask': FIELD_MASK,
+        },
+        body: JSON.stringify({
+          textQuery,
+          pageSize: 1,
+        }),
       },
-      body: JSON.stringify({
-        textQuery,
-        maxResultCount: 1,
-        languageCode: 'en',
-      }),
-      cache: 'no-store',
-    });
-
-    const data = await upstreamRes.json();
-    if (!upstreamRes.ok) {
-      return NextResponse.json(
-        { error: data?.error?.message ?? 'Places Text Search failed.' },
-        { status: upstreamRes.status }
-      );
-    }
-
-    return NextResponse.json(data);
-  } catch (err) {
-    console.error('Places searchText proxy error:', err);
-    return NextResponse.json({ error: 'Unable to reach Places API (New).' }, { status: 502 });
+      apiKey,
+    );
+    return jsonResponse(data, status);
+  } catch (error) {
+    return jsonResponse(
+      {
+        error: 'PLACES_UPSTREAM_ERROR',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Failed to query Places API (New) Text Search.',
+      },
+      502,
+    );
   }
 }

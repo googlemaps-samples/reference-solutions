@@ -1,208 +1,135 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useMapsLibrary } from '@vis.gl/react-google-maps';
+import { useCallback, useRef, useState } from 'react';
 import {
   Compass,
-  GitCompare,
-  MapPin,
-  Radar,
+  GitCompareArrows,
+  LocateFixed,
+  MapPinned,
   Search,
 } from 'lucide-react';
 import {
-  LONDON_PRESETS,
-  LatLngPoint,
-  NeighborhoodPreset,
-  SEARCH_RADIUS_METERS,
-} from '../types/neighborhood';
+  ATTRIBUTION_IDS,
+  LONDON_LOCATION_BIAS,
+  NEIGHBORHOOD_PRESETS,
+  UK_REGION_CODES,
+} from '../constants/london';
 
 interface HeaderBarProps {
-  searchCenter: LatLngPoint;
   activePresetId: string;
+  activeNeighborhoodLabel: string;
   showRadiusCircle: boolean;
-  comparisonCount: number;
+  compareCount: number;
   isComparisonOpen: boolean;
   isGeocoding: boolean;
   onSelectAutocompletePlace: (place: google.maps.places.Place) => void;
-  onForwardGeocode: (address: string) => void;
-  onSelectPreset: (preset: NeighborhoodPreset) => void;
+  onGeocodeAddress: (addressQuery: string) => Promise<void>;
+  onSelectPreset: (presetId: string) => void;
   onToggleRadiusCircle: () => void;
   onToggleComparison: () => void;
 }
 
-export const HeaderBar: React.FC<HeaderBarProps> = ({
-  searchCenter,
+export function HeaderBar({
   activePresetId,
+  activeNeighborhoodLabel,
   showRadiusCircle,
-  comparisonCount,
+  compareCount,
   isComparisonOpen,
   isGeocoding,
   onSelectAutocompletePlace,
-  onForwardGeocode,
+  onGeocodeAddress,
   onSelectPreset,
   onToggleRadiusCircle,
   onToggleComparison,
-}) => {
-  const placesLib = useMapsLibrary('places');
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const autocompleteElRef =
+}: HeaderBarProps) {
+  const autocompleteRef =
     useRef<google.maps.places.PlaceAutocompleteElement | null>(null);
-  const [typedAddress, setTypedAddress] = useState<string>('');
-  const onSelectPlaceRef = useRef(onSelectAutocompletePlace);
-  const onForwardGeocodeRef = useRef(onForwardGeocode);
+  const [fallbackAddress, setFallbackAddress] = useState('');
 
-  useEffect(() => {
-    onSelectPlaceRef.current = onSelectAutocompletePlace;
-  }, [onSelectAutocompletePlace]);
-
-  useEffect(() => {
-    onForwardGeocodeRef.current = onForwardGeocode;
-  }, [onForwardGeocode]);
-
-  // Mount PlaceAutocompleteElement imperatively (CF8: avoids React prop stringification)
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!placesLib || !container) {
-      return;
-    }
-
-    const autocomplete = new placesLib.PlaceAutocompleteElement({
-      includedRegionCodes: ['gb'],
-      requestedLanguage: 'en',
-      requestedRegion: 'GB',
-      placeholder: 'Search London address or neighborhood...',
-    });
-
-    autocomplete.internalUsageAttributionIds = ['gmp_git_agentsamples_v1.0.0'];
-    autocomplete.setAttribute('data-testid', 'neighborhood-autocomplete-input');
-    autocomplete.setAttribute(
-      'aria-label',
-      'Search London address or neighborhood'
-    );
-    autocomplete.className = 'gmp-autocomplete-host';
-
-    const handleSelect = (evt: Event) => {
-      const selectEvent = evt as google.maps.places.PlacePredictionSelectEvent;
-      if (!selectEvent.placePrediction) return;
-      const place = selectEvent.placePrediction.toPlace();
-      onSelectPlaceRef.current(place);
-    };
-
-    const handleInput = () => {
-      setTypedAddress(autocomplete.value ?? '');
-    };
-
-    const handleKeyDown = (evt: KeyboardEvent) => {
-      if (evt.key === 'Enter') {
-        const currentVal = (autocomplete.value ?? '').trim();
-        if (currentVal.length > 0) {
-          setTypedAddress(currentVal);
-        }
+  const handleAutocompleteSelect = useCallback(
+    async (
+      event: google.maps.places.PlaceAutocompleteElementEventMap['gmp-select'],
+    ) => {
+      try {
+        const place = event.placePrediction.toPlace();
+        await place.fetchFields({
+          fields: ['displayName', 'location', 'formattedAddress'],
+        });
+        onSelectAutocompletePlace(place);
+      } catch (err) {
+        console.error('Autocomplete selection failed:', err);
       }
-    };
+    },
+    [onSelectAutocompletePlace],
+  );
 
-    autocomplete.addEventListener('gmp-select', handleSelect);
-    autocomplete.addEventListener('input', handleInput);
-    autocomplete.addEventListener('keydown', handleKeyDown);
-
-    container.replaceChildren(autocomplete);
-    autocompleteElRef.current = autocomplete;
-
-    return () => {
-      autocomplete.removeEventListener('gmp-select', handleSelect);
-      autocomplete.removeEventListener('input', handleInput);
-      autocomplete.removeEventListener('keydown', handleKeyDown);
-      if (container.contains(autocomplete)) {
-        container.removeChild(autocomplete);
-      }
-      autocompleteElRef.current = null;
-    };
-  }, [placesLib]);
-
-  // Update locationBias dynamically when search center moves
-  useEffect(() => {
-    const autocomplete = autocompleteElRef.current;
-    if (!autocomplete) return;
-    autocomplete.locationBias = {
-      center: searchCenter,
-      radius: SEARCH_RADIUS_METERS,
-    };
-  }, [searchCenter]);
-
-  const handleGeocodeClick = () => {
-    const liveValue = (
-      autocompleteElRef.current?.value ??
-      typedAddress ??
-      ''
-    ).trim();
-    const targetQuery =
-      liveValue.length > 0
-        ? liveValue
-        : `${LONDON_PRESETS.find((p) => p.id === activePresetId)?.label ?? 'Covent Garden'}, London, UK`;
-    onForwardGeocodeRef.current(targetQuery);
-  };
+  const handleGeocodeClick = useCallback(async () => {
+    const widgetValue = autocompleteRef.current?.value?.trim() ?? '';
+    const query =
+      widgetValue || fallbackAddress.trim() || `${activeNeighborhoodLabel}, London, UK`;
+    await onGeocodeAddress(query);
+  }, [activeNeighborhoodLabel, fallbackAddress, onGeocodeAddress]);
 
   return (
-    <header className="app-header">
-      <div className="header-brand">
-        <div className="brand-icon" aria-hidden="true">
+    <header className="top-header">
+      <div className="brand-block">
+        <div className="brand-emblem" aria-hidden="true">
           <Compass size={20} strokeWidth={2.2} />
         </div>
-        <div className="brand-text">
+        <div className="brand-copy">
           <h1 className="brand-title">London Spot Mapper</h1>
-          <span className="brand-subtitle">Hyperlocal Directory</span>
+          <span className="brand-subtitle">
+            Hyperlocal Directory &amp; Spot Comparison
+          </span>
         </div>
       </div>
 
-      <div className="header-search-group">
-        <div
-          ref={containerRef}
-          className="autocomplete-wrapper"
-          aria-label="Address and neighborhood autocomplete search"
-        >
-          {!placesLib && (
-            <div className="autocomplete-loading-shell">
-              <Search size={15} />
-              <span>Loading Places Autocomplete…</span>
-            </div>
-          )}
+      <div className="header-search-cluster">
+        <div className="autocomplete-shell">
+          <gmp-place-autocomplete
+            ref={autocompleteRef}
+            id="neighborhood-autocomplete-input"
+            data-testid="neighborhood-autocomplete-input"
+            placeholder="Search London address or neighborhood..."
+            includedRegionCodes={UK_REGION_CODES}
+            locationBias={LONDON_LOCATION_BIAS}
+            internalUsageAttributionIds={ATTRIBUTION_IDS}
+            style={{ colorScheme: 'light' }}
+            ongmp-select={handleAutocompleteSelect}
+            onInput={(e) => {
+              const target =
+                e.currentTarget as google.maps.places.PlaceAutocompleteElement;
+              setFallbackAddress(target.value ?? '');
+            }}
+          />
         </div>
 
         <button
           type="button"
-          className="btn btn-primary geocode-btn"
+          className="btn btn-geocode"
           data-testid="address-geocode-button"
           onClick={handleGeocodeClick}
           disabled={isGeocoding}
-          title="Geocode typed address or current neighborhood"
+          title="Geocode entered address or active neighborhood"
         >
-          <MapPin size={15} />
-          <span>{isGeocoding ? 'Locating…' : 'Geocode'}</span>
+          <Search size={14} />
+          <span>{isGeocoding ? 'Locating...' : 'Geocode'}</span>
         </button>
 
         <div className="preset-select-wrap">
-          <label htmlFor="neighborhood-preset-select" className="sr-only">
-            Select Central London neighborhood
-          </label>
+          <MapPinned size={14} className="preset-select-icon" aria-hidden="true" />
           <select
-            id="neighborhood-preset-select"
-            data-testid="neighborhood-preset-select"
+            aria-label="Central London neighborhood preset"
             className="preset-select"
+            data-testid="neighborhood-preset-select"
             value={activePresetId}
-            onChange={(e) => {
-              const preset = LONDON_PRESETS.find(
-                (p) => p.id === e.target.value
-              );
-              if (preset) {
-                onSelectPreset(preset);
-              }
-            }}
+            onChange={(e) => onSelectPreset(e.target.value)}
           >
-            {LONDON_PRESETS.map((preset) => (
+            {NEIGHBORHOOD_PRESETS.map((preset) => (
               <option key={preset.id} value={preset.id}>
                 {preset.label}
               </option>
             ))}
             {activePresetId === 'custom' && (
-              <option value="custom">Custom Location</option>
+              <option value="custom">{activeNeighborhoodLabel}</option>
             )}
           </select>
         </div>
@@ -211,28 +138,29 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       <div className="header-actions">
         <button
           type="button"
+          className={`btn btn-pill ${showRadiusCircle ? 'is-active' : ''}`}
           data-testid="radius-toggle-circle"
-          className={`btn btn-pill ${showRadiusCircle ? 'btn-pill-active' : ''}`}
           onClick={onToggleRadiusCircle}
           aria-pressed={showRadiusCircle}
-          title="Toggle 5km search radius circle on map"
+          title="Toggle 5 km search radius circle on map"
         >
-          <Radar size={15} />
-          <span>5 km radius</span>
+          <LocateFixed size={14} />
+          <span>5 km Radius</span>
         </button>
 
         <button
           type="button"
+          className={`btn btn-compare-toggle ${
+            isComparisonOpen ? 'is-open' : ''
+          }`}
           data-testid="toggle-comparison-button"
-          className={`btn btn-pill ${isComparisonOpen ? 'btn-pill-active' : ''}`}
           onClick={onToggleComparison}
-          aria-pressed={isComparisonOpen}
+          aria-expanded={isComparisonOpen}
         >
-          <GitCompare size={15} />
-          <span>Compare</span>
-          <span className="count-badge">{comparisonCount}/3</span>
+          <GitCompareArrows size={15} />
+          <span>Compare ({compareCount}/3)</span>
         </button>
       </div>
     </header>
   );
-};
+}

@@ -1,100 +1,84 @@
-# React + Vite + TypeScript (`@vis.gl/react-google-maps`) — `AdvancedMarkerElement`, `PlaceAutocompleteElement`, `Place`, `RouteMatrix`, `Route`, `StreetViewPanorama`: Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer
+# Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer — React 19 + Vite + TypeScript (`@googlemaps/react`)
 
-A Zillow-style split-screen San Francisco real estate search, cadastral lot-boundary, and neighborhood commute explorer built with **React 19**, **Vite**, **TypeScript**, and the official [`@vis.gl/react-google-maps`](https://visgl.github.io/react-google-maps/) SDK.
+A Zillow-style split-screen property search, lot-boundary, and commute explorer set in San Francisco, built with **React 19 + Vite + TypeScript (`@googlemaps/react`)** and modern Google Maps Platform Web APIs (`MapElement` / `<gmp-map>`, `AdvancedMarkerElement`, `MarkerClusterer`, `PlaceAutocompleteElement`, `Place.searchByText`, `Place.searchNearby`, `RouteMatrix.computeRouteMatrix`, `Route.computeRoutes`, `StreetViewPanorama`, `Polygon`, `geometry.poly.containsLocation`, and `Geocoder`).
 
-## Features & Modern Google Maps Platform APIs
+## Highlights
 
-- **Interactive Vector Map & Cloud Map ID (`@vis.gl/react-google-maps`)**: Renders a full-height vector map with `mapId="DEMO_MAP_ID"`, `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`, and a live **Roadmap / Satellite** toggle.
-- **Custom HTML Price-Pill `AdvancedMarkerElement` & Clustering (`@googlemaps/markerclusterer`)**: Renders synchronized HTML price pills (`$1.49M`, `$2.7M`, etc.) with bidirectional card/marker hover highlighting and automatic marker clustering.
-- **Cadastral Lot / Parcel Outlines (`google.maps.Polygon`)**: Highlights the selected property's lot boundary polygon and assessor metadata (APN, zoning, lot square footage) directly on the map.
-- **Polygon Search-Area Filter (`terra-draw` + `terra-draw-google-maps-adapter` + `google.maps.geometry.poly.containsLocation`)**: Allows users to draw a custom search polygon on the map using Terra Draw and filter visible homes in real time.
-- **Location Autocomplete (`PlaceAutocompleteElement`)**: Imperatively mounted Google Maps Places UI widget listening to the modern `gmp-select` event (`event.placePrediction.toPlace()` + `place.fetchFields()`).
-- **Embedded Street View Preview (`StreetViewPanorama` + `StreetViewService`)**: Displays an interactive 360° street-level panorama for the selected property.
-- **5 km Neighborhood Amenities (`Place.searchNearby`)**: Discovers nearby schools, grocery stores, and transit stations within a 5 km radius using Places API (New) with category tabs and distance sorting.
-- **Workplace Commute Time Calculator (`RouteMatrix.computeRouteMatrix` + `Route.computeRoutes`)**: Resolves workplace destinations via `Place.searchByText` (with `Geocoder` fallback) and computes live **Driving (Traffic-Aware)** and **Public Transit** ETAs plus a map route polyline overlay.
-
-## Architecture Summary
-
-```text
-src/
-├── App.tsx                       # <APIProvider>, filter & Terra Draw containment orchestration
-├── types.ts                      # Property, Parcel, Amenity, and CommuteEstimate types
-├── data/properties.ts            # San Francisco property listings & cadastral parcel polygons
-└── components/
-    ├── TopSearchBar.tsx          # Imperative PlaceAutocompleteElement + price/bed/type filters
-    ├── PropertyList.tsx          # Synchronized scrollable property cards with hover/selection
-    ├── ListingDetailPanel.tsx    # Parcel stats, StreetViewPanorama, 5km Places, RouteMatrix calculator
-    └── RealEstateMap.tsx         # <Map>, ClusteredPropertyMarkers, ParcelPolygonLayer, TerraDraw
-```
-
-### Core Implementation Snippet
-
-```tsx
-<APIProvider
-  apiKey={apiKey}
-  language="en"
-  region="US"
-  internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
->
-  <GoogleMap
-    mapId="DEMO_MAP_ID"
-    internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-    defaultCenter={{ lat: 37.7749, lng: -122.4194 }}
-    defaultZoom={13}
-    mapTypeId={mapTypeId}
-    gestureHandling="greedy"
-  >
-    <ParcelPolygonLayer selectedProperty={selectedProperty} hoveredProperty={hoveredProperty} />
-    <TerraDrawPolygonFilter isDrawing={isDrawing} onPolygonCompleted={handlePolygonCompleted} />
-    <ClusteredPropertyMarkers properties={filteredProperties} ... />
-  </GoogleMap>
-</APIProvider>
-```
+- **Synchronized Split-Screen Search**: Browse a filterable list of San Francisco property cards synced with custom HTML price-pill `AdvancedMarkerElement` map pins, `@googlemaps/markerclusterer` clustering, and bidirectional hover highlighting.
+- **Drawn Search Area & Cadastral Parcels**: Draw a custom search polygon on the map with Terra Draw (`terra-draw` + `terra-draw-google-maps-adapter`) to filter listings via `google.maps.geometry.poly.containsLocation`, toggle between roadmap and satellite views, and inspect cadastral lot boundary `Polygon` outlines on selected listings.
+- **Street View & 5 km Neighborhood Discovery**: Preview the surrounding street in an embedded `StreetViewPanorama` and discover nearby schools, groceries, and transit stations within 5 km via Places API (New) `Place.searchNearby`.
+- **Workplace Commute Time Calculator**: Compute live traffic-aware driving and public transit commute ETAs and route polylines from the selected listing to any workplace destination using `RouteMatrix.computeRouteMatrix` and `Route.computeRoutes`.
 
 ## Setup & Local Development
 
-### 1. Obtain an API Key
+### 1. Obtain a Google Maps Platform API Key
 
-**Option A — Free Maps Demo Key (Prototyping, No Billing Required):**
-1. Open the [Maps Demo Key Quickstart](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card or Cloud project setup required).
-3. Accept the Maps Demo Project Terms and generate your key. *(Note: Demo Keys have a daily reset quota and are strictly for prototyping, not production.)*
+For quick zero-billing prototyping, mint a free **Maps Demo Key** (no credit card required):
 
-**Option B — Production Google Cloud API Key:**
-1. Create or select a project in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Geocoding API**.
-3. Follow the [Google Maps API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) to restrict your key by HTTP referrer and enabled APIs.
+1. Open [Google Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with a Google account and accept the Maps Demo Project Terms.
+3. Generate and copy your Demo Key.
+
+For production deployments, create a restricted key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Geocoding API**, and restrict the key by HTTP referrer and enabled APIs following [Add API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
+
+> **Note:** The free Maps Demo Key supports `Route.computeRoutes` and excludes `RouteMatrix.computeRouteMatrix`. The commute calculator automatically falls back to `Route.computeRoutes` when `RouteMatrix.computeRouteMatrix` is unavailable.
 
 ### 2. Configure Environment & Run
 
 ```bash
 cp .env.example .env.local
-# Edit .env.local and set VITE_GOOGLE_MAPS_API_KEY=<your_api_key>
+# Edit .env.local and set VITE_GOOGLE_MAPS_API_KEY=<your_key>
 
 npm install --no-audit --no-fund
+npm run dev
+```
+
+To typecheck, build, and preview the production bundle:
+
+```bash
 npx tsc --noEmit
 npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-For local development with hot module replacement:
+## Architecture Summary
 
-```bash
-npm run dev
+- **[`src/App.tsx`](src/App.tsx)** & **[`src/constants/maps.ts`](src/constants/maps.ts)**: Configures a self-closing `<MapsSetup options={MAPS_OPTIONS} />` with `solutionChannel: 'gmp_git_agentsamples_v1.0.0'`, wrapped around `<MapsErrorBoundary>` and `<MapsLibraryLoader libraries={MAPS_LIBRARIES}>` using stable module-scope constants.
+- **[`src/components/TopFilterBar.tsx`](src/components/TopFilterBar.tsx)**: Hosts `<gmp-place-autocomplete>` listening to `ongmp-select` (`event.placePrediction.toPlace()` + `place.fetchFields()`), max price, min bedrooms, property type filters, and live count badge.
+- **[`src/components/PropertyMapPane.tsx`](src/components/PropertyMapPane.tsx)**: Renders `<gmp-map mapId="DEMO_MAP_ID" internalUsageAttributionIds={ATTRIBUTION_IDS}>` and connects `innerMap` to custom HTML price-pill `AdvancedMarkerElement` pins, `MarkerClusterer`, `TerraDraw` (`TerraDrawGoogleMapsAdapter`), cadastral lot `Polygon` outlines, and commute `Polyline` overlays.
+- **[`src/components/StreetViewPreview.tsx`](src/components/StreetViewPreview.tsx)**: Mounts an interactive `StreetViewPanorama` synced to the selected property via `StreetViewService`.
+- **[`src/components/NearbyAmenitiesPanel.tsx`](src/components/NearbyAmenitiesPanel.tsx)**: Queries `Place.searchNearby` within 5,000 m across schools, groceries, and transit categories using `spherical.computeDistanceBetween`.
+- **[`src/components/CommuteCalculator.tsx`](src/components/CommuteCalculator.tsx)**: Resolves workplace destinations via `Place.searchByText` (with `Geocoder` fallback) and computes Driving (`TRAFFIC_AWARE`) and Transit ETAs via `RouteMatrix.computeRouteMatrix` and `Route.computeRoutes`.
+
+### Core Implementation Snippet
+
+```tsx
+<MapsSetup options={MAPS_OPTIONS} />
+<MapsErrorBoundary>
+  <MapsLibraryLoader libraries={MAPS_LIBRARIES} fallback={<div>Loading...</div>}>
+    <gmp-map
+      ref={mapElementRef}
+      mapId="DEMO_MAP_ID"
+      center={INITIAL_CENTER}
+      zoom={INITIAL_ZOOM}
+      internalUsageAttributionIds={ATTRIBUTION_IDS}
+      style={{ width: '100%', height: '100%' }}
+    />
+  </MapsLibraryLoader>
+</MapsErrorBoundary>
 ```
 
-## Documentation References
+## Google Maps Platform Compliance & Licensing
 
-- [Maps JavaScript API Documentation](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) in Maps JS](https://developers.google.com/maps/documentation/javascript/place?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Routes API Compute Route Matrix](https://developers.google.com/maps/documentation/javascript/route-matrix?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Terra Draw with Google Maps](https://developers.google.com/maps/documentation/javascript/examples/map-drawing-terradraw?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
+- **Terms of Service**: Use of this application and Google Maps Platform services is governed by the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), including applicable regional terms and [Prohibited Territories](https://cloud.google.com/maps-platform/terms/maps-prohibited-territories?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- **Billing & Key Security**: Usage of Google Maps Platform APIs may incur charges against your Google Cloud billing account in production. Always restrict production keys by HTTP referrer and API scope ([API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0)).
+- **License Scope**: Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full application output.
 
-## Other Stack Implementations
+## All Standalone Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/) *(current implementation)*
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)

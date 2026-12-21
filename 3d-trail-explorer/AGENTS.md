@@ -20,19 +20,27 @@ Jump directly to the verified source files for your target stack:
 - **Places, Routes & Geo Services:** [`app.js`](./static-vanilla-js/app.js)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html), [`server.mjs`](./static-vanilla-js/server.mjs)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
-- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1440x900) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
-- **Detected JS Libraries:** `elevation`, `maps3d`, `places`
-- **Places, Routes & Geo Services:** [`src/App.tsx`](./react-vite/src/App.tsx), [`src/components/TopBar.tsx`](./react-vite/src/components/TopBar.tsx)
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
+- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1064x829) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
+- **Detected JS Libraries:** `elevation`, `maps`, `maps3d`, `marker`, `places`
+- **Map & Markers:** [`src/components/TrailExplorerView.tsx`](./react-vite/src/components/TrailExplorerView.tsx)
+- **Places, Routes & Geo Services:** [`src/components/LandmarkSearchBar.tsx`](./react-vite/src/components/LandmarkSearchBar.tsx), [`src/components/TrailExplorerView.tsx`](./react-vite/src/components/TrailExplorerView.tsx)
 - **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx), [`vite.config.ts`](./react-vite/vite.config.ts)
 
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
-- **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1065x821) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
-- **Detected JS Libraries:** `maps3d`, `marker`, `places`
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1068x829) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `elevation`, `maps3d`, `marker`, `places`
+- **Places, Routes & Geo Services:** [`src/App.tsx`](./react18-vite/src/App.tsx), [`src/components/HeaderBar.tsx`](./react18-vite/src/components/HeaderBar.tsx)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx), [`vite.config.ts`](./react18-vite/vite.config.ts)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
+- **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1068x829) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
+- **Detected JS Libraries:** `elevation`, `maps`, `maps3d`, `marker`, `places`
 - **Actual `/api/*` Proxy Routes:** `/api/elevation/profile`, `/api/places/autocomplete`, `/api/places/search`
-- **Places, Routes & Geo Services:** [`src/components/PlaceSearchBar.tsx`](./nextjs/src/components/PlaceSearchBar.tsx), [`src/components/TrailExplorerApp.tsx`](./nextjs/src/components/TrailExplorerApp.tsx)
+- **Map & Markers:** [`src/components/Map3DCanvas.tsx`](./nextjs/src/components/Map3DCanvas.tsx), [`src/components/TrailExplorerShell.tsx`](./nextjs/src/components/TrailExplorerShell.tsx)
+- **Places, Routes & Geo Services:** [`src/components/PlaceAutocompleteWidget.tsx`](./nextjs/src/components/PlaceAutocompleteWidget.tsx), [`src/components/TrailExplorerShell.tsx`](./nextjs/src/components/TrailExplorerShell.tsx)
 - **Backend API Proxy:** [`src/app/api/elevation/profile/route.ts`](./nextjs/src/app/api/elevation/profile/route.ts), [`src/app/api/places/autocomplete/route.ts`](./nextjs/src/app/api/places/autocomplete/route.ts), [`src/app/api/places/search/route.ts`](./nextjs/src/app/api/places/search/route.ts)
-- **App Entry & Config:** [`next.config.mjs`](./nextjs/next.config.mjs), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
+- **App Entry & Config:** [`next.config.ts`](./nextjs/next.config.ts), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 - **Transport:** Full-Stack Server BFF | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1080x829) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)

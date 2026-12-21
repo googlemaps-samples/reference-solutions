@@ -1,49 +1,31 @@
-import { APIProvider } from '@vis.gl/react-google-maps';
-import { RouteComparatorApp } from './components/RouteComparatorApp';
-import './App.css';
+import { MapsLibraryLoader, MapsSetup } from '@googlemaps/react';
+import { HAS_API_KEY, LIBRARIES, MAPS_OPTIONS } from './constants/maps';
+import { MapsErrorBoundary } from './components/MapsErrorBoundary';
+import { MissingApiKeyBanner } from './components/MissingApiKeyBanner';
+import { RouteWorkspace } from './components/RouteWorkspace';
 
 export function App() {
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? '';
-
-  if (!apiKey || apiKey === 'your_google_maps_api_key_here') {
-    return (
-      <div className="missing-key-shell">
-        <div className="missing-key-card">
-          <h1>Google Maps API Key Required</h1>
-          <p>
-            Configure <code>VITE_GOOGLE_MAPS_API_KEY</code> in your local{' '}
-            <code>.env.local</code> file to load the Denver–Boulder Multi-Modal
-            Commute Comparator &amp; Trail Elevation Tracker.
-          </p>
-          <ol>
-            <li>
-              Copy <code>.env.example</code> to <code>.env.local</code>.
-            </li>
-            <li>
-              Generate a free zero-billing key via the{' '}
-              <a
-                href="https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Maps Demo Key quickstart
-              </a>{' '}
-              or Google Cloud Console.
-            </li>
-            <li>
-              Set <code>VITE_GOOGLE_MAPS_API_KEY=&lt;your_key&gt;</code> and
-              restart the dev/preview server.
-            </li>
-          </ol>
-        </div>
-      </div>
-    );
+  if (!HAS_API_KEY) {
+    return <MissingApiKeyBanner />;
   }
 
   return (
-    <APIProvider apiKey={apiKey} language="en" region="US">
-      <RouteComparatorApp />
-    </APIProvider>
+    <>
+      <MapsSetup options={MAPS_OPTIONS} />
+      <MapsErrorBoundary>
+        <MapsLibraryLoader
+          libraries={LIBRARIES}
+          fallback={
+            <div className="workspace-loading" role="status">
+              <div className="loading-spinner" aria-hidden="true" />
+              <p>Loading Google Maps Platform &amp; Denver–Boulder corridors...</p>
+            </div>
+          }
+        >
+          <RouteWorkspace />
+        </MapsLibraryLoader>
+      </MapsErrorBoundary>
+    </>
   );
 }
 

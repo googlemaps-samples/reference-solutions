@@ -21,23 +21,31 @@ Jump directly to the verified source files for your target stack:
 - **Places, Routes & Geo Services:** [`app.js`](./static-vanilla-js/app.js)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html), [`server.mjs`](./static-vanilla-js/server.mjs)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
 - **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1060x844) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
 - **Detected JS Libraries:** `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Geo Libraries:** `terra-draw`
-- **Map & Markers:** [`src/components/AustinOperationsMap.tsx`](./react-vite/src/components/AustinOperationsMap.tsx), [`src/hooks/useTerraDraw.ts`](./react-vite/src/hooks/useTerraDraw.ts)
-- **Places, Routes & Geo Services:** [`src/App.tsx`](./react-vite/src/App.tsx), [`src/components/PlaceAutocompleteBox.tsx`](./react-vite/src/components/PlaceAutocompleteBox.tsx)
+- **Map & Markers:** [`src/components/MapWorkspace.tsx`](./react-vite/src/components/MapWorkspace.tsx)
+- **Places, Routes & Geo Services:** [`src/components/MapWorkspace.tsx`](./react-vite/src/components/MapWorkspace.tsx), [`src/components/OperationsSidebar.tsx`](./react-vite/src/components/OperationsSidebar.tsx)
 - **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx), [`vite.config.ts`](./react-vite/vite.config.ts)
 
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1060x844) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
+- **Geo Libraries:** `terra-draw`
+- **Map & Markers:** [`src/components/AuditMapCanvas.tsx`](./react18-vite/src/components/AuditMapCanvas.tsx)
+- **Places, Routes & Geo Services:** [`src/hooks/useAuditRouter.ts`](./react18-vite/src/hooks/useAuditRouter.ts), [`src/hooks/useGeofenceAndGeocoding.ts`](./react18-vite/src/hooks/useGeofenceAndGeocoding.ts)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx), [`vite.config.ts`](./react18-vite/vite.config.ts)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 - **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1060x844) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
-- **Detected JS Libraries:** `geometry`, `marker`, `places`
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Geo Libraries:** `terra-draw`
 - **Actual `/api/*` Proxy Routes:** `/api/geocode/reverse`, `/api/places/search`, `/api/routes/compute`
-- **Map & Markers:** [`src/components/GeofenceMapCanvas.tsx`](./nextjs/src/components/GeofenceMapCanvas.tsx)
-- **Places, Routes & Geo Services:** [`src/components/AttendanceAuditWorkspace.tsx`](./nextjs/src/components/AttendanceAuditWorkspace.tsx), [`src/components/OperationsSidebar.tsx`](./nextjs/src/components/OperationsSidebar.tsx)
-- **Backend API Proxy:** [`src/app/api/geocode/reverse/route.ts`](./nextjs/src/app/api/geocode/reverse/route.ts), [`src/app/api/places/search/route.ts`](./nextjs/src/app/api/places/search/route.ts), [`src/app/api/routes/compute/route.ts`](./nextjs/src/app/api/routes/compute/route.ts)
-- **App Entry & Config:** [`next.config.ts`](./nextjs/next.config.ts), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
+- **Map & Markers:** [`components/FieldOperationsWorkspace.tsx`](./nextjs/components/FieldOperationsWorkspace.tsx)
+- **Places, Routes & Geo Services:** [`components/FieldOperationsWorkspace.tsx`](./nextjs/components/FieldOperationsWorkspace.tsx)
+- **Backend API Proxy:** [`app/api/geocode/reverse/route.ts`](./nextjs/app/api/geocode/reverse/route.ts), [`app/api/places/search/route.ts`](./nextjs/app/api/places/search/route.ts), [`app/api/routes/compute/route.ts`](./nextjs/app/api/routes/compute/route.ts)
+- **App Entry & Config:** [`app/page.tsx`](./nextjs/app/page.tsx), [`next.config.ts`](./nextjs/next.config.ts)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 - **Transport:** Full-Stack Server BFF | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1060x844) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)

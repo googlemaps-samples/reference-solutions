@@ -1,81 +1,36 @@
-# Hyperlocal Neighborhood Directory & Spot Mapper — Next.js App Router + TypeScript (`@vis.gl/react-google-maps` + Route Handlers, `AdvancedMarkerElement`, `PinElement`, `PlaceAutocompleteElement`, `Place`, `Geocoder`)
+# Hyperlocal Neighborhood Directory & Spot Mapper — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 
-A production-ready, standalone **Hyperlocal Neighborhood Directory & Spot Mapper** pre-seeded in **Central London** (Covent Garden / West End, `51.5118, -0.1280`), built with **Next.js App Router**, **TypeScript**, **`@vis.gl/react-google-maps`**, and **Next.js BFF Route Handlers**.
+A neighborhood directory, place comparison, and community spot-mapping app set in Central London, built with **Next.js App Router**, **React 19**, **TypeScript**, **`@googlemaps/react`**, **`<gmp-map>`**, **`<gmp-advanced-marker>`**, **`PinElement`**, **`<gmp-place-autocomplete>` (`PlaceAutocompleteElement`)**, **Places API (New)**, and **Geocoding API** via server-side Route Handlers.
 
 ## Features
 
-- **Pre-Seeded Central London 5 km Discovery:** Automatically loads a 2D vector Google Map (`mapId="DEMO_MAP_ID"`, `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`) with a toggleable 5 km (`5000 m`) radius circle and executes a live **Places API (New)** Nearby Search across Restaurants, Cafes, Museums, and Parks.
-- **Address & Neighborhood Search:** Uses an imperatively mounted **`PlaceAutocompleteElement`** (`<gmp-place-autocomplete>` listening to `gmp-select` + `event.placePrediction.toPlace().fetchFields()`), a **Forward Geocoding** bar (`GET /api/geocode?address=...`), and quick Central London neighborhood presets (Covent Garden, Soho, South Bank, Bloomsbury).
-- **Categorized Advanced Markers:** Renders color-coded `<AdvancedMarker>` and `<Pin>` markers on the map synced with sidebar category filter chips (`All`, `Restaurants`, `Cafes`, `Museums`, `Parks`).
-- **Live Place Details & Side-by-Side Comparison:** Inspects live ratings, review counts, price levels (`PRICE_LEVEL_*`), weekly opening hours (`regularOpeningHours.weekdayDescriptions`), photos (proxied safely via `/api/places/photo`), and customer reviews in a floating details drawer, and compares up to 3 places side-by-side in a docked comparison panel.
-- **Click-to-Reverse-Geocode & Community Spot Pinning:** Clicking anywhere on the map reverse-geocodes coordinates via `GET /api/geocode?lat=...&lng=...` to display the human-readable street address, Place ID, and postcode, allowing users to pin session-scoped Community Spots on the map.
+- **Pre-seeded Central London Discovery:** Launches centered on Covent Garden / West End (`51.5118, -0.1280`, zoom `13`) with a 5 km (`5000 m`) radius circle overlay and live Places API (New) results across **Restaurants**, **Cafes**, **Museums**, and **Parks**.
+- **Address Search & Neighborhood Presets:** Search any London address or neighborhood with `<gmp-place-autocomplete>` (`ongmp-select` + `place.fetchFields()`), run forward geocoding via `/api/geocode`, or jump between Central London presets (Covent Garden, Soho, South Bank, Bloomsbury).
+- **Color-Coded Custom Markers & Details Drawer:** Renders category-specific `AdvancedMarkerElement` + `PinElement` pins and opens a live details drawer displaying ratings, review counts, price levels, weekly `regularOpeningHours.weekdayDescriptions`, place photos, and recent customer reviews.
+- **Side-by-Side Comparison Panel:** Compare up to 3 selected places side by side across rating, review volume, price level, today's opening hours, and street address.
+- **Map-Click Reverse Geocoding & Community Spots:** Click anywhere on the map to reverse-geocode the street address, coordinates, and Plus Code via `/api/geocode`, and pin session-scoped community spots onto the map and directory.
 
-## Architecture Summary
-
-- **Frontend (`app/components/`):** React Client Components wrapped in `<APIProvider>` and `<Map>` from `@vis.gl/react-google-maps`, with imperative Web Component mounting (`useRef` + `useEffect`) for `PlaceAutocompleteElement` and Maps JS SDK fallback (`lib/gmp-client-fallback.ts`) if an API key is HTTP-referrer restricted.
-- **Backend-for-Frontend Route Handlers (`app/api/`):**
-  - `POST /api/places/nearby` → `https://places.googleapis.com/v1/places:searchNearby` with `X-Goog-Api-Key` and `X-Goog-FieldMask`
-  - `POST /api/places/search` → `https://places.googleapis.com/v1/places:searchText` with `X-Goog-Api-Key` and `X-Goog-FieldMask`
-  - `GET /api/places/details` → `https://places.googleapis.com/v1/places/{placeId}` with `X-Goog-Api-Key` and `X-Goog-FieldMask`
-  - `GET /api/places/photo` → `https://places.googleapis.com/v1/{photoName}/media` server-side image proxy
-  - `GET /api/geocode` → `https://maps.googleapis.com/maps/api/geocode/json` for forward and reverse geocoding
-- **Security Headers:** `next.config.mjs` enforces `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`, and production servers bind strictly to `127.0.0.1`.
-
-### Core Implementation Snippet
-
-```tsx
-<GoogleMap
-  mapId="DEMO_MAP_ID"
-  internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-  defaultCenter={{ lat: 51.5118, lng: -0.128 }}
-  defaultZoom={13}
-  gestureHandling="greedy"
-  onClick={handleMapClick}
->
-  {showRadiusCircle && (
-    <Circle
-      center={center}
-      radius={5000}
-      clickable={false}
-      fillColor="#1A56DB"
-      fillOpacity={0.07}
-      strokeColor="#1A56DB"
-    />
-  )}
-  {places.map((place) => (
-    <AdvancedMarker
-      key={place.id}
-      position={place.location}
-      onClick={() => onSelectPlace(place)}
-    >
-      <Pin
-        background={CATEGORY_META[place.category].background}
-        borderColor={CATEGORY_META[place.category].borderColor}
-        glyphColor="#FFFFFF"
-        glyphText={CATEGORY_META[place.category].glyphText}
-      />
-    </AdvancedMarker>
-  ))}
-</GoogleMap>
-```
-
-## Setup & Local Verification
+## Setup & Local Development
 
 ### 1. Obtain a Google Maps Platform API Key
 
-For zero-cost prototyping (no billing card required), mint a **Maps Demo Key**:
+For zero-cost prototyping without setting up a Google Cloud billing account, you can generate a **Maps Demo Key**:
 
-1. Open [Google Maps Platform Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with a Google account and accept the Maps Demo Project Terms.
-3. Generate and copy your demo key.
+1. Open the [Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with your Google account and accept the Maps Demo Project Terms.
+3. Click the button to generate and reveal your key.
+4. For production deployments, create a restricted key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, and **Geocoding API**, and apply HTTP referrer / IP and API restrictions following the [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Adding API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
-For production deployments, create and restrict an API key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0) following the [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0), and enable **Maps JavaScript API**, **Places API (New)**, and **Geocoding API**.
+### 2. Configure Environment Variables
 
-### 2. Configure `.env.local`
+Copy `.env.example` to `.env.local` and set your key:
 
 ```bash
 cp .env.example .env.local
-# Edit .env.local and set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=<your_key>
+```
+
+```env
+NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_google_maps_api_key_here
 ```
 
 ### 3. Install, Typecheck, Build, and Run
@@ -87,20 +42,53 @@ npm run build
 npx next start --hostname 127.0.0.1 --port 3000
 ```
 
-Then open [http://127.0.0.1:3000](http://127.0.0.1:3000).
+Then open `http://127.0.0.1:3000` in your browser.
 
-## Documentation & Compliance
+## Architecture Summary
 
-- [Google Maps Platform Documentation](https://developers.google.com/maps/documentation?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Maps JavaScript API Advanced Markers](https://developers.google.com/maps/documentation/javascript/advanced-markers/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) Overview](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Geocoding API Overview](https://developers.google.com/maps/documentation/geocoding/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
+- **Root Initialization ([`src/app/layout.tsx`](src/app/layout.tsx)):** Marked `export const dynamic = 'force-dynamic'` so `process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY']` is resolved at request time rather than baked at build time. Renders self-closing `<MapsSetup options={{ key, v: 'weekly', solutionChannel: 'gmp_git_agentsamples_v1.0.0' }} />`.
+- **Client Map & Places UI ([`src/components/NeighborhoodDiscoveryApp.tsx`](src/components/NeighborhoodDiscoveryApp.tsx), [`src/components/NeighborhoodMap.tsx`](src/components/NeighborhoodMap.tsx), [`src/components/NeighborhoodHeader.tsx`](src/components/NeighborhoodHeader.tsx)):** Wrapped in [`MapsErrorBoundary`](src/components/MapsErrorBoundary.tsx) and `<MapsLibraryLoader libraries={MAPS_LIBRARIES}>`. Uses uncontrolled `<gmp-map mapId="DEMO_MAP_ID" internalUsageAttributionIds={ATTRIBUTION_IDS}>`, `<gmp-advanced-marker>` with `PinElement`, and `<gmp-place-autocomplete>` with `ongmp-select`.
+- **Backend-for-Frontend (BFF) Route Handlers:** Proxies CORS-restricted Google Maps REST Web Services from the Next.js server with `X-Goog-Api-Key`, `X-Goog-FieldMask`, `X-Content-Type-Options: nosniff`, and `X-Frame-Options: SAMEORIGIN`:
+  - [`src/app/api/places/nearby/route.ts`](src/app/api/places/nearby/route.ts) → `places.googleapis.com/v1/places:searchNearby`
+  - [`src/app/api/places/search/route.ts`](src/app/api/places/search/route.ts) → `places.googleapis.com/v1/places:searchText`
+  - [`src/app/api/places/details/route.ts`](src/app/api/places/details/route.ts) → `places.googleapis.com/v1/places/{placeId}`
+  - [`src/app/api/places/photo/route.ts`](src/app/api/places/photo/route.ts) → `places.googleapis.com/v1/{name}/media`
+  - [`src/app/api/geocode/route.ts`](src/app/api/geocode/route.ts) → `maps.googleapis.com/maps/api/geocode/json`
 
-## Other Standalone Stack Implementations
+### Core Map & Marker Snippet
+
+```tsx
+<gmp-map
+  ref={mapRef}
+  id="map-canvas"
+  center={INITIAL_CENTER}
+  zoom={INITIAL_ZOOM}
+  mapId="DEMO_MAP_ID"
+  internalUsageAttributionIds={ATTRIBUTION_IDS}
+  style={MAP_STYLE}
+>
+  {places.map((place) => (
+    <PlaceMarker
+      key={place.id}
+      place={place}
+      isSelected={place.id === selectedPlaceId}
+      isCompared={comparedSet.has(place.id)}
+      onSelect={onSelectPlace}
+    />
+  ))}
+</gmp-map>
+```
+
+## Compliance & Licensing
+
+- **Terms of Service:** Usage of Google Maps Platform products and services may incur costs against your Google Cloud project billing account once moving beyond the [Maps Demo Key](https://developers.google.com/maps/documentation/javascript/demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) into production. Use of this code is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and applicable regional or [EEA Service Specific Terms](https://cloud.google.com/terms/maps-platform/eea/maps-service-terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- **License Scope:** Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output.
+
+## Related Neighborhood Discovery Samples
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/) *(current implementation)*
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)

@@ -2,6 +2,13 @@
   "solution_id": "3d-trail-explorer",
   "solution_title": "Photorealistic 3D Map Explorer, Camera Tour & 3D Trail Route",
   "summary": "Phase 2 Shared Solution Architecture Blueprint for a Photorealistic 3D Lake Tahoe Trail Explorer & Camera Tour application across all 8 web framework stacks. Uses the Maps JavaScript API maps3d library (Map3DElement / <gmp-map-3d> with mode SATELLITE or HYBRID and internalUsageAttributionIds=['gmp_git_agentsamples_v1.0.0']), renders an extruded bright-red 3D hiking trail route (Polyline3DElement with strokeColor: 'rgb(255, 0, 0)', strokeWidth: 8, altitudeMode: 'RELATIVE_TO_GROUND', extruded: true), interactive 3D trailhead and viewpoint markers (Marker3DInteractiveElement with PinElement using glyphText and gmp-click listeners), smooth 3D camera storytelling animations (map3d.flyCameraTo adjusting center, tilt, heading, and range), live Elevation API path sampling for the interactive elevation profile chart and gain/loss metrics (ElevationService.getElevationAlongPath on client stacks; /api/elevation/profile BFF proxy on full-stack stacks), and live Places API (New) landmark search (PlaceAutocompleteElement listening to gmp-select + Place.searchByText for the initial seed search 'Emerald Bay State Park, Lake Tahoe'). Strictly enforces zero deprecated APIs, explicit non-zero map dimensions, and ToS/security compliance.",
+  "readme_summary": "An interactive 3D trail explorer and guided camera tour set in Lake Tahoe, with standalone implementations in 8 web frameworks. Use it as a starting point to let visitors inspect realistic terrain, follow a hiking route, and move through a guided set of viewpoints.",
+  "readme_highlights": [
+    "Explore photorealistic 3D terrain with a highlighted hiking route and clickable trailhead and viewpoint markers.",
+    "Step through guided tour stops or turn on auto-play to move smoothly across scenic overlooks.",
+    "Check an interactive elevation chart with trail distance, minimum and maximum altitude, and total climb and descent.",
+    "Search for any landmark to jump straight to it and view live place details."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API (Photorealistic 3D Maps: Map3DElement, Polyline3DElement, Marker3DInteractiveElement, PopoverElement)",
     "Maps JavaScript API (Marker Library: PinElement)",

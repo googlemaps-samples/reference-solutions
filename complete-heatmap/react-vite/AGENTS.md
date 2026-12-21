@@ -1,39 +1,55 @@
-# AGENTS.md — Coding Agent Instructions for `react-vite`
+# Agent Guidelines — `complete-heatmap/react-vite`
 
-This repository implements the **Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router** using **React + Vite + TypeScript (`@vis.gl/react-google-maps`)** and modern Google Maps Platform APIs.
+This standalone project implements the **Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router** using **React 19**, **Vite**, **TypeScript**, and **`@googlemaps/react`**.
 
 ## Modern Google Maps Platform APIs Used
 
-- **`@vis.gl/react-google-maps`**: `<APIProvider>`, `<Map as GoogleMap>`, `<AdvancedMarker>`, `<Pin>`, `<InfoWindow>`, `useMap`, `useMapsLibrary`
-- **Maps JavaScript API (`maps`, `core`, `marker`, `geometry`)**:
-  - `mapId: "DEMO_MAP_ID"` and `internalUsageAttributionIds: ["gmp_git_agentsamples_v1.0.0"]`
-  - `AdvancedMarkerElement` / `<AdvancedMarker>` + `<Pin>`
-  - `google.maps.Polygon`, `google.maps.Polyline`, `google.maps.Circle` (WebGL2 fallback), `google.maps.geometry.poly.containsLocation`
-- **deck.gl Heatmap (`@deck.gl/aggregation-layers`, `@deck.gl/google-maps`)**:
-  - `HeatmapLayer` rendered via `GoogleMapsOverlay` (with graceful 2D fallback when WebGL2 is unavailable)
-- **Places API (New) (`places`)**:
-  - `Place.searchByText` (using `regularOpeningHours` on the `weekly` channel)
-  - `PlaceAutocompleteElement` mounted imperatively via `useRef` + `useEffect`, listening strictly to `gmp-select` and calling `event.placePrediction.toPlace()` + `place.fetchFields()`
-- **Routes API (`routes`)**:
-  - `Route.computeRoutes` with `intermediates: [{ location, via: true }]` for flood-polygon bypass routing
-- **Geocoding API (`geocoding`)**: `Geocoder.geocode({ location })`
-- **Elevation API (`elevation`)**: `ElevationService.getElevationForLocations({ locations })`
-- **Weather API (REST v1)**: `https://weather.googleapis.com/v1/currentConditions:lookup`
+- **Loader & React 19 Integration (`@googlemaps/react`)**:
+  - Self-closing `<MapsSetup options={MAPS_OPTIONS} />` with `solutionChannel: 'gmp_git_agentsamples_v1.0.0'`.
+  - `<MapsErrorBoundary>` + `<MapsLibraryLoader libraries={LIBRARIES}>` and `useMapsLibraries(...)`.
+  - Attribution ID `gmp_git_agentsamples_v1.0.0` passed via module-scope `ATTRIBUTION_IDS` to `<gmp-map internalUsageAttributionIds={ATTRIBUTION_IDS}>`.
+- **Maps & Overlays**:
+  - `<gmp-map>` (`MapElement`) with `mapId="DEMO_MAP_ID"` and camelCase JSX props.
+  - `deck.gl` `HeatmapLayer` (`@deck.gl/aggregation-layers`) mounted via `GoogleMapsOverlay` (`@deck.gl/google-maps`) on `innerMap`, with WebGL2 detection and graceful 2D fallback.
+  - `google.maps.Polygon`, `google.maps.Polyline`, `google.maps.InfoWindow` (built with `document.createElement` + `textContent`, never `innerHTML`).
+  - `AdvancedMarkerElement` + `PinElement` (`glyphText`, `marker.append(pin)`, `gmpClickable: true`, `'gmp-click'` listener).
+- **Places API (New)**:
+  - `<gmp-place-autocomplete>` (`PlaceAutocompleteElement`) listening to `ongmp-select` + `event.placePrediction.toPlace()` + `place.fetchFields(...)`.
+  - `Place.searchByText` with explicit `fields` mask (avoiding `place.isOpen()` on `weekly` channel).
+- **Routes API & Geometry**:
+  - `Route.computeRoutes` with explicit `fields` mask and `intermediates: [{ location, via: true }]` for flood-polygon bypass detours.
+  - `google.maps.geometry.poly.containsLocation` and `spherical.computeDistanceBetween`.
+- **Geocoding, Elevation & Weather**:
+  - `Geocoder.geocode({ location })` (Promise-based).
+  - `ElevationService.getElevationForLocations({ locations })` (Promise-based).
+  - Weather API `v1/currentConditions:lookup` proxied via `/api/weather/current` in `vite.config.ts`.
 
-## Strict Zero-Deprecation & Security Rules for Future Agents
+## Key Implementation Files
 
-1. **NEVER** introduce deprecated or disabled Google Maps Platform APIs:
-   - NO `google.maps.Marker` (use `AdvancedMarkerElement` / `<AdvancedMarker>`)
-   - NO `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or retired `gmp-placeselect` (use `PlaceAutocompleteElement` + `gmp-select`, `Place.searchByText`, `Place.searchNearby`, `AutocompleteSuggestion`)
-   - NO `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes`)
-   - NO `google.maps.visualization.HeatmapLayer` (use deck.gl `HeatmapLayer` + `GoogleMapsOverlay`)
-   - NO `google.maps.drawing`
-   - NO `PinElement.element` or `PinElement.glyph` (pass `PinElement` directly / use `glyphText` / `glyphSrc` or `<Pin>`)
-   - NO `place.isOpen()` on the default `weekly` channel
-2. **NEVER** install banned wrappers (`@react-google-maps/api`, `google-map-react`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, `@googlemaps/extended-component-library` `<gmpx-*>`).
-3. **NEVER** shadow the global JavaScript `Map` constructor in files importing `Map` from `@vis.gl/react-google-maps` (alias as `GoogleMap` and use `Record<K, V>` for dictionaries).
-4. **NEVER** hardcode API keys in source files or `.env.example`; read strictly from `import.meta.env.VITE_GOOGLE_MAPS_API_KEY`.
-5. **ALWAYS** preserve `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` on `<Map>` and keep `VITE_GOOGLE_MAPS_API_KEY` out of version control.
+- `package.json` — React 19, `@googlemaps/react`, `@deck.gl/*`, Vite, TypeScript dependencies.
+- `vite.config.ts` — Vite config and `/api/weather/current` proxy middleware (`configureServer` & `configurePreviewServer`).
+- `src/App.tsx` — `<MapsSetup>`, `<MapsLibraryLoader>`, parallel enrichment, Places search, and flood-avoiding `Route.computeRoutes`.
+- `src/components/MiamiHazardMap.tsx` — `<gmp-map>`, `deck.gl` `HeatmapLayer`, flood polygons, `PinElement` markers, and evacuation `Polyline`.
+- `src/components/IncidentReporterCard.tsx` — `<gmp-place-autocomplete>` and civic incident report form.
+- `src/components/RouteSummaryCard.tsx` — Evacuation route summary & flood avoidance toggle.
+- `src/components/ShelterListCard.tsx` — Live Miami emergency shelter list & search.
+- `src/utils/geometry.ts` — Flood polygon intersection detection & perimeter bypass candidate generation.
+- `src/services/weatherService.ts` — Weather API client service.
+- `src/data/miamiHazards.ts` — Miami center coordinates, flood-hazard polygons, and initial heatmap seed incidents.
+
+## Mandatory Coding Rules for Future Agents
+
+1. **NEVER introduce deprecated or legacy GMP APIs:**
+   - NEVER use `google.maps.Marker` (use `AdvancedMarkerElement` + `PinElement`).
+   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` / `<gmp-place-autocomplete>` with `ongmp-select`, `Place.searchByText`, `Place.searchNearby`).
+   - NEVER listen to retired `gmp-placeselect` (use `gmp-select`).
+   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes`).
+   - NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
+   - NEVER use `PinElement.element`, `PinElement.glyph`, or `marker.content = ...` (pass `PinElement` directly via `marker.append(pin)` and `glyphText` / `glyphSrc`).
+   - NEVER install banned wrappers (`@vis.gl/react-google-maps`, `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, `@googlemaps/extended-component-library`).
+2. **NEVER use kebab-case props on `<gmp-*>` elements in JSX** (`map-id`, etc.) or wrap children inside `<MapsSetup>`.
+3. **NEVER hardcode API keys** in source files or `.env.example`, and NEVER use `innerHTML` / `outerHTML` / `insertAdjacentHTML`.
+4. **NEVER call `place.isOpen()` on the `weekly` channel** (inspect `regularOpeningHours?.weekdayDescriptions` or `businessStatus` instead).
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -41,18 +57,21 @@ This repository implements the **Disaster Hazard Heatmap, Civic Incident & Safe 
 ## Quick Reference Metadata (Auto-Extracted)
 
 - **Solution:** `complete-heatmap` — Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router (Environmental & Civic Intelligence)
-- **Framework:** `react-vite` (React + Vite + TypeScript (@vis.gl/react-google-maps))
-- **Transport Mode:** Client JS SDK + Browser CORS REST
+- **Framework:** `react-vite` (React 19 + Vite + TypeScript (@googlemaps/react))
+- **Transport Mode:** Client + Local Proxy (Vite Middleware)
 - **API Key Tier:** Billed Google Cloud key required (Elevation API (REST))
 - **Environment Variable:** `VITE_GOOGLE_MAPS_API_KEY` in `.env.local`
 - **Detected JS Libraries:** `core`, `elevation`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Geo Libraries:** `deck.gl`
+- **Server `/api/*` Proxy Routes:** `/api/weather/current`
+- **Deploy Note:** `/api/*` routes are served by Vite dev/preview middleware in `vite.config.ts`; port them to serverless/backend endpoints before deploying `dist/` to static hosting.
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/components/map/DeckGlHeatmapOverlay.tsx`](./src/components/map/DeckGlHeatmapOverlay.tsx), [`src/components/map/EvacuationRouteLayer.tsx`](./src/components/map/EvacuationRouteLayer.tsx), [`src/components/map/ShelterMarkers.tsx`](./src/components/map/ShelterMarkers.tsx)
-- **Places, Routes & Geo Services:** [`src/components/PlaceAutocompleteInput.tsx`](./src/components/PlaceAutocompleteInput.tsx), [`src/services/enrichmentService.ts`](./src/services/enrichmentService.ts), [`src/services/routingService.ts`](./src/services/routingService.ts), [`src/services/shelterService.ts`](./src/services/shelterService.ts), [`src/services/weatherService.ts`](./src/services/weatherService.ts)
-- **App Entry & Config:** [`index.html`](./index.html), [`src/App.tsx`](./src/App.tsx), [`vite.config.ts`](./vite.config.ts)
+- **Map & Markers:** [`src/components/MiamiHazardMap.tsx`](./src/components/MiamiHazardMap.tsx)
+- **Places, Routes & Geo Services:** [`src/App.tsx`](./src/App.tsx), [`src/components/IncidentReporterCard.tsx`](./src/components/IncidentReporterCard.tsx), [`src/services/weatherService.ts`](./src/services/weatherService.ts)
+- **Backend API Proxy:** [`vite.config.ts`](./vite.config.ts)
+- **App Entry & Config:** [`index.html`](./index.html), [`src/App.tsx`](./src/App.tsx)
 
 ### Verified Commands
 
@@ -71,5 +90,5 @@ npx vite preview --host 127.0.0.1 --port 4172 --strictPort
 
 - **Parent Solution:** [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../verification_report.md`](../verification_report.md)
 - **Catalog Routers:** [`../../AGENTS.md`](../../AGENTS.md) · [`../../BY_API.md`](../../BY_API.md) · [`../../BY_FRAMEWORK.md`](../../BY_FRAMEWORK.md) · [`../../INDEX.md`](../../INDEX.md)
-- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`nextjs`](../nextjs/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
+- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react18-vite`](../react18-vite/AGENTS.md), [`nextjs`](../nextjs/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
 <!-- END GMP-AGENT-REFERENCE -->

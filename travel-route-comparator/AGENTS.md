@@ -20,19 +20,26 @@ Jump directly to the verified source files for your target stack:
 - **Places, Routes & Geo Services:** [`app.js`](./static-vanilla-js/app.js)
 - **App Entry & Config:** [`index.html`](./static-vanilla-js/index.html), [`server.mjs`](./static-vanilla-js/server.mjs)
 
-### [`react-vite`](./react-vite/) — React + Vite + TypeScript (@vis.gl/react-google-maps)
+### [`react-vite`](./react-vite/) — React 19 + Vite + TypeScript (@googlemaps/react)
 - **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1030x626) | **Docs:** [`AGENTS.md`](./react-vite/AGENTS.md) · [`README.md`](./react-vite/README.md)
 - **Detected JS Libraries:** `core`, `elevation`, `maps`, `marker`, `places`, `routes`
-- **Map & Markers:** [`src/components/RouteMap.tsx`](./react-vite/src/components/RouteMap.tsx)
-- **Places, Routes & Geo Services:** [`src/components/PlacePicker.tsx`](./react-vite/src/components/PlacePicker.tsx), [`src/services/mapsService.ts`](./react-vite/src/services/mapsService.ts)
+- **Map & Markers:** [`src/components/RouteMapView.tsx`](./react-vite/src/components/RouteMapView.tsx)
+- **Places, Routes & Geo Services:** [`src/components/RouteWorkspace.tsx`](./react-vite/src/components/RouteWorkspace.tsx), [`src/components/SidebarControls.tsx`](./react-vite/src/components/SidebarControls.tsx), [`src/services/elevation.ts`](./react-vite/src/services/elevation.ts)
 - **App Entry & Config:** [`index.html`](./react-vite/index.html), [`src/App.tsx`](./react-vite/src/App.tsx), [`vite.config.ts`](./react-vite/vite.config.ts)
 
-### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers)
+### [`react18-vite`](./react18-vite/) — React 18 + Vite + TypeScript (@vis.gl/react-google-maps)
+- **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1030x626) | **Docs:** [`AGENTS.md`](./react18-vite/AGENTS.md) · [`README.md`](./react18-vite/README.md)
+- **Detected JS Libraries:** `core`, `elevation`, `maps`, `marker`, `places`, `routes`
+- **Map & Markers:** [`src/components/RouteMapView.tsx`](./react18-vite/src/components/RouteMapView.tsx)
+- **Places, Routes & Geo Services:** [`src/components/PlaceAutocompleteField.tsx`](./react18-vite/src/components/PlaceAutocompleteField.tsx), [`src/services/routeService.ts`](./react18-vite/src/services/routeService.ts)
+- **App Entry & Config:** [`index.html`](./react18-vite/index.html), [`src/App.tsx`](./react18-vite/src/App.tsx), [`vite.config.ts`](./react18-vite/vite.config.ts)
+
+### [`nextjs`](./nextjs/) — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 - **Transport:** Full-Stack Server BFF | **Env:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1030x626) | **Docs:** [`AGENTS.md`](./nextjs/AGENTS.md) · [`README.md`](./nextjs/README.md)
-- **Detected JS Libraries:** `core`, `elevation`, `maps`, `marker`, `places`
+- **Detected JS Libraries:** `core`, `elevation`, `maps`, `marker`, `places`, `routes`
 - **Actual `/api/*` Proxy Routes:** `/api/elevation/profile`, `/api/places/autocomplete`, `/api/places/search`, `/api/routes/compute`
-- **Map & Markers:** [`src/components/RouteMap.tsx`](./nextjs/src/components/RouteMap.tsx)
-- **Places, Routes & Geo Services:** [`src/components/PlacePicker.tsx`](./nextjs/src/components/PlacePicker.tsx), [`src/components/TravelComparatorApp.tsx`](./nextjs/src/components/TravelComparatorApp.tsx)
+- **Map & Markers:** [`src/components/RouteMapView.tsx`](./nextjs/src/components/RouteMapView.tsx)
+- **Places, Routes & Geo Services:** [`src/components/PlaceSearchInput.tsx`](./nextjs/src/components/PlaceSearchInput.tsx), [`src/lib/route-client.ts`](./nextjs/src/lib/route-client.ts)
 - **Backend API Proxy:** [`src/app/api/elevation/profile/route.ts`](./nextjs/src/app/api/elevation/profile/route.ts), [`src/app/api/places/autocomplete/route.ts`](./nextjs/src/app/api/places/autocomplete/route.ts), [`src/app/api/places/search/route.ts`](./nextjs/src/app/api/places/search/route.ts), [`src/app/api/routes/compute/route.ts`](./nextjs/src/app/api/routes/compute/route.ts)
 - **App Entry & Config:** [`next.config.ts`](./nextjs/next.config.ts), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
 

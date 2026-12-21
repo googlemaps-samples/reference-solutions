@@ -1,72 +1,59 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  getServerMapsApiKey,
-  GMP_SOLUTION_ID,
-  parseCoordinateParam,
-} from '@/lib/server/gmp';
+import { getServerGoogleMapsApiKey, parseLatLngParams, withSecurityHeaders } from '@/lib/server-api-key';
 
 export async function GET(request: NextRequest) {
-  const apiKey = getServerMapsApiKey();
+  const apiKey = getServerGoogleMapsApiKey();
   if (!apiKey) {
-    return NextResponse.json(
-      { error: 'Google Maps API key is not configured on the server.' },
-      { status: 500 }
+    return withSecurityHeaders(
+      NextResponse.json(
+        { error: 'Google Maps API key is not configured on the server.' },
+        { status: 503 },
+      ),
     );
   }
 
-  const { searchParams } = new URL(request.url);
-  const lat = parseCoordinateParam(searchParams.get('lat'), -90, 90);
-  const lng = parseCoordinateParam(searchParams.get('lng'), -180, 180);
-
-  if (lat === null || lng === null) {
-    return NextResponse.json(
-      { error: 'Valid lat and lng query parameters are required.' },
-      { status: 400 }
+  const coords = parseLatLngParams(request.nextUrl.searchParams);
+  if (!coords) {
+    return withSecurityHeaders(
+      NextResponse.json({ error: 'Valid lat and lng query parameters are required.' }, { status: 400 }),
     );
   }
 
-  const upstreamUrl = new URL('https://maps.googleapis.com/maps/api/elevation/json');
-  upstreamUrl.searchParams.set('locations', `${lat},${lng}`);
-  upstreamUrl.searchParams.set('key', apiKey);
-  upstreamUrl.searchParams.set('solution_id', GMP_SOLUTION_ID);
+  const url = new URL('https://maps.googleapis.com/maps/api/elevation/json');
+  url.searchParams.set('locations', `${coords.lat},${coords.lng}`);
+  url.searchParams.set('key', apiKey);
 
   try {
-    const upstreamResponse = await fetch(upstreamUrl.toString(), {
-      method: 'GET',
-      headers: {
-        'X-Goog-Maps-Solution-ID': GMP_SOLUTION_ID,
-      },
-      cache: 'no-store',
-    });
+    const upstreamRes = await fetch(url.toString(), { cache: 'no-store' });
+    const data = await upstreamRes.json();
 
-    const data = await upstreamResponse.json();
-
-    if (!upstreamResponse.ok || (data.status && data.status !== 'OK')) {
-      return NextResponse.json(
-        {
-          error:
-            data.error_message ||
-            `Elevation API returned status ${data.status ?? upstreamResponse.status}`,
-        },
-        { status: upstreamResponse.ok ? 403 : upstreamResponse.status }
+    if (!upstreamRes.ok || (data?.status && data.status !== 'OK')) {
+      return withSecurityHeaders(
+        NextResponse.json(
+          {
+            error: data?.error_message ?? `Elevation API returned status ${data?.status ?? upstreamRes.status}.`,
+            status: data?.status,
+          },
+          { status: upstreamRes.ok ? 502 : upstreamRes.status },
+        ),
       );
     }
 
-    const first = Array.isArray(data.results) ? data.results[0] : null;
-    return NextResponse.json({
-      elevationMeters:
-        typeof first?.elevation === 'number' ? Number(first.elevation.toFixed(2)) : null,
-      resolutionMeters:
-        typeof first?.resolution === 'number' ? Number(first.resolution.toFixed(2)) : null,
-      status: data.status ?? 'OK',
-    });
+    const first = Array.isArray(data?.results) ? data.results[0] : null;
+    return withSecurityHeaders(
+      NextResponse.json(
+        {
+          elevationMeters: typeof first?.elevation === 'number' ? first.elevation : null,
+          resolutionMeters: typeof first?.resolution === 'number' ? first.resolution : null,
+          results: data?.results ?? [],
+        },
+        { status: 200 },
+      ),
+    );
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : 'Failed to contact Elevation API.',
-      },
-      { status: 502 }
+    const message = err instanceof Error ? err.message : 'Upstream Elevation API error.';
+    return withSecurityHeaders(
+      NextResponse.json({ error: message }, { status: 502 }),
     );
   }
 }

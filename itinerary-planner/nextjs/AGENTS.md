@@ -1,33 +1,57 @@
-# AGENTS.md — Google Maps Platform Zero-Deprecation Guidelines
-
-This Next.js App Router application uses exclusively **modern, non-deprecated Google Maps Platform APIs** and `@vis.gl/react-google-maps`.
+# AGENTS.md — Next.js App Router (`itinerary-planner/nextjs`)
 
 ## Modern Google Maps Platform APIs Used
 
-- **Maps JavaScript API (React):** `@vis.gl/react-google-maps` (`<APIProvider>`, `<Map>`, `<AdvancedMarker>`, `<Pin>`, `<InfoWindow>`, `useMap`, `useMapsLibrary`)
-- **Advanced Markers:** `AdvancedMarkerElement` via `<AdvancedMarker>` and `<Pin glyphText={...} />` with `mapId="DEMO_MAP_ID"`
-- **Usage Attribution:** `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}` on `<Map>` and `PlaceAutocompleteElement`
-- **Places API (New):**
-  - `PlaceAutocompleteElement` mounted imperatively via `useRef` + `useEffect`, listening to `gmp-select` (`event.placePrediction.toPlace()` + `place.fetchFields()`)
-  - Server-side Route Handlers calling `places.googleapis.com/v1/places:searchText`, `places:searchNearby`, `places/{placeId}`, and `places/{photoName}/media` with `X-Goog-Api-Key` and `X-Goog-FieldMask`
-- **Routes API v2:** Server-side Route Handler calling `routes.googleapis.com/directions/v2:computeRoutes` with `X-Goog-FieldMask` and `optimizeWaypointOrder`, decoded on the client via `google.maps.geometry.encoding.decodePath`
-- **Time Zone API:** Server-side Route Handler calling `maps.googleapis.com/maps/api/timezone/json`
-- **Street View:** `StreetViewService.getPanorama` and `StreetViewPanorama` from `importLibrary('streetView')`
+This project targets **React 19+** and **Next.js App Router** using **`@googlemaps/react`** (`^1.0.0`) and modern Google Maps Platform APIs only:
 
-## Strict Rules for Coding Agents
+- **Maps JavaScript API (2D Web Components & Libraries)**:
+  - `<MapsSetup options={{ key, v: 'weekly', solutionChannel: 'gmp_git_agentsamples_v1.0.0' }} />` (self-closing in `app/layout.tsx`)
+  - `<MapsLibraryLoader libraries={MAPS_LIBRARIES}>` wrapped in `<MapsErrorBoundary>`
+  - `<gmp-map>` (`MapElement`) with `mapId="DEMO_MAP_ID"` and `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`
+  - `<gmp-advanced-marker>` (`AdvancedMarkerElement`) with `gmpClickable` and `ongmp-click`
+  - `google.maps.Polyline`, `google.maps.InfoWindow`, `StreetViewPanorama`, `StreetViewService`, `geometry.encoding.decodePath`, `geometry.spherical.computeHeading`
+- **Places API (New)**:
+  - `<gmp-place-autocomplete>` (`PlaceAutocompleteElement`) listening to `ongmp-select` (`event.placePrediction.toPlace().fetchFields(...)`)
+  - Server Route Handlers calling `places.googleapis.com/v1/places:searchText`, `places:searchNearby`, `places/{placeId}`, and `{photoName}/media` with `X-Goog-Api-Key` and explicit `X-Goog-FieldMask`
+  - Client SDK fallback via `Place.searchByText` / `Place.searchNearby`
+- **Routes API v2**:
+  - Server Route Handler calling `routes.googleapis.com/directions/v2:computeRoutes` with `optimizeWaypointOrder` and `X-Goog-FieldMask`
+  - Client SDK fallback via `Route.computeRoutes`
+- **Time Zone API**:
+  - Server Route Handler calling `maps.googleapis.com/maps/api/timezone/json`, with `Place.utcOffsetMinutes` fallback
 
-1. **NEVER** introduce deprecated or disabled Google Maps Platform APIs:
-   - Do NOT use `google.maps.Marker` or `<Marker>` (use `AdvancedMarkerElement` / `<AdvancedMarker>`).
-   - Do NOT use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` and Places API New).
-   - Do NOT listen to the retired `gmp-placeselect` event (always use `gmp-select`).
-   - Do NOT use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use Routes API v2 `computeRoutes` or `Route.computeRoutes`).
-   - Do NOT use `PinElement.element` or `PinElement.glyph` (use `PinElement` directly and `glyphText` / `glyphSrc`).
-   - Do NOT use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-2. **NEVER** install banned legacy React wrappers (`@react-google-maps/api`, `google-map-react`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, `@googlemaps/extended-component-library` / `<gmpx-*>`).
-3. **NEVER** call CORS-restricted Google Maps REST endpoints (`places.googleapis.com`, `routes.googleapis.com`) directly from browser `fetch()`; always route through Next.js App Router `/api/...` Route Handlers.
-4. **NEVER** hardcode API keys or LLM-hallucinated place ratings, reviews, or opening hours.
-5. **NEVER** use `new Map()` or `Map<K, V>` in files that import `{ Map }` from `@vis.gl/react-google-maps` (use `Record<K, V>`).
-6. **NEVER** use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`; always use React JSX or `replaceChildren()` / `textContent`.
+## Key Implementation Files
+
+- `app/layout.tsx` — Dynamic RootLayout configuring self-closing `<MapsSetup>` from `process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY']`
+- `app/page.tsx` — Dynamic App Router page passing key availability into the client planner
+- `app/globals.css` — Viewport-locked desktop split-screen layout and responsive mobile styles
+- `app/api/places/search/route.ts` — Places API (New) Text Search BFF proxy
+- `app/api/places/nearby/route.ts` — Places API (New) Nearby Search BFF proxy
+- `app/api/places/details/route.ts` — Places API (New) Place Details BFF proxy
+- `app/api/places/photo/route.ts` — Places API (New) Photo Media proxy
+- `app/api/routes/compute/route.ts` — Routes API v2 `computeRoutes` BFF proxy
+- `app/api/timezone/route.ts` — Time Zone API BFF proxy
+- `components/TripPlannerApp.tsx` — Multi-day itinerary state, Tokyo pre-seeding, and place discovery UI
+- `components/MapAndStreetViewWorkspace.tsx` — `<gmp-map>`, numbered `<gmp-advanced-marker>` pins, route `Polyline`, `InfoWindow`, and `StreetViewPanorama`
+- `components/DestinationSearchBar.tsx` — `<gmp-place-autocomplete>` destination search bar
+- `components/TimeZoneHub.tsx` — Live destination clock and UTC offset header pill
+- `components/MapsErrorBoundary.tsx` — React error boundary for Maps library load failures
+- `lib/maps-client.ts` — Normalized BFF + Maps JS SDK fallback helpers
+- `lib/constants.ts` — Module-level attribution/library constants, presets, and formatters
+- `lib/types.ts` — Shared TypeScript domain models
+- `lib/server-maps.ts` — Server-side API key lookup and field masks
+
+## Strict Coding Mandates for Future Agents
+
+1. **NEVER introduce deprecated or disabled Google Maps APIs**:
+   - NEVER use `google.maps.Marker` (use `<gmp-advanced-marker>` / `AdvancedMarkerElement`).
+   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `<gmp-place-autocomplete>` / `Place`).
+   - NEVER listen to `gmp-placeselect` (use `gmp-select` / `ongmp-select`).
+   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use Routes API v2 / `Route.computeRoutes`).
+   - NEVER call `place.isOpen()` on `v: 'weekly'` (use `regularOpeningHours?.weekdayDescriptions` or configure `v: 'beta'`).
+   - NEVER use legacy wrappers (`@vis.gl/react-google-maps`, `@react-google-maps/api`, `google-map-react`, `use-places-autocomplete`, `@googlemaps/react-wrapper`, or `@googlemaps/extended-component-library` / `<gmpx-*>`).
+2. **NEVER hardcode API keys or expose them in client photo URLs**, and keep all `innerHTML` / `outerHTML` / `document.write` calls out of the codebase.
+3. **Preserve `gmp_git_agentsamples_v1.0.0`** in `<MapsSetup>` `solutionChannel` and `<gmp-map>` `internalUsageAttributionIds`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -35,18 +59,18 @@ This Next.js App Router application uses exclusively **modern, non-deprecated Go
 ## Quick Reference Metadata (Auto-Extracted)
 
 - **Solution:** `itinerary-planner` — Multi-Day Trip Itinerary Planner, Hotels & Time Zone Hub (Travel, Navigation & Itineraries)
-- **Framework:** `nextjs` (Next.js App Router + TypeScript (@vis.gl/react-google-maps + Route Handlers))
+- **Framework:** `nextjs` (Next.js App Router + TypeScript (@googlemaps/react + Route Handlers))
 - **Transport Mode:** Full-Stack Server BFF
 - **API Key Tier:** Billed Google Cloud key required (Time Zone API)
 - **Environment Variable:** `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` in `.env.local`
-- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `streetView`
+- **Detected JS Libraries:** `core`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
 - **Geo Libraries:** None
 - **Server `/api/*` Proxy Routes:** `/api/places/details`, `/api/places/nearby`, `/api/places/photo`, `/api/places/search`, `/api/routes/compute`, `/api/timezone`
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`components/StreetViewPanel.tsx`](./components/StreetViewPanel.tsx), [`components/TripMap.tsx`](./components/TripMap.tsx)
-- **Places, Routes & Geo Services:** [`components/DestinationSearch.tsx`](./components/DestinationSearch.tsx), [`components/ItineraryWorkspace.tsx`](./components/ItineraryWorkspace.tsx)
+- **Map & Markers:** [`components/MapAndStreetViewWorkspace.tsx`](./components/MapAndStreetViewWorkspace.tsx)
+- **Places, Routes & Geo Services:** [`components/DestinationSearchBar.tsx`](./components/DestinationSearchBar.tsx), [`lib/maps-client.ts`](./lib/maps-client.ts)
 - **Backend API Proxy:** [`app/api/places/details/route.ts`](./app/api/places/details/route.ts), [`app/api/places/nearby/route.ts`](./app/api/places/nearby/route.ts), [`app/api/places/photo/route.ts`](./app/api/places/photo/route.ts), [`app/api/places/search/route.ts`](./app/api/places/search/route.ts), [`app/api/routes/compute/route.ts`](./app/api/routes/compute/route.ts), [`app/api/timezone/route.ts`](./app/api/timezone/route.ts)
 - **App Entry & Config:** [`app/page.tsx`](./app/page.tsx), [`next.config.ts`](./next.config.ts)
 
@@ -67,5 +91,5 @@ npx next start --hostname 127.0.0.1 --port 4173
 
 - **Parent Solution:** [`../README.md`](../README.md) · [`../AGENTS.md`](../AGENTS.md) · [`../verification_report.md`](../verification_report.md)
 - **Catalog Routers:** [`../../AGENTS.md`](../../AGENTS.md) · [`../../BY_API.md`](../../BY_API.md) · [`../../BY_FRAMEWORK.md`](../../BY_FRAMEWORK.md) · [`../../INDEX.md`](../../INDEX.md)
-- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
+- **Other Frameworks:** [`static-vanilla-js`](../static-vanilla-js/AGENTS.md), [`react-vite`](../react-vite/AGENTS.md), [`react18-vite`](../react18-vite/AGENTS.md), [`sveltekit`](../sveltekit/AGENTS.md), [`vue-vite`](../vue-vite/AGENTS.md), [`angular`](../angular/AGENTS.md), [`python-fastapi`](../python-fastapi/AGENTS.md), [`nodejs-web`](../nodejs-web/AGENTS.md)
 <!-- END GMP-AGENT-REFERENCE -->

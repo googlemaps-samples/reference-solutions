@@ -1,15 +1,11 @@
-import TravelComparatorApp from '@/components/TravelComparatorApp';
+import { TravelRouteComparator } from '@/components/TravelRouteComparator';
 
 export const dynamic = 'force-dynamic';
 
 export default function HomePage() {
-  const rawKey =
-    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ||
-    process.env.GOOGLE_MAPS_API_KEY?.trim() ||
-    '';
+  const publicKey = process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY'] ?? '';
+  const missingApiKey =
+    !publicKey.trim() || publicKey.includes('your_google_maps_api_key');
 
-  const apiKey =
-    rawKey && rawKey !== 'your_google_maps_api_key_here' ? rawKey : '';
-
-  return <TravelComparatorApp apiKey={apiKey} />;
+  return <TravelRouteComparator missingApiKey={missingApiKey} />;
 }

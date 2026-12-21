@@ -1,63 +1,75 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getServerGmpApiKey, missingKeyResponse, parseCoordinates, proxyGmpJson } from '@/lib/gmp-server';
+import { type NextRequest } from 'next/server';
+import {
+  forwardGoogleApiJson,
+  getServerGoogleMapsApiKey,
+  invalidCoordinatesResponse,
+  jsonResponse,
+  missingApiKeyResponse,
+  parseLatLng,
+} from '@/lib/server/google-maps';
 
-const AIR_QUALITY_FIELD_MASK = 'dateTime,regionCode,indexes,pollutants,healthRecommendations';
+export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-  const apiKey = getServerGmpApiKey();
+  const apiKey = getServerGoogleMapsApiKey();
   if (!apiKey) {
-    return missingKeyResponse();
+    return missingApiKeyResponse();
   }
 
-  let body: { lat?: number; lng?: number } | null = null;
+  let body: { lat?: unknown; lng?: unknown };
   try {
-    body = (await request.json()) as { lat?: number; lng?: number };
+    body = (await request.json()) as { lat?: unknown; lng?: unknown };
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    return jsonResponse(
+      { error: 'INVALID_JSON', message: 'Request body must be valid JSON.' },
+      400,
+    );
   }
 
-  const coords = parseCoordinates(body?.lat, body?.lng);
+  const coords = parseLatLng(body.lat, body.lng);
   if (!coords) {
-    return NextResponse.json({ error: 'Valid lat and lng coordinates are required.' }, { status: 400 });
+    return invalidCoordinatesResponse();
   }
+
+  const payload = {
+    universalAqi: true,
+    location: {
+      latitude: coords.lat,
+      longitude: coords.lng,
+    },
+    extraComputations: [
+      'HEALTH_RECOMMENDATIONS',
+      'DOMINANT_POLLUTANT_CONCENTRATION',
+      'POLLUTANT_CONCENTRATION',
+      'LOCAL_AQI',
+      'POLLUTANT_ADDITIONAL_INFO',
+    ],
+    languageCode: 'en',
+  };
 
   try {
-    const upstreamRes = await proxyGmpJson({
-      url: 'https://airquality.googleapis.com/v1/currentConditions:lookup',
-      method: 'POST',
-      apiKey,
-      fieldMask: AIR_QUALITY_FIELD_MASK,
-      body: {
-        location: {
-          latitude: coords.lat,
-          longitude: coords.lng,
+    const { status, data } = await forwardGoogleApiJson(
+      'https://airquality.googleapis.com/v1/currentConditions:lookup',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
         },
-        universalAqi: true,
-        extraComputations: [
-          'HEALTH_RECOMMENDATIONS',
-          'DOMINANT_POLLUTANT_CONCENTRATION',
-          'POLLUTANT_CONCENTRATION',
-          'LOCAL_AQI',
-          'POLLUTANT_ADDITIONAL_INFO',
-        ],
-        languageCode: 'en',
+        body: JSON.stringify(payload),
       },
-    });
-
-    const data = await upstreamRes.json();
-    if (upstreamRes.status === 404) {
-      return NextResponse.json({ indexes: [], pollutants: [] }, { status: 200 });
-    }
-    if (!upstreamRes.ok) {
-      return NextResponse.json(
-        { error: data?.error?.message ?? 'Air Quality lookup failed.' },
-        { status: upstreamRes.status }
-      );
-    }
-
-    return NextResponse.json(data);
-  } catch (err) {
-    console.error('Air Quality proxy error:', err);
-    return NextResponse.json({ error: 'Unable to reach Air Quality API.' }, { status: 502 });
+      apiKey,
+    );
+    return jsonResponse(data, status);
+  } catch (error) {
+    return jsonResponse(
+      {
+        error: 'AIR_QUALITY_UPSTREAM_ERROR',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Failed to fetch air quality conditions.',
+      },
+      502,
+    );
   }
 }

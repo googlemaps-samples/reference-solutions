@@ -1,10 +1,13 @@
 import type { Metadata } from 'next';
+import { MapsSetup } from '@googlemaps/react';
 import './globals.css';
 
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
-  title: 'Miami StormWatch — Disaster Hazard Heatmap & Safe Shelter Router',
+  title: 'Miami Civic Hazard Heatmap & Safe Shelter Router',
   description:
-    'Civic flood/storm hazard monitor, citizen incident reporter, and flood-avoidance emergency shelter evacuation router for Miami, FL.',
+    'Interactive disaster flood/storm hazard heatmap, citizen incident reporter, and flood-zone-bypass emergency shelter router built with Google Maps Platform.',
 };
 
 export default function RootLayout({
@@ -12,9 +15,20 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const apiKey = process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY'] ?? '';
+
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <MapsSetup
+          options={{
+            key: apiKey,
+            v: 'weekly',
+            solutionChannel: 'gmp_git_agentsamples_v1.0.0',
+          }}
+        />
+        {children}
+      </body>
     </html>
   );
 }

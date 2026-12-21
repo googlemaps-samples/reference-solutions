@@ -1,12 +1,12 @@
 # Google Maps Platform Multi-Framework Web Samples
 
-> 15 Playwright-verified, zero-deprecation, ToS-compliant Google Maps Platform web solutions implemented across 8 standalone frameworks (120 complete apps, 0 console errors). Every solution lives at `./<solution-id>/<framework>/`.
+> 15 Playwright-verified, zero-deprecation, ToS-compliant Google Maps Platform web solutions implemented across 9 standalone frameworks (135 complete apps, 0 console errors). Every solution lives at `./<solution-id>/<framework>/`.
 
 ## Agent Guides & Catalogs
 
 - [AGENTS.md](./AGENTS.md): Primary 1-hop agent router with overlap disambiguation tables and UI/geo pattern lookup.
 - [BY_API.md](./BY_API.md): REST header/CORS transport matrix, JS-vs-REST naming cheatsheet, common error fixes, and legacy-to-modern migration table.
-- [BY_FRAMEWORK.md](./BY_FRAMEWORK.md): Stack-specific idioms, compiler configs, and runtime gotchas for all 8 frameworks.
+- [BY_FRAMEWORK.md](./BY_FRAMEWORK.md): Stack-specific idioms, compiler configs, and runtime gotchas for all 9 frameworks.
 - [catalog.json](./catalog.json): Machine-readable solution-level manifest with canonical API index and Demo Key coverage.
 - [INDEX.md](./INDEX.md): Compact master table linking all solutions, frameworks, screenshots, and verification reports.
 - [README.md](./README.md): Category overview, Maps Demo Key vs. Cloud Billing Key table, and GMP Terms of Service appendix.
@@ -14,12 +14,13 @@
 
 ## Frameworks (Available in Every Solution at `./<solution-id>/<slug>/`)
 
-- `static-vanilla-js`: Zero-bundler ES modules + `@googlemaps/js-api-loader` + `server.mjs` (`/env-config.js`, 6/15 proxy `/api/*`).
-- `react-vite`: React + Vite + TS + `@vis.gl/react-google-maps` (`Map as GoogleMap`, 3/15 use Vite middleware `/api/*`).
-- `nextjs`: Next.js App Router + TS + `'use client'` `@vis.gl/react-google-maps` + Server Route Handlers (`X-Goog-FieldMask`).
-- `sveltekit`: SvelteKit + TS + `onMount` SSR guard + `@googlemaps/js-api-loader` (9/15 include `+server.ts` BFF routes).
-- `vue-vite`: Vue 3 + Vite + TS + `isCustomElement` for `<gmp-*>` + `@googlemaps/js-api-loader` (1/15 uses Vite proxy).
-- `angular`: Angular Standalone + TS + `@angular/google-maps` + `CUSTOM_ELEMENTS_SCHEMA` + `serve-dist.mjs` (6/15 proxy `/api/*`).
+- `static-vanilla-js`: Zero-bundler ES modules + `@googlemaps/js-api-loader` + `server.mjs` (`/env-config.js`, local `/api/*` proxy where needed).
+- `react-vite`: React 19 + Vite + TS + `@googlemaps/react` (`<MapsSetup>`, `<MapsLibraryLoader>`, native `<gmp-*>`).
+- `react18-vite`: React 18 + Vite + TS + `@vis.gl/react-google-maps` (`Map as GoogleMap`, React 18 reference stack).
+- `nextjs`: Next.js App Router + TS + `@googlemaps/react` (`<MapsSetup>` + `'use client'` `<MapsLibraryLoader>`) + Route Handlers.
+- `sveltekit`: SvelteKit + TS + `onMount` SSR guard + `@googlemaps/js-api-loader` (`+server.ts` BFF routes where needed).
+- `vue-vite`: Vue 3 + Vite + TS + `isCustomElement` for `<gmp-*>` + `@googlemaps/js-api-loader`.
+- `angular`: Angular Standalone + TS + `@angular/google-maps` + `CUSTOM_ELEMENTS_SCHEMA` + `serve-dist.mjs`.
 - `python-fastapi`: Python FastAPI async BFF (`httpx`, Pydantic v2, `127.0.0.1`) + zero-bundler web UI (`/api/config`).
 - `nodejs-web`: Node.js + Express + TypeScript BFF (`dist/server.js`, `127.0.0.1`) + interactive web UI.
 
@@ -43,6 +44,6 @@
 
 ## Optional
 
-- Per-solution verification reports: `./<solution-id>/verification_report.md` (120/120 PASS).
+- Per-solution verification reports: `./<solution-id>/verification_report.md` (135/135 PASS).
 - Per-solution raw specifications: `./<solution-id>/solution_prompt.json` and `./<solution-id>/blueprint.json`.
 - Full-page WebGL screenshots: `./<solution-id>/screenshots/<framework>.png`.

@@ -2,6 +2,13 @@
   "solution_id": "real-estate",
   "solution_title": "Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer",
   "summary": "Zillow-style split-screen San Francisco real estate search, cadastral lot-boundary, and neighborhood commute explorer across all 8 web stacks. Features synchronized filterable property cards and custom HTML price-pill AdvancedMarkerElement markers with @googlemaps/markerclusterer clustering and bidirectional hover highlighting, cadastral parcel google.maps.Polygon outlines on selected listings, Terra Draw polygon search-area filtering (via google.maps.geometry.poly.containsLocation), roadmap/satellite map type toggle, embedded StreetViewPanorama neighborhood preview, live 5km nearby schools/groceries/transit discovery via Places API (New) searchNearby, and a live Driving + Transit workplace Commute Time Calculator powered by Routes API RouteMatrix.computeRouteMatrix (with server-side BFF proxy routes on Next.js, FastAPI, and Node.js Express). All stacks enforce zero-deprecation APIs, explicit field masks, mapId: 'DEMO_MAP_ID', and internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'].",
+  "readme_summary": "A split-screen property search, lot-boundary, and commute explorer set in San Francisco, with standalone implementations in 8 web frameworks. Use it as a starting point for real estate portals that combine listing discovery with neighborhood context and commute checks.",
+  "readme_highlights": [
+    "Browse a filterable list of property cards synced with custom price-tag map markers that group into clusters when zoomed out and highlight on hover.",
+    "Draw a custom search area on the map to filter listings, switch between roadmap and satellite views, and inspect lot boundary outlines on selected properties.",
+    "Preview the surrounding neighborhood in Street View and discover nearby schools, groceries, and transit within 5 km.",
+    "Calculate live driving and transit commute times from a selected listing to a workplace."
+  ],
   "gmp_products_used": [
     "Maps JavaScript API (Vector Map with mapId, Polygon cadastral boundaries, StreetViewPanorama, Geometry poly.containsLocation)",
     "Advanced Markers (AdvancedMarkerElement) & Marker Clustering (@googlemaps/markerclusterer)",

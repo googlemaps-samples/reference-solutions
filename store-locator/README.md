@@ -2,18 +2,16 @@
 
 > **Category:** Local Discovery & Storefronts | **Solution ID:** `store-locator` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Split-screen New York City multi-branch store, express kiosk, and 24/7 ATM locator built strictly with modern, zero-deprecation Google Maps Platform APIs. On initial load, the app executes live Places API (New) Text Searches across NYC (Manhattan/Midtown center 40.7549, -73.9840, zoom 12) for real retail storefronts, coffee/food kiosks, and 24/7 ATMs, deterministically classifying each live Place into Flagship Store, Express Kiosk, or 24/7 ATM with inventory/service availability tags (Click & Collect, Express Espresso, Cash Deposit, Open 24h) while preserving live Google Place names, addresses, coordinates, ratings, and regularOpeningHours.weekdayDescriptions (never calling beta-only place.isOpen() on the weekly channel, and never hardcoding fake place data). A default NYC starting origin (e.g., Midtown / Penn Station 40.7506, -73.9935) is initialized immediately so the Routes API Route Matrix (RouteMatrix.computeRouteMatrix via importLibrary('routes') on client-only stacks; /api/routes/matrix on full-stack BFF stacks) computes live road ETAs and distances for all candidate branches on load and ranks the Fastest Nearby branch. Users can search a new starting origin using Places API (New) Autocomplete (AutocompleteSuggestion.fetchAutocompleteSuggestions + AutocompleteSessionToken + Place.fetchFields, with Geocoder fallback), switch travel modes (DRIVE, WALK, TRANSIT), and filter by branch type and service availability. Nearby markers are grouped cleanly at zoom 12 via @googlemaps/markerclusterer (MarkerClusterer + SuperClusterAlgorithm + custom AdvancedMarkerElement cluster renderer) and expand into distinct, custom-styled AdvancedMarkerElements (required mapId: 'DEMO_MAP_ID' and internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']) when zoomed in or when a cluster is clicked. Selecting any branch card, marker, or the 'Route to Fastest' CTA highlights the branch and renders the live route polyline via Route.computeRoutes (createPolylines()) or /api/routes/compute.
+A multi-branch store, express kiosk, and 24/7 ATM locator set in New York City, with standalone implementations in 9 web frameworks. Use it as a starting point for retail or banking locators that handle dense branch networks and guide customers to the closest option.
+
+With this sample, users can:
+
+- Search a starting location and switch between driving, walking, and transit modes.
+- Explore a dense network of branches grouped into clusters when zoomed out and shown as distinct markers when zoomed in.
+- Filter locations by branch type (flagship store, express kiosk, 24/7 ATM) and service or inventory availability.
+- View real road distances and travel times to candidate branches, highlight the fastest nearby option, and display the route to any selected branch.
 
 > **Full Maps Demo Key Support:** Runs end-to-end with a free zero-billing [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) (prototyping only; daily reset limit).
-
-## Verified Capabilities
-
-- Split-screen sidebar list and interactive map with Marker Clustering are visible
-- Custom Advanced Markers distinguish branch types when zoomed in
-- Location search input and type/product filter controls are functional
-- Road travel distances and ETAs from the user origin are calculated and displayed
-- Selecting a branch highlights it and draws the route polyline on the map
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -38,6 +36,7 @@ Split-screen New York City multi-branch store, express kiosk, and 24/7 ATM locat
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client JS SDK | `GOOGLE_MAPS_API_KEY` | 0 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 5 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Client JS SDK | `PUBLIC_GOOGLE_MAPS_API_KEY` | 0 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -46,6 +45,18 @@ Split-screen New York City multi-branch store, express kiosk, and 24/7 ATM locat
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 5 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Split-screen sidebar list and interactive map with Marker Clustering are visible
+- Custom Advanced Markers distinguish branch types when zoomed in
+- Location search input and type/product filter controls are functional
+- Road travel distances and ETAs from the user origin are calculated and displayed
+- Selecting a branch highlights it and draws the route polyline on the map
+- No console errors
+
+</details>
 
 ---
 

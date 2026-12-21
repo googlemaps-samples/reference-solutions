@@ -1,65 +1,52 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  getServerGoogleMapsApiKey,
-  normalizeRawPlace,
-  RawPlacesApiPlace,
-} from '@/lib/gmp-server';
+import { getServerMapsApiKey, PLACE_DETAILS_FIELD_MASK } from '@/lib/server-maps';
 
-const FIELD_MASK =
-  'id,displayName,formattedAddress,location,viewport,rating,userRatingCount,regularOpeningHours,photos,primaryTypeDisplayName,googleMapsUri,utcOffsetMinutes';
+export const dynamic = 'force-dynamic';
+
+const PLACE_ID_PATTERN = /^[A-Za-z0-9_-]{4,256}$/;
 
 export async function GET(request: NextRequest) {
-  const apiKey = getServerGoogleMapsApiKey();
+  const apiKey = getServerMapsApiKey();
   if (!apiKey) {
     return NextResponse.json(
       { error: 'Google Maps API key is not configured on the server.' },
-      { status: 503 }
+      { status: 503 },
     );
   }
 
-  const placeId = request.nextUrl.searchParams.get('placeId')?.trim();
-  if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId)) {
-    return NextResponse.json({ error: 'Valid placeId query parameter is required.' }, { status: 400 });
+  const placeId = request.nextUrl.searchParams.get('placeId')?.trim() || '';
+  if (!PLACE_ID_PATTERN.test(placeId)) {
+    return NextResponse.json({ error: 'A valid placeId parameter is required.' }, { status: 400 });
   }
+
+  const languageCode = request.nextUrl.searchParams.get('languageCode')?.trim() || 'en';
 
   try {
-    const upstream = await fetch(
-      `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=en`,
-      {
-        method: 'GET',
-        headers: {
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': FIELD_MASK,
-        },
-        cache: 'no-store',
-      }
-    );
+    const url = new URL(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`);
+    url.searchParams.set('languageCode', languageCode);
 
-    const data = (await upstream.json()) as RawPlacesApiPlace & {
-      viewport?: {
-        low?: { latitude?: number; longitude?: number };
-        high?: { latitude?: number; longitude?: number };
-      };
-      error?: { message?: string; status?: string };
-    };
+    const upstream = await fetch(url.toString(), {
+      method: 'GET',
+      headers: {
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': PLACE_DETAILS_FIELD_MASK,
+      },
+      cache: 'no-store',
+    });
 
+    const data = await upstream.json();
     if (!upstream.ok) {
       return NextResponse.json(
-        {
-          error: data.error?.message || 'Place Details request failed.',
-          status: data.error?.status,
-        },
-        { status: upstream.status }
+        { error: data?.error?.message || 'Place Details request failed.', details: data },
+        { status: upstream.status },
       );
     }
 
-    const place = normalizeRawPlace(data);
-    return NextResponse.json({
-      place,
-      viewport: data.viewport ?? null,
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unexpected server error.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(data);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Upstream Place Details API failed.' },
+      { status: 502 },
+    );
   }
 }

@@ -1,76 +1,111 @@
-# On-Demand Delivery Checkout, Zone Validation & Live Tracker — Next.js App Router + TypeScript (`@vis.gl/react-google-maps` + Route Handlers)
+# On-Demand Delivery Checkout, Zone Validation & Live Tracker — Next.js App Router + TypeScript (@googlemaps/react + Route Handlers)
 
-End-to-end Chicago restaurant & grocery delivery checkout and live order-tracking sample built with **Next.js App Router**, **TypeScript**, **`@vis.gl/react-google-maps`**, and modern Google Maps Platform APIs: **`AdvancedMarkerElement` (`<AdvancedMarker>`)**, **`PlaceAutocompleteElement` (`gmp-select`)**, **`Address Validation API` (`v1:validateAddress`)**, **`Routes API v2` (`directions/v2:computeRoutes`)**, **`Maps Geometry Library` (`containsLocation`)**, and **`Maps Static API`**.
+Modern Google Maps Platform implementation built with **`MapsSetup`**, **`MapsLibraryLoader`**, **`<gmp-map>` (`MapElement`)**, **`<gmp-advanced-marker>` (`AdvancedMarkerElement`)**, **`<gmp-place-autocomplete>` (`PlaceAutocompleteElement`)**, **`Place.fetchFields`**, **`google.maps.geometry.poly.containsLocation`**, **Address Validation API v1**, **Routes API v2**, and **Maps Static API**.
 
-## Architecture Overview
+A restaurant and grocery delivery checkout and live order-tracking app set in Chicago, with standalone implementations across web frameworks. Use it as a starting point for delivery flows that validate addresses, price trips by distance, and show order progress in real time.
 
-- **Fulton Market Kitchen Hub (`41.8868, -87.6486`):** Anchors all zone checks, route calculations, and live courier dispatches.
-- **Checkout Autocomplete (`PlaceAutocompleteElement`):** Imperatively mounted in React via `useRef` + `useEffect` (`useMapsLibrary('places')`), listening to `gmp-select` and calling `event.placePrediction.toPlace().fetchFields(...)`.
-- **Server-Side BFF Route Handlers (`src/app/api/*`):**
-  - `POST /api/address/validate`: Proxies [Address Validation API](https://developers.google.com/maps/documentation/address-validation/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`v1:validateAddress` with `enableUspsCass: true`), keeping `X-Goog-Api-Key` on the server and returning `verdict`, `address`, `geocode`, `metadata`, and `uspsData`.
-  - `POST /api/routes/compute`: Proxies [Routes API v2](https://developers.google.com/maps/documentation/routes/compute_route_directions?utm_campaign=gmp_git_agentsamples_v1.0.0) (`computeRoutes` with `TRAFFIC_AWARE` and explicit `X-Goog-FieldMask`) to compute road distance, traffic-aware ETA, and encoded polyline.
-  - `GET /api/maps/static-receipt`: Proxies [Maps Static API](https://developers.google.com/maps/documentation/maps-static/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) to stream a route summary PNG image for the Order Receipt Card without exposing the server API key in client HTML.
-- **Dual Delivery Eligibility:** Drop-off must be inside the Chicago delivery zone `<Polygon>` (checked via `google.maps.geometry.poly.containsLocation`) **and** within the **8.0 km** road-distance cap (`$2.99 <= 3 km`, `$4.99 <= 5.5 km`, `$6.99 <= 8 km`).
-- **Live Courier Tracking:** Decodes the Routes API polyline and animates a custom courier `<AdvancedMarker>` smoothly along the path using `requestAnimationFrame`.
+## Highlights
 
-### Core Implementation Snippet (`<Map>` + `<AdvancedMarker>` + Attribution)
+- **Checkout Address Autocomplete & Validation:** Pre-seeded with `401 N Michigan Ave, Chicago, IL 60611`, using `<gmp-place-autocomplete>` (`gmp-select` + `event.placePrediction.toPlace().fetchFields()`) paired with a server-side `/api/address/validate` proxy to `addressvalidation.googleapis.com/v1:validateAddress` (inspecting `validationGranularity`, `geocodeGranularity`, `addressComplete`, property metadata, and USPS CASS/DPV deliverability).
+- **Polygon & 8 km Road-Distance Zone Gate:** Verifies whether the validated drop-off coordinate falls inside the Fulton Market Chicago delivery zone polygon (`google.maps.geometry.poly.containsLocation`) and within the 8 km road-distance cap computed via `/api/routes/compute` (`routes.googleapis.com/directions/v2:computeRoutes`).
+- **Tiered Delivery Pricing & Traffic-Aware ETA:** Computes dynamic delivery tiers (`$2.99` ≤ 3.0 km, `$4.99` ≤ 5.5 km, `$6.99` ≤ 8.0 km) and traffic-aware ETA.
+- **Live Courier Tracking Map:** Renders custom `<gmp-advanced-marker>` pins for the Fulton Market Kitchen Hub (`41.8868, -87.6486`), Customer Drop-Off, and a Courier marker interpolated smoothly along the decoded route polyline via `requestAnimationFrame`.
+- **Itemized Order Receipt & Maps Static API Preview:** Generates an itemized receipt card embedding a live PNG route summary map proxied securely through `/api/maps/static-receipt`.
+
+## Architecture Summary
+
+1. **Runtime Loader Setup ([`app/layout.tsx`](app/layout.tsx)):** Uses `export const dynamic = 'force-dynamic'` and runtime `process.env['NEXT_PUBLIC_GOOGLE_MAPS_API_KEY']` bracket lookup to render self-closing `<MapsSetup options={{ key, v: 'weekly', solutionChannel: 'gmp_git_agentsamples_v1.0.0' }} />` without baking secrets into static build output.
+2. **Interactive Client Workspace ([`components/DeliveryTrackerApp.tsx`](components/DeliveryTrackerApp.tsx)):** Wraps `<gmp-map>`, `<gmp-advanced-marker>`, and `<gmp-place-autocomplete>` inside `<MapsErrorBoundary>` and `<MapsLibraryLoader>` with module-scope constants and `internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}`.
+3. **Server-Side BFF Route Handlers:** Keeps API credentials out of browser-to-REST calls and avoids CORS restrictions:
+   - [`app/api/address/validate/route.ts`](app/api/address/validate/route.ts) → `POST https://addressvalidation.googleapis.com/v1:validateAddress`
+   - [`app/api/routes/compute/route.ts`](app/api/routes/compute/route.ts) → `POST https://routes.googleapis.com/directions/v2:computeRoutes`
+   - [`app/api/maps/static-receipt/route.ts`](app/api/maps/static-receipt/route.ts) → `GET https://maps.googleapis.com/maps/api/staticmap`
+
+### Core Implementation Snippet
 
 ```tsx
-<Map
-  defaultCenter={{ lat: 41.8868, lng: -87.6486 }}
-  defaultZoom={13}
+<gmp-map
+  ref={mapRef}
+  id="live-tracking-map"
+  center={INITIAL_MAP_CENTER}
+  zoom={INITIAL_MAP_ZOOM}
   mapId="DEMO_MAP_ID"
-  internalUsageAttributionIds={['gmp_git_agentsamples_v1.0.0']}
-  gestureHandling="greedy"
+  internalUsageAttributionIds={ATTRIBUTION_IDS}
+  style={{ width: '100%', height: '100%' }}
 >
-  <Polygon paths={[DELIVERY_ZONE_POLYGON]} />
-  <Polyline path={routePath} />
-  <AdvancedMarker position={KITCHEN_HUB.location}>
-    <div className="marker-pin marker-kitchen">Fulton Kitchen</div>
-  </AdvancedMarker>
-  <AdvancedMarker position={courierPosition}>
-    <div className="marker-courier">Courier</div>
-  </AdvancedMarker>
-</Map>
+  <gmp-advanced-marker position={KITCHEN_HUB.coords} title={KITCHEN_HUB.name}>
+    <div className="marker-pin marker-kitchen">Kitchen Hub</div>
+  </gmp-advanced-marker>
+  {isDeliverable && decodedPoints.length >= 2 && (
+    <gmp-advanced-marker
+      ref={courierMarkerRef}
+      position={initialCourierPosition}
+      title="Live Delivery Courier"
+    >
+      <div className="marker-pin marker-courier">Courier</div>
+    </gmp-advanced-marker>
+  )}
+</gmp-map>
 ```
 
-## Quickstart & API Key Setup
+## Key Files
 
-1. **Install dependencies:**
-   ```bash
-   npm install --no-audit --no-fund
-   ```
-2. **Configure your Google Maps Platform API key:**
-   - **Prototyping (Maps Demo Key):** Visit [Google Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0), sign in with a Google account (no billing setup required), accept the Demo Terms, and copy your key.
-   - **Production / Full API Coverage:** Create an API key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0) and enable **Maps JavaScript API**, **Places API (New)**, **Address Validation API**, **Routes API**, and **Maps Static API**. Follow [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-   - Copy `.env.example` to `.env.local` and set:
-     ```bash
-     cp .env.example .env.local
-     ```
-     Edit `.env.local` to set `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (and optionally `GOOGLE_MAPS_API_KEY` for server-only IP-restricted BFF routes).
-3. **Typecheck, build, and run on `127.0.0.1`:**
-   ```bash
-   npx tsc --noEmit
-   npm run build
-   npx next start --hostname 127.0.0.1 --port 3000
-   ```
-4. Open `http://127.0.0.1:3000` in your browser.
+- [`app/layout.tsx`](app/layout.tsx) — Server Component root layout with self-closing `<MapsSetup />`
+- [`app/page.tsx`](app/page.tsx) — Dynamic entry page checking API key presence at runtime
+- [`app/globals.css`](app/globals.css) — Viewport-locked split-screen layout and marker styling
+- [`components/DeliveryTrackerApp.tsx`](components/DeliveryTrackerApp.tsx) — Interactive checkout, polygon validation, courier animation, and receipt UI
+- [`components/MapsErrorBoundary.tsx`](components/MapsErrorBoundary.tsx) — Error boundary with retry for Maps SDK loading
+- [`lib/delivery-config.ts`](lib/delivery-config.ts) — Chicago polygon coordinates, tiered fee rules, and shared TypeScript types
+- [`app/api/address/validate/route.ts`](app/api/address/validate/route.ts) — Address Validation API v1 BFF Route Handler
+- [`app/api/routes/compute/route.ts`](app/api/routes/compute/route.ts) — Routes API v2 BFF Route Handler
+- [`app/api/maps/static-receipt/route.ts`](app/api/maps/static-receipt/route.ts) — Maps Static API BFF Route Handler
+- [`next.config.mjs`](next.config.mjs) — Security headers (`X-Content-Type-Options`, `X-Frame-Options`)
 
-## Terms of Service & Licensing
+## Setup & Local Verification
 
-- Usage of Google Maps Platform APIs may incur costs on your Google Cloud billing account.
-- Subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and regional terms.
+### 1. Obtain a Google Maps Platform API Key
 
-## Standalone Samples Across Stacks
+For quick zero-billing prototyping, generate a free [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0):
+
+1. Open the [Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) and sign in with a Google account (no credit card required).
+2. Accept the Maps Demo Project Terms and copy your generated key.
+3. For full production usage (including Address Validation API and Maps Static API), create a key in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, **Address Validation API**, **Routes API**, and **Maps Static API**, and follow [API Key Security Best Practices](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
+
+### 2. Configure Environment Variables
+
+```bash
+cp .env.example .env.local
+# Edit .env.local and set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=<your_key>
+```
+
+### 3. Install, Typecheck, Build, and Run
+
+```bash
+npm install --no-audit --no-fund
+npx tsc --noEmit
+npm run build
+npx next start --hostname 127.0.0.1 --port 3000
+```
+
+Then open `http://127.0.0.1:3000` in your browser.
+
+## Other Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/) *(current implementation)*
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/)
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Compliance & Licensing
+
+- **Terms of Service:** Usage of Google Maps Platform APIs and generated code is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Google Maps Platform Acceptable Use Policy](https://cloud.google.com/maps-platform/terms/aup?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- **Billing Notice:** Using Google Maps Platform services in production may incur costs against your Google Cloud billing account. Always restrict your API keys by HTTP referrer or server IP and limit enabled APIs.
+- **License Scope:** Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only Google-sourced snippets, not the full generated application output.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

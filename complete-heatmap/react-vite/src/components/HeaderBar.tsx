@@ -1,107 +1,84 @@
-import {
-  CloudRain,
-  Flame,
-  Layers,
-  Menu,
-  Navigation,
-  ShieldAlert,
-  Wind,
-  X,
-} from 'lucide-react';
-import type { WeatherSnapshot } from '../types/hazard';
+import { Flame, Layers, Menu, Navigation, ShieldAlert, Wind, X } from 'lucide-react';
+import type { WeatherConditions } from '../types/hazard';
 
 interface HeaderBarProps {
-  miamiWeather: WeatherSnapshot | null;
+  miamiWeather: WeatherConditions | null;
   showHeatmap: boolean;
-  showPolygons: boolean;
-  findingShelter: boolean;
-  sidebarOpen: boolean;
-  incidentCount: number;
   onToggleHeatmap: () => void;
+  showPolygons: boolean;
   onTogglePolygons: () => void;
   onFindSafeShelter: () => void;
+  shelterLoading: boolean;
+  sidebarOpen: boolean;
   onToggleSidebar: () => void;
 }
 
 export function HeaderBar({
   miamiWeather,
   showHeatmap,
-  showPolygons,
-  findingShelter,
-  sidebarOpen,
-  incidentCount,
   onToggleHeatmap,
+  showPolygons,
   onTogglePolygons,
   onFindSafeShelter,
+  shelterLoading,
+  sidebarOpen,
   onToggleSidebar,
 }: HeaderBarProps) {
+  const weatherLabel =
+    miamiWeather && miamiWeather.status === 'live'
+      ? `${miamiWeather.conditionText} · ${miamiWeather.windSpeedKmh ?? '—'} km/h ${miamiWeather.windDirectionCardinal ?? ''} · ${miamiWeather.precipProbabilityPct ?? 0}% rain`
+      : 'Miami-Dade Flood & Storm Monitor';
+
   return (
-    <header className="portal-header">
-      <div className="header-brand">
+    <header className="header-bar">
+      <div className="header-left">
         <button
           type="button"
-          className="mobile-menu-btn"
+          className="mobile-sidebar-toggle"
           onClick={onToggleSidebar}
           aria-label={sidebarOpen ? 'Close control sidebar' : 'Open control sidebar'}
         >
           {sidebarOpen ? <X size={18} /> : <Menu size={18} />}
         </button>
-        <div className="brand-icon" aria-hidden="true">
-          <ShieldAlert size={20} />
+
+        <div className="brand-badge" aria-hidden="true">
+          <ShieldAlert size={18} />
         </div>
+
         <div className="brand-text">
-          <h1>Miami FloodWatch &amp; Safe Shelter Router</h1>
-          <span className="brand-subtitle">
-            Civic Hazard Heatmap ({incidentCount} reports) &amp; Flood-Bypass Evacuation
-          </span>
+          <h1>Miami Civic Hazard &amp; Safe Shelter Portal</h1>
+          <span className="brand-subtitle">Flood Heatmap · Incident Reporting · Bypass Routing</span>
         </div>
       </div>
 
-      <div className="header-controls">
-        <div className="weather-status-pill" title="Live Miami Meteorological Telemetry (Weather API)">
-          <CloudRain size={15} className="text-sky" />
-          {miamiWeather && miamiWeather.temperatureC !== null ? (
-            <span>
-              <strong>{Math.round(miamiWeather.temperatureC)}°C</strong>{' '}
-              {miamiWeather.conditionText}
-              {miamiWeather.windSpeedKmh !== null && (
-                <>
-                  {' '}
-                  • <Wind size={13} className="inline-icon" /> {Math.round(miamiWeather.windSpeedKmh)} km/h{' '}
-                  {miamiWeather.windCardinal}
-                </>
-              )}
-              {miamiWeather.precipPercent !== null && (
-                <> • {miamiWeather.precipPercent}% precip</>
-              )}
-            </span>
-          ) : (
-            <span>Miami Telemetry Ready</span>
-          )}
+      <div className="header-right">
+        <div className="weather-status-pill" title="Live Weather API telemetry at Miami center">
+          <Wind size={14} />
+          <span>{weatherLabel}</span>
         </div>
 
-        <div className="layer-toggle-group" role="group" aria-label="Map layer visibility">
+        <div className="layer-toggles" role="group" aria-label="Map layer visibility">
           <button
             id="layer-toggle-heatmap"
             data-testid="layer-toggle-heatmap"
             type="button"
+            className={`toggle-pill ${showHeatmap ? 'active' : ''}`}
             aria-pressed={showHeatmap}
-            className={`layer-toggle-btn ${showHeatmap ? 'is-active' : ''}`}
             onClick={onToggleHeatmap}
           >
-            <Flame size={15} />
-            <span>HeatmapLayer</span>
+            <Flame size={14} />
+            <span>Heatmap</span>
           </button>
 
           <button
             id="layer-toggle-polygons"
             data-testid="layer-toggle-polygons"
             type="button"
+            className={`toggle-pill ${showPolygons ? 'active' : ''}`}
             aria-pressed={showPolygons}
-            className={`layer-toggle-btn ${showPolygons ? 'is-active' : ''}`}
             onClick={onTogglePolygons}
           >
-            <Layers size={15} />
+            <Layers size={14} />
             <span>Flood Zones</span>
           </button>
         </div>
@@ -110,12 +87,12 @@ export function HeaderBar({
           id="find-shelter-btn"
           data-testid="find-shelter-btn"
           type="button"
-          className="cta-shelter-btn"
+          className="btn-primary cta-shelter"
           onClick={onFindSafeShelter}
-          disabled={findingShelter}
+          disabled={shelterLoading}
         >
           <Navigation size={15} />
-          <span>{findingShelter ? 'Routing...' : 'Find Safe Shelter'}</span>
+          <span>{shelterLoading ? 'Searching...' : 'Find Safe Shelter'}</span>
         </button>
       </div>
     </header>

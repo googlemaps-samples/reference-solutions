@@ -2,17 +2,16 @@
 
 > **Category:** Environmental & Civic Intelligence | **Solution ID:** `complete-heatmap` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-A cohesive civic flood/storm hazard monitoring, incident reporting, and safe-shelter evacuation routing portal centered in Miami, FL (25.7743, -80.1937). Built strictly on modern zero-deprecation Google Maps Platform APIs: interactive 2D vector Google Map (DEMO_MAP_ID, attribution ID gmp_git_agentsamples_v1.0.0) with deck.gl HeatmapLayer via GoogleMapsOverlay (with graceful WebGL2 fallback for headless environments) and active flood-hazard zone polygons. Clicking anywhere on the map drops an AdvancedMarkerElement and enriches a geotagged civic incident report in parallel via reverse geocoding (Geocoder / Geocoding API), terrain elevation (ElevationService / Elevation API), and live wind/precipitation conditions (Weather API v1 currentConditions:lookup), allowing residents to submit reports that dynamically update the heatmap. On load and via 'Find Safe Shelter', Places API (New) searches nearby Miami hospitals and community centers, renders them with PinElement Advanced Markers, and computes a flood-zone-bypass evacuation polyline via Routes API (checking polygon intersection with geometry.poly and injecting a safe perimeter via-waypoint when needed). Client-only stacks (static-vanilla-js, react-vite, sveltekit, vue-vite, angular) use Maps JS importLibrary() wrappers + Weather REST; full-stack frameworks (nextjs, python-fastapi, nodejs-web) route Places, Routes, Geocoding, Elevation, and Weather calls through /api/* BFF proxy endpoints with explicit X-Goog-Api-Key and X-Goog-FieldMask headers.
+A civic flood and storm hazard monitor, incident reporter, and emergency shelter router set in Miami, with standalone implementations in 9 web frameworks. Use it as a starting point for public-safety portals that combine live hazard tracking with citizen reporting and evacuation guidance.
+
+With this sample, users can:
+
+- View a heat map of reported storm and flooding incidents alongside active flood-hazard zones.
+- Click anywhere on the map to submit a geotagged incident report automatically filled with street address, elevation, and live wind and precipitation conditions.
+- Search nearby hospitals and community centers to locate safe shelters.
+- Calculate an evacuation route that avoids active flood-hazard zones.
 
 > **Google Cloud Billing Key Required:** Uses APIs not covered by the free Maps Demo Key (**Elevation API (REST)**). Enable these APIs on a billed Google Cloud project and restrict your key via [API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-## Verified Capabilities
-
-- Map renders deck.gl HeatmapLayer and flood-hazard zone polygons cleanly
-- Clicking the map populates a civic incident report with reverse-geocoded address, elevation, and live weather
-- Nearby emergency shelters/hospitals are fetched and displayed with Advanced Markers
-- Evacuation route polyline avoiding the hazard polygon is calculated and drawn on the map
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -36,7 +35,8 @@ A cohesive civic flood/storm hazard monitoring, incident reporting, and safe-she
 | Framework | Transport Mode (Code-Detected) | Env Var | BFF Routes | Docs & Code | Screenshot |
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client JS SDK + Browser CORS REST | `GOOGLE_MAPS_API_KEY` | 0 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
-| [`react-vite`](./react-vite/) | Client JS SDK + Browser CORS REST | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react-vite`](./react-vite/) | Client + Local Proxy (Vite Middleware) | `VITE_GOOGLE_MAPS_API_KEY` | 1 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK + Browser CORS REST | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 5 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Client JS SDK + Browser CORS REST | `PUBLIC_GOOGLE_MAPS_API_KEY` | 0 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK + Browser CORS REST | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -45,6 +45,17 @@ A cohesive civic flood/storm hazard monitoring, incident reporting, and safe-she
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 5 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Map renders deck.gl HeatmapLayer and flood-hazard zone polygons cleanly
+- Clicking the map populates a civic incident report with reverse-geocoded address, elevation, and live weather
+- Nearby emergency shelters/hospitals are fetched and displayed with Advanced Markers
+- Evacuation route polyline avoiding the hazard polygon is calculated and drawn on the map
+- No console errors
+
+</details>
 
 ---
 

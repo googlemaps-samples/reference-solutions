@@ -2,17 +2,16 @@
 
 > **Category:** Local Discovery & Storefronts | **Solution ID:** `neighborhood-discovery` | **Agent Router:** [`AGENTS.md`](./AGENTS.md) | **Catalog:** [`../AGENTS.md`](../AGENTS.md) · [`../BY_API.md`](../BY_API.md) · [`../INDEX.md`](../INDEX.md)
 
-Reference architecture for the Hyperlocal Neighborhood Directory & Spot Mapper pre-seeded in Central London (Covent Garden / West End, 51.5118, -0.1280, zoom 13) across all 8 standalone web stacks. On initial load, the app renders a 2D vector Google Map (mapId: "DEMO_MAP_ID", internalUsageAttributionIds: ["gmp_git_agentsamples_v1.0.0"]) with a 5km (5000m) radius circle and executes a live Places API (New) Nearby Search across four core categories (restaurant, cafe, museum, park), rendering color-coded AdvancedMarkerElement + PinElement pins and populating the directory sidebar. Users can search addresses or neighborhoods via PlaceAutocompleteElement (<gmp-place-autocomplete>, listening to gmp-select and calling event.placePrediction.toPlace().fetchFields()) or forward Geocoding, filter by category within the 5km radius, inspect live ratings, priceLevel, regularOpeningHours.weekdayDescriptions (avoiding beta-only Place.isOpen() on the weekly channel), and customer reviews in a slide-over details drawer, compare up to 3 places side-by-side, and click anywhere on the map to reverse-geocode human-readable street addresses and coordinates to inspect or pin session-scoped community spots. Pure client stacks (static-vanilla-js, react-vite, sveltekit, vue-vite, angular) call Maps JS importLibrary() classes exclusively (Place.searchNearby, Place.searchByText, Place.fetchFields, PlaceAutocompleteElement, Geocoder) with zero CORS traps; full-stack frameworks (nextjs, python-fastapi, nodejs-web) additionally route Places API (New) and Geocoding REST calls through local /api/... BFF endpoints with explicit X-Goog-Api-Key, X-Goog-FieldMask, X-Content-Type-Options: nosniff, and X-Frame-Options: SAMEORIGIN headers, bound strictly to 127.0.0.1. All stacks strictly enforce zero deprecated APIs (no Marker, PlacesService, Autocomplete, DirectionsService, DistanceMatrixService, HeatmapLayer, drawing, or gmpx-*), no hardcoded API keys, no innerHTML DOM sinks, and no LLM-fabricated place data.
+A neighborhood directory, place comparison, and community spot-mapping app set in Central London, with standalone implementations in 9 web frameworks. Use it as a starting point for local guides that help people browse nearby venues, compare options, and note places of interest.
+
+With this sample, users can:
+
+- Search for an address or neighborhood and browse nearby places within a 5 km radius.
+- Filter results across restaurants, cafes, museums, and parks using color-coded map markers.
+- Open a details drawer showing live ratings, price levels, opening hours, and reviews, and compare up to three places side by side.
+- Click anywhere on the map to look up a street address and coordinates or pin a new community spot.
 
 > **Full Maps Demo Key Support:** Runs end-to-end with a free zero-billing [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) (prototyping only; daily reset limit).
-
-## Verified Capabilities
-
-- Map displays categorized custom Advanced Markers for nearby London places on load
-- Address/neighborhood search and category filter controls are functional
-- Place details and comparison cards display live ratings, hours, and reviews
-- Clicking on the map performs reverse geocoding and displays the street address and coordinates
-- No console errors
 
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
@@ -37,6 +36,7 @@ Reference architecture for the Hyperlocal Neighborhood Directory & Spot Mapper p
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | [`static-vanilla-js`](./static-vanilla-js/) | Client JS SDK | `GOOGLE_MAPS_API_KEY` | 0 | [README](./static-vanilla-js/README.md) · [AGENTS](./static-vanilla-js/AGENTS.md) | [PNG](./screenshots/static-vanilla-js.png) |
 | [`react-vite`](./react-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react-vite/README.md) · [AGENTS](./react-vite/AGENTS.md) | [PNG](./screenshots/react-vite.png) |
+| [`react18-vite`](./react18-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./react18-vite/README.md) · [AGENTS](./react18-vite/AGENTS.md) | [PNG](./screenshots/react18-vite.png) |
 | [`nextjs`](./nextjs/) | Full-Stack Server BFF | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 5 | [README](./nextjs/README.md) · [AGENTS](./nextjs/AGENTS.md) | [PNG](./screenshots/nextjs.png) |
 | [`sveltekit`](./sveltekit/) | Client JS SDK | `PUBLIC_GOOGLE_MAPS_API_KEY` | 0 | [README](./sveltekit/README.md) · [AGENTS](./sveltekit/AGENTS.md) | [PNG](./screenshots/sveltekit.png) |
 | [`vue-vite`](./vue-vite/) | Client JS SDK | `VITE_GOOGLE_MAPS_API_KEY` | 0 | [README](./vue-vite/README.md) · [AGENTS](./vue-vite/AGENTS.md) | [PNG](./screenshots/vue-vite.png) |
@@ -45,6 +45,17 @@ Reference architecture for the Hyperlocal Neighborhood Directory & Spot Mapper p
 | [`nodejs-web`](./nodejs-web/) | Full-Stack Server BFF | `GOOGLE_MAPS_API_KEY` | 5 | [README](./nodejs-web/README.md) · [AGENTS](./nodejs-web/AGENTS.md) | [PNG](./screenshots/nodejs-web.png) |
 
 Full Playwright WebGL & ToS verification matrix: [`verification_report.md`](./verification_report.md).
+
+<details>
+<summary>Verified capabilities (automated test checklist)</summary>
+
+- Map displays categorized custom Advanced Markers for nearby London places on load
+- Address/neighborhood search and category filter controls are functional
+- Place details and comparison cards display live ratings, hours, and reviews
+- Clicking on the map performs reverse geocoding and displays the street address and coordinates
+- No console errors
+
+</details>
 
 ---
 

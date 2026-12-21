@@ -1,29 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerMapsApiKey } from '@/lib/server-api-key';
+import { buildElevationProfile, type RawElevationPoint } from '@/lib/trail-data';
+import type { LatLngPoint } from '@/types/trail';
 
-const ELEVATION_API_URL =
-  'https://maps.googleapis.com/maps/api/elevation/json';
-
-interface LatLngPoint {
-  lat: number;
-  lng: number;
-}
+const ELEVATION_REST_URL = 'https://maps.googleapis.com/maps/api/elevation/json';
 
 interface ElevationRequestBody {
   path?: LatLngPoint[];
-  samples?: number;
   locations?: LatLngPoint[];
+  samples?: number;
+}
+
+function isValidLatLngList(points: unknown): points is LatLngPoint[] {
+  return (
+    Array.isArray(points) &&
+    points.length > 0 &&
+    points.every(
+      (pt) =>
+        pt !== null &&
+        typeof pt === 'object' &&
+        typeof (pt as LatLngPoint).lat === 'number' &&
+        typeof (pt as LatLngPoint).lng === 'number' &&
+        Number.isFinite((pt as LatLngPoint).lat) &&
+        Number.isFinite((pt as LatLngPoint).lng)
+    )
+  );
 }
 
 export async function POST(request: NextRequest) {
-  const apiKey =
-    process.env.GOOGLE_MAPS_API_KEY ||
-    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-
-  if (!apiKey || apiKey === 'your_google_maps_api_key_here') {
+  const apiKey = getServerMapsApiKey();
+  if (!apiKey) {
     return NextResponse.json(
       {
         error:
-          'Google Maps API key is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY in .env.local.',
+          'Google Maps API key is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY or GOOGLE_MAPS_API_KEY in .env.local.',
         results: [],
       },
       { status: 503 }
@@ -35,74 +45,87 @@ export async function POST(request: NextRequest) {
     body = (await request.json()) as ElevationRequestBody;
   } catch {
     return NextResponse.json(
-      { error: 'Invalid JSON request body.' },
+      { error: 'Invalid JSON request body.', results: [] },
       { status: 400 }
     );
   }
 
-  const params = new URLSearchParams({ key: apiKey });
+  const params = new URLSearchParams();
+  let isPathMode = false;
 
-  if (Array.isArray(body.path) && body.path.length >= 2) {
-    const pathString = body.path
-      .map((pt) => `${Number(pt.lat)},${Number(pt.lng)}`)
-      .join('|');
-    const samples = Math.min(Math.max(Number(body.samples ?? 48), 2), 512);
-    params.set('path', pathString);
+  if (isValidLatLngList(body.path) && body.path.length >= 2) {
+    isPathMode = true;
+    const encodedPath = body.path.map((pt) => `${pt.lat},${pt.lng}`).join('|');
+    const samples =
+      typeof body.samples === 'number'
+        ? Math.min(Math.max(Math.round(body.samples), 2), 256)
+        : 48;
+    params.set('path', encodedPath);
     params.set('samples', String(samples));
-  } else if (Array.isArray(body.locations) && body.locations.length >= 1) {
-    const locString = body.locations
-      .map((pt) => `${Number(pt.lat)},${Number(pt.lng)}`)
+  } else if (isValidLatLngList(body.locations)) {
+    const encodedLocations = body.locations
+      .slice(0, 100)
+      .map((pt) => `${pt.lat},${pt.lng}`)
       .join('|');
-    params.set('locations', locString);
+    params.set('locations', encodedLocations);
   } else {
     return NextResponse.json(
       {
         error:
-          'Provide either a path array (>= 2 points) or locations array (>= 1 point).',
+          'Provide either a path array (at least 2 coordinates) or a locations array.',
+        results: [],
       },
       { status: 400 }
     );
   }
 
+  params.set('key', apiKey);
+
   try {
-    const upstreamResponse = await fetch(
-      `${ELEVATION_API_URL}?${params.toString()}`,
+    const upstreamRes = await fetch(
+      `${ELEVATION_REST_URL}?${params.toString()}`,
       {
         method: 'GET',
         cache: 'no-store',
       }
     );
 
-    const data = await upstreamResponse.json();
-    if (!upstreamResponse.ok || (data.status && data.status !== 'OK')) {
+    const data = (await upstreamRes.json()) as {
+      status: string;
+      error_message?: string;
+      results?: RawElevationPoint[];
+    };
+
+    if (!upstreamRes.ok || data.status !== 'OK' || !Array.isArray(data.results)) {
       return NextResponse.json(
         {
+          status: data.status ?? 'ERROR',
           error:
-            data?.error_message ||
-            `Elevation API returned status: ${data?.status ?? upstreamResponse.status}`,
+            data.error_message ??
+            `Elevation API returned status ${data.status ?? upstreamRes.status}`,
           results: [],
         },
-        { status: upstreamResponse.ok ? 400 : upstreamResponse.status }
+        { status: upstreamRes.ok ? 400 : upstreamRes.status }
       );
     }
 
-    return NextResponse.json(
-      {
+    if (isPathMode) {
+      const profile = buildElevationProfile(data.results);
+      return NextResponse.json({
         status: data.status,
-        results: data.results ?? [],
-      },
-      { status: 200 }
-    );
+        results: data.results,
+        samples: profile.samples,
+        metrics: profile.metrics,
+      });
+    }
+
+    return NextResponse.json({
+      status: data.status,
+      results: data.results,
+    });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : 'Unexpected error calling Elevation API.',
-        results: [],
-      },
-      { status: 502 }
-    );
+    const message =
+      error instanceof Error ? error.message : 'Failed to reach Elevation API.';
+    return NextResponse.json({ error: message, results: [] }, { status: 502 });
   }
 }

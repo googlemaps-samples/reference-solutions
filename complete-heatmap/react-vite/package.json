@@ -1,34 +1,31 @@
 {
-  "name": "miami-disaster-heatmap-shelter-router",
+  "name": "complete-heatmap-react-vite",
   "private": true,
   "version": "1.0.0",
-  "description": "Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router built with React, Vite, TypeScript, @vis.gl/react-google-maps, deck.gl, and modern Google Maps Platform APIs.",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && vite build",
-    "typecheck": "tsc --noEmit",
-    "preview": "vite preview --host 127.0.0.1"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@deck.gl/aggregation-layers": "~9.4.1",
-    "@deck.gl/core": "~9.4.1",
-    "@deck.gl/google-maps": "~9.4.1",
-    "@deck.gl/layers": "~9.4.1",
-    "@luma.gl/core": "~9.4.2",
-    "@luma.gl/engine": "~9.4.2",
-    "@luma.gl/webgl": "~9.4.2",
-    "@vis.gl/react-google-maps": "^1.10.2",
-    "lucide-react": "^1.76.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "@deck.gl/aggregation-layers": "^9.4.2",
+    "@deck.gl/core": "^9.4.2",
+    "@deck.gl/google-maps": "^9.4.2",
+    "@deck.gl/layers": "^9.4.2",
+    "@googlemaps/react": "^1.0.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/google.maps": "^3.66.10",
-    "@types/react": "^19.1.0",
-    "@types/react-dom": "^19.1.0",
-    "@vitejs/plugin-react": "^4.4.1",
-    "typescript": "^5.8.3",
-    "vite": "^6.3.5"
+    "@types/google.maps": "^3.67.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
   }
 }

@@ -1,10 +1,7 @@
-import type {
-  DiscoveryCategory,
-  LatLngPoint,
-  PlaceItem,
-} from '../types/itinerary';
+import { ATTRIBUTION_IDS } from '../constants/maps';
+import type { DiscoveryCategory, LatLngPoint, PlaceCardItem } from '../types/itinerary';
 
-const DISCOVERY_FIELDS = [
+export const PLACE_DISCOVERY_FIELDS: string[] = [
   'id',
   'displayName',
   'formattedAddress',
@@ -16,141 +13,148 @@ const DISCOVERY_FIELDS = [
   'primaryTypeDisplayName',
   'priceLevel',
   'googleMapsURI',
+  'utcOffsetMinutes',
 ];
 
-const DETAIL_FIELDS = [...DISCOVERY_FIELDS, 'utcOffsetMinutes', 'viewport'];
-
-export function mapPlaceToItem(
-  place: google.maps.places.Place,
-  category: DiscoveryCategory | 'custom',
-): PlaceItem | null {
-  if (!place.location || !place.id) return null;
-
-  let photoUrl: string | null = null;
-  try {
-    const firstPhoto = place.photos?.[0];
-    if (firstPhoto) {
-      photoUrl = firstPhoto.getURI({ maxWidth: 480, maxHeight: 320 });
-    }
-  } catch {
-    photoUrl = null;
+export function formatPriceLevel(priceLevel: string | null | undefined): string | null {
+  switch (priceLevel) {
+    case 'Free':
+    case 'FREE':
+      return 'Free';
+    case 'Inexpensive':
+    case 'INEXPENSIVE':
+      return '$';
+    case 'Moderate':
+    case 'MODERATE':
+      return '$$';
+    case 'Expensive':
+    case 'EXPENSIVE':
+      return '$$$';
+    case 'Very Expensive':
+    case 'VERY_EXPENSIVE':
+      return '$$$$';
+    default:
+      return null;
   }
+}
+
+export function placeToCardItem(
+  place: google.maps.places.Place,
+  categoryHint: DiscoveryCategory,
+): PlaceCardItem | null {
+  const loc = place.location;
+  if (!loc) return null;
+
+  const firstPhoto = place.photos?.[0];
+  let photoUri: string | null = null;
+  if (firstPhoto) {
+    try {
+      photoUri = firstPhoto.getURI({ maxWidth: 480, maxHeight: 320 });
+    } catch {
+      photoUri = null;
+    }
+  }
+
+  const photoAttributions =
+    firstPhoto?.authorAttributions?.slice(0, 2).map((attr) => ({
+      displayName: attr.displayName,
+      uri: attr.uri ?? null,
+    })) ?? [];
 
   return {
     id: place.id,
     displayName: place.displayName ?? 'Unnamed Place',
     formattedAddress: place.formattedAddress ?? '',
     location: {
-      lat: place.location.lat(),
-      lng: place.location.lng(),
+      lat: loc.lat(),
+      lng: loc.lng(),
     },
     rating: place.rating ?? null,
     userRatingCount: place.userRatingCount ?? null,
     weekdayDescriptions: place.regularOpeningHours?.weekdayDescriptions ?? [],
-    photoUrl,
+    photoUri,
+    photoAttributions,
     primaryTypeDisplayName: place.primaryTypeDisplayName ?? null,
-    priceLevel: place.priceLevel ? String(place.priceLevel) : null,
+    priceLevel: formatPriceLevel(place.priceLevel ?? null),
     googleMapsURI: place.googleMapsURI ?? null,
-    utcOffsetMinutes:
-      typeof place.utcOffsetMinutes === 'number'
-        ? place.utcOffsetMinutes
-        : null,
-    category,
+    utcOffsetMinutes: place.utcOffsetMinutes ?? null,
+    categoryHint,
   };
 }
 
-export async function searchDiscoveryPlaces(
-  placesLib: google.maps.PlacesLibrary,
-  category: DiscoveryCategory,
-  cityLabel: string,
-  center: LatLngPoint,
-): Promise<PlaceItem[]> {
-  const { Place } = placesLib;
+export async function discoverPlacesByCategory(
+  PlaceClass: typeof google.maps.places.Place,
+  params: {
+    cityName: string;
+    center: LatLngPoint;
+    category: DiscoveryCategory;
+    maxResultCount?: number;
+  },
+): Promise<PlaceCardItem[]> {
+  const { cityName, center, category, maxResultCount = 10 } = params;
 
   if (category === 'hotels') {
+    const nearbyReq: google.maps.places.SearchNearbyRequest = {
+      fields: PLACE_DISCOVERY_FIELDS,
+      locationRestriction: {
+        center,
+        radius: 9000,
+      },
+      includedPrimaryTypes: ['hotel', 'lodging'],
+      maxResultCount,
+      rankPreference: 'POPULARITY',
+      language: 'en',
+      internalUsageAttributionIds: ATTRIBUTION_IDS,
+    };
+
     try {
-      const { places } = await Place.searchNearby({
-        fields: DISCOVERY_FIELDS,
-        locationRestriction: {
-          center,
-          radius: 4500,
-        },
-        includedPrimaryTypes: ['hotel', 'lodging'],
-        maxResultCount: 10,
-      });
-
-      const items = places
-        .map((p) => mapPlaceToItem(p, 'hotels'))
-        .filter((item): item is PlaceItem => item !== null);
-
-      if (items.length > 0) {
-        return items;
+      const { places } = await PlaceClass.searchNearby(nearbyReq);
+      const mapped = places
+        .map((p) => placeToCardItem(p, 'hotels'))
+        .filter((item): item is PlaceCardItem => item !== null);
+      if (mapped.length > 0) {
+        return mapped;
       }
     } catch {
-      // Fall back to searchByText if searchNearby fails for sparse areas
+      // Fallback to text search if nearby search returns an empty or restricted response
     }
+
+    const fallbackTextReq: google.maps.places.SearchByTextRequest = {
+      textQuery: `top rated hotels in ${cityName}`,
+      fields: PLACE_DISCOVERY_FIELDS,
+      locationBias: {
+        center,
+        radius: 15000,
+      },
+      maxResultCount,
+      language: 'en',
+      internalUsageAttributionIds: ATTRIBUTION_IDS,
+    };
+    const { places } = await PlaceClass.searchByText(fallbackTextReq);
+    return places
+      .map((p) => placeToCardItem(p, 'hotels'))
+      .filter((item): item is PlaceCardItem => item !== null);
   }
 
-  const queryByCategory: Record<DiscoveryCategory, string> = {
-    attractions: `top tourist attractions in ${cityLabel}`,
-    restaurants: `best rated restaurants in ${cityLabel}`,
-    hotels: `top rated hotels in ${cityLabel}`,
-  };
+  const query =
+    category === 'restaurants'
+      ? `top rated restaurants in ${cityName}`
+      : `top tourist attractions in ${cityName}`;
 
-  const { places } = await Place.searchByText({
-    fields: DISCOVERY_FIELDS,
-    textQuery: queryByCategory[category],
+  const textReq: google.maps.places.SearchByTextRequest = {
+    textQuery: query,
+    fields: PLACE_DISCOVERY_FIELDS,
     locationBias: {
       center,
-      radius: 12000,
+      radius: 16000,
     },
-    maxResultCount: 10,
-  });
+    maxResultCount,
+    language: 'en',
+    internalUsageAttributionIds: ATTRIBUTION_IDS,
+  };
 
+  const { places } = await PlaceClass.searchByText(textReq);
   return places
-    .map((p) => mapPlaceToItem(p, category))
-    .filter((item): item is PlaceItem => item !== null);
-}
-
-export async function resolveDestinationContext(
-  placesLib: google.maps.PlacesLibrary,
-  cityQuery: string,
-): Promise<{
-  label: string;
-  center: LatLngPoint;
-  utcOffsetMinutes: number | null;
-} | null> {
-  const { Place } = placesLib;
-  const { places } = await Place.searchByText({
-    fields: ['id', 'displayName', 'location', 'utcOffsetMinutes'],
-    textQuery: cityQuery,
-    maxResultCount: 1,
-  });
-
-  const first = places[0];
-  if (!first || !first.location) return null;
-
-  return {
-    label: first.displayName ?? cityQuery,
-    center: {
-      lat: first.location.lat(),
-      lng: first.location.lng(),
-    },
-    utcOffsetMinutes:
-      typeof first.utcOffsetMinutes === 'number'
-        ? first.utcOffsetMinutes
-        : null,
-  };
-}
-
-export async function fetchSelectedAutocompletePlace(
-  place: google.maps.places.Place,
-): Promise<{ item: PlaceItem; utcOffsetMinutes: number | null } | null> {
-  await place.fetchFields({ fields: DETAIL_FIELDS });
-  const item = mapPlaceToItem(place, 'custom');
-  if (!item) return null;
-  return {
-    item,
-    utcOffsetMinutes: item.utcOffsetMinutes,
-  };
+    .map((p) => placeToCardItem(p, category))
+    .filter((item): item is PlaceCardItem => item !== null);
 }

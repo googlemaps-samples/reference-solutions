@@ -1,304 +1,90 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
-import { HeaderBar } from './components/HeaderBar';
-import { MapCanvas } from './components/MapCanvas';
-import { Sidebar } from './components/Sidebar';
-import { useNycBranches } from './hooks/useNycBranches';
-import { useRouteMatrix } from './hooks/useRouteMatrix';
-import {
-  DEFAULT_ORIGIN,
-  type ActiveRouteInfo,
-  type BranchType,
-  type OriginPoint,
-  type ServiceTag,
-  type TravelModeOption,
-} from './types/locator';
-import {
-  formatDistanceMeters,
-  formatDurationMillis,
-  toSdkTravelMode,
-} from './utils/placesHelpers';
+import { MapsLibraryLoader, MapsSetup, type LibraryName } from '@googlemaps/react';
+import { MapsErrorBoundary } from './components/MapsErrorBoundary';
+import { StoreLocatorWorkspace } from './components/StoreLocatorWorkspace';
 
-const RAW_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
-const HAS_VALID_API_KEY =
-  RAW_API_KEY.length > 0 && RAW_API_KEY !== 'your_google_maps_api_key_here';
+const API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
 
-const StoreLocatorWorkspace: React.FC<{ hasApiKey: boolean }> = ({
-  hasApiKey,
-}) => {
-  const routesLibrary = useMapsLibrary('routes');
-  const coreLibrary = useMapsLibrary('core');
+const MAPS_OPTIONS = {
+  key: API_KEY,
+  v: 'weekly',
+  language: 'en',
+  region: 'US',
+  solutionChannel: 'gmp_git_agentsamples_v1.0.0',
+} as const;
 
-  const [origin, setOrigin] = useState<OriginPoint>(DEFAULT_ORIGIN);
-  const [travelMode, setTravelMode] = useState<TravelModeOption>('DRIVE');
-  const [selectedTypeFilter, setSelectedTypeFilter] = useState<
-    BranchType | 'all'
-  >('all');
-  const [selectedServices, setSelectedServices] = useState<ServiceTag[]>([]);
-  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
-  const [activeRoute, setActiveRoute] = useState<ActiveRouteInfo | null>(null);
-  const [isRouting, setIsRouting] = useState<boolean>(false);
-  const [routeError, setRouteError] = useState<string | null>(null);
+const LIBRARIES: LibraryName[] = [
+  'core',
+  'maps',
+  'marker',
+  'places',
+  'routes',
+  'geocoding',
+  'geometry',
+];
 
-  const {
-    branches,
-    loading: branchesLoading,
-    error: branchesError,
-  } = useNycBranches();
-
-  const { metricsById, loading: matrixLoading } = useRouteMatrix(
-    origin,
-    branches,
-    travelMode
-  );
-
-  const filteredAndSortedBranches = useMemo(() => {
-    const filtered = branches.filter((branch) => {
-      if (
-        selectedTypeFilter !== 'all' &&
-        branch.branchType !== selectedTypeFilter
-      ) {
-        return false;
-      }
-      if (
-        selectedServices.length > 0 &&
-        !selectedServices.every((svc) => branch.services.includes(svc))
-      ) {
-        return false;
-      }
-      return true;
-    });
-
-    return [...filtered].sort((a, b) => {
-      const mA = metricsById[a.id];
-      const mB = metricsById[b.id];
-
-      const durA = mA?.durationMillis;
-      const durB = mB?.durationMillis;
-      if (typeof durA === 'number' && typeof durB === 'number') {
-        return durA - durB;
-      }
-      if (typeof durA === 'number') return -1;
-      if (typeof durB === 'number') return 1;
-
-      const distA = mA?.distanceMeters ?? Number.MAX_SAFE_INTEGER;
-      const distB = mB?.distanceMeters ?? Number.MAX_SAFE_INTEGER;
-      return distA - distB;
-    });
-  }, [branches, selectedTypeFilter, selectedServices, metricsById]);
-
-  const fastestBranchId = useMemo(() => {
-    if (!filteredAndSortedBranches.length) return null;
-    return filteredAndSortedBranches[0].id;
-  }, [filteredAndSortedBranches]);
-
-  const selectedBranch = useMemo(
-    () =>
-      selectedBranchId
-        ? branches.find((b) => b.id === selectedBranchId) ?? null
-        : null,
-    [branches, selectedBranchId]
-  );
-
-  useEffect(() => {
-    if (
-      selectedBranchId &&
-      !filteredAndSortedBranches.some((b) => b.id === selectedBranchId)
-    ) {
-      setSelectedBranchId(null);
-      setActiveRoute(null);
-    }
-  }, [filteredAndSortedBranches, selectedBranchId]);
-
-  useEffect(() => {
-    if (!selectedBranch || !routesLibrary || !coreLibrary || !hasApiKey) {
-      if (!selectedBranch) {
-        setActiveRoute(null);
-        setRouteError(null);
-      }
-      return;
-    }
-
-    let cancelled = false;
-
-    const computeSelectedRoute = async () => {
-      setIsRouting(true);
-      setRouteError(null);
-
-      try {
-        const sdkMode = toSdkTravelMode(travelMode);
-        const fields =
-          sdkMode === 'TRANSIT'
-            ? [
-                'path',
-                'legs',
-                'distanceMeters',
-                'durationMillis',
-                'localizedValues',
-                'viewport',
-                'warnings',
-              ]
-            : [
-                'path',
-                'distanceMeters',
-                'durationMillis',
-                'localizedValues',
-                'viewport',
-                'warnings',
-              ];
-
-        const request: google.maps.routes.ComputeRoutesRequest = {
-          origin: origin.location,
-          destination: selectedBranch.location,
-          travelMode: sdkMode,
-          units: coreLibrary.UnitSystem.IMPERIAL,
-          fields,
-          internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
-          ...(sdkMode === 'DRIVING'
-            ? { routingPreference: 'TRAFFIC_AWARE' }
-            : {}),
-        };
-
-        const { routes } = await routesLibrary.Route.computeRoutes(request);
-        if (cancelled) return;
-
-        const primaryRoute = routes?.[0];
-        if (!primaryRoute) {
-          setActiveRoute(null);
-          setRouteError(
-            `No ${travelMode.toLowerCase()} route found to ${selectedBranch.name}.`
-          );
-          return;
-        }
-
-        setActiveRoute({
-          branchId: selectedBranch.id,
-          branchName: selectedBranch.name,
-          travelMode,
-          durationMillis: primaryRoute.durationMillis ?? null,
-          distanceMeters: primaryRoute.distanceMeters ?? null,
-          durationText:
-            primaryRoute.localizedValues?.duration ??
-            formatDurationMillis(primaryRoute.durationMillis),
-          distanceText:
-            primaryRoute.localizedValues?.distance ??
-            formatDistanceMeters(primaryRoute.distanceMeters),
-          warnings: primaryRoute.warnings ?? [],
-          route: primaryRoute,
-        });
-      } catch (err) {
-        if (!cancelled) {
-          setActiveRoute(null);
-          setRouteError(
-            err instanceof Error ? err.message : 'Unable to compute route.'
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setIsRouting(false);
-        }
-      }
-    };
-
-    void computeSelectedRoute();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedBranch, origin, travelMode, routesLibrary, coreLibrary, hasApiKey]);
-
-  const handleToggleService = useCallback((service: ServiceTag) => {
-    setSelectedServices((prev) =>
-      prev.includes(service)
-        ? prev.filter((item) => item !== service)
-        : [...prev, service]
-    );
-  }, []);
-
-  const handleResetFilters = useCallback(() => {
-    setSelectedTypeFilter('all');
-    setSelectedServices([]);
-  }, []);
-
-  const handleRouteToFastest = useCallback(() => {
-    if (!fastestBranchId) return;
-    setSelectedBranchId(fastestBranchId);
-  }, [fastestBranchId]);
-
-  const handleClearRoute = useCallback(() => {
-    setSelectedBranchId(null);
-    setActiveRoute(null);
-    setRouteError(null);
-  }, []);
-
+function WorkspaceLoadingFallback() {
   return (
     <div className="app-shell">
-      <HeaderBar
-        origin={origin}
-        onOriginChange={setOrigin}
-        travelMode={travelMode}
-        onTravelModeChange={setTravelMode}
-        onRouteToFastest={handleRouteToFastest}
-        hasFastestBranch={Boolean(fastestBranchId)}
-        isRouting={isRouting}
-      />
-
-      <main className="split-workspace">
-        <Sidebar
-          branches={filteredAndSortedBranches}
-          totalCount={branches.length}
-          metricsById={metricsById}
-          fastestBranchId={fastestBranchId}
-          selectedBranchId={selectedBranchId}
-          onSelectBranch={setSelectedBranchId}
-          selectedTypeFilter={selectedTypeFilter}
-          onTypeFilterChange={setSelectedTypeFilter}
-          selectedServices={selectedServices}
-          onToggleService={handleToggleService}
-          onResetFilters={handleResetFilters}
-          activeRoute={activeRoute}
-          onClearRoute={handleClearRoute}
-          onRouteToFastest={handleRouteToFastest}
-          origin={origin}
-          travelMode={travelMode}
-          branchesLoading={branchesLoading}
-          branchesError={branchesError}
-          matrixLoading={matrixLoading}
-          routeError={routeError}
-          hasApiKey={hasApiKey}
-        />
-
-        <MapCanvas
-          branches={filteredAndSortedBranches}
-          metricsById={metricsById}
-          origin={origin}
-          selectedBranchId={selectedBranchId}
-          fastestBranchId={fastestBranchId}
-          activeRoute={activeRoute}
-          onSelectBranch={setSelectedBranchId}
-          onClearSelection={handleClearRoute}
-          hasApiKey={hasApiKey}
-        />
-      </main>
+      <div className="app-loading-screen">
+        <div className="loading-spinner" aria-hidden="true" />
+        <p>Initializing Google Maps Platform libraries...</p>
+      </div>
     </div>
   );
-};
+}
+
+function MissingApiKeyScreen() {
+  return (
+    <div className="app-shell">
+      <div className="maps-error-state" role="alert">
+        <div className="maps-error-card">
+          <h1>MetroPulse NYC — API Key Required</h1>
+          <p className="maps-error-message">
+            Set <code>VITE_GOOGLE_MAPS_API_KEY</code> in{' '}
+            <code>.env.local</code> to load live NYC stores, kiosks, ATMs, and
+            Routes API directions.
+          </p>
+          <ol className="missing-key-steps">
+            <li>
+              Generate a free zero-billing Maps Demo Key at{' '}
+              <a
+                href="https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0"
+                target="_blank"
+                rel="noreferrer"
+              >
+                mapsplatform.google.com/maps-demo-key
+              </a>{' '}
+              (or use a Google Cloud Console key).
+            </li>
+            <li>
+              Copy <code>.env.example</code> to <code>.env.local</code> and
+              paste your key.
+            </li>
+            <li>Restart the Vite server.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function App() {
-  if (!HAS_VALID_API_KEY) {
-    return <StoreLocatorWorkspace hasApiKey={false} />;
+  if (!API_KEY) {
+    return <MissingApiKeyScreen />;
   }
 
   return (
-    <APIProvider
-      apiKey={RAW_API_KEY}
-      version="weekly"
-      language="en"
-      region="US"
-      libraries={['places', 'routes', 'marker', 'geocoding', 'geometry', 'core']}
-    >
-      <StoreLocatorWorkspace hasApiKey={true} />
-    </APIProvider>
+    <>
+      <MapsSetup options={MAPS_OPTIONS} />
+      <MapsErrorBoundary>
+        <MapsLibraryLoader
+          libraries={LIBRARIES}
+          fallback={<WorkspaceLoadingFallback />}
+        >
+          <StoreLocatorWorkspace />
+        </MapsLibraryLoader>
+      </MapsErrorBoundary>
+    </>
   );
 }
 

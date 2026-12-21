@@ -1,247 +1,258 @@
-import React, { useState } from 'react';
-import type {
-  BookingSubmission,
-  ClinicVenueData,
-  OriginLocation,
-} from '../types';
-import { COVERAGE_RADIUS_METERS, formatDistanceMeters } from '../utils/geo';
+import { useState, type FormEvent } from 'react';
+import { CalendarCheck2, CheckCircle, Home, Hospital, ShieldCheck } from 'lucide-react';
+import { APPOINTMENT_TIME_SLOTS, DENTAL_SPECIALTIES } from '../constants';
+import type { BookingConfirmation } from '../types';
 
 interface BookingFormCardProps {
-  clinic: ClinicVenueData | null;
-  origin: OriginLocation | null;
-  distanceFromOriginMeters: number | null;
+  clinicName: string;
+  clinicAddress: string;
+  withinHomeVisitZone: boolean | null;
 }
 
-const SPECIALTIES = [
-  'General & Preventive Dentistry',
-  'Cosmetic Dentistry & Veneers',
-  'Orthodontics & Invisalign',
-  'Implants & Oral Surgery',
-  'Endodontics & Root Canal Care',
-  'Pediatric & Family Dentistry',
-];
-
-const TIME_SLOTS = [
-  '09:00 AM',
-  '10:30 AM',
-  '01:00 PM',
-  '02:30 PM',
-  '04:15 PM',
-];
-
-function getTomorrowIsoDate(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().split('T')[0];
+function getDefaultDateString(): string {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const year = tomorrow.getFullYear();
+  const month = String(tomorrow.getMonth() + 1).padStart(2, '0');
+  const day = String(tomorrow.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
-export const BookingFormCard: React.FC<BookingFormCardProps> = ({
-  clinic,
-  origin,
-  distanceFromOriginMeters,
-}) => {
-  const [specialty, setSpecialty] = useState(SPECIALTIES[0]);
-  const [visitType, setVisitType] = useState<'in-clinic' | 'home-visit'>(
-    'in-clinic'
-  );
+export function BookingFormCard({
+  clinicName,
+  clinicAddress,
+  withinHomeVisitZone,
+}: BookingFormCardProps) {
   const [patientName, setPatientName] = useState('');
   const [contact, setContact] = useState('');
-  const [date, setDate] = useState(getTomorrowIsoDate);
-  const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[1]);
-  const [confirmation, setConfirmation] = useState<BookingSubmission | null>(
-    null
-  );
+  const [specialty, setSpecialty] = useState<string>(DENTAL_SPECIALTIES[0]);
+  const [visitType, setVisitType] = useState<'in-clinic' | 'home-visit'>('in-clinic');
+  const [date, setDate] = useState<string>(getDefaultDateString);
+  const [timeSlot, setTimeSlot] = useState<string>(APPOINTMENT_TIME_SLOTS[1]);
+  const [confirmation, setConfirmation] = useState<BookingConfirmation | null>(null);
 
-  const withinCoverage =
-    distanceFromOriginMeters != null &&
-    distanceFromOriginMeters <= COVERAGE_RADIUS_METERS;
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!patientName.trim() || !contact.trim()) return;
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const randomCode = Math.floor(1000 + Math.random() * 9000);
+    const code = `SF-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
     setConfirmation({
-      referenceId: `SFD-${randomCode}`,
-      patientName: patientName.trim() || 'Guest Patient',
-      contact: contact.trim() || 'Not provided',
+      patientName: patientName.trim(),
+      contact: contact.trim(),
       specialty,
       visitType,
       date,
       timeSlot,
-      originAddress: origin?.address ?? 'San Francisco, CA',
-      clinicName: clinic?.name ?? 'San Francisco Dental Clinic',
+      clinicName,
+      clinicAddress,
+      confirmationCode: code,
     });
   };
 
+  const handleReset = () => {
+    setConfirmation(null);
+    setPatientName('');
+    setContact('');
+  };
+
   return (
-    <section className="card" aria-label="Book Dental Appointment">
-      <div className="card-header">
-        <h2 className="card-title">Book Appointment</h2>
-        <span className="card-badge">Instant Request</span>
+    <section className="panel-card">
+      <div className="panel-card-header">
+        <div>
+          <span className="eyebrow">Instant Scheduling</span>
+          <h2 className="panel-title">Request an Appointment</h2>
+        </div>
+        <CalendarCheck2 size={18} className="header-accent-icon" />
       </div>
 
-      <form
-        id="booking-form"
-        data-testid="booking-form"
-        className="booking-form"
-        onSubmit={handleSubmit}
-      >
-        <div className="form-group">
-          <label className="form-label" htmlFor="booking-specialty">
-            Dental Specialty
-          </label>
-          <select
-            id="booking-specialty"
-            className="form-select"
-            value={specialty}
-            onChange={(e) => setSpecialty(e.target.value)}
-          >
-            {SPECIALTIES.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
+      {confirmation ? (
+        <div
+          className="booking-confirmation"
+          data-testid="booking-confirmation"
+          role="status"
+        >
+          <div className="confirmation-head">
+            <CheckCircle size={20} className="confirmation-icon" />
+            <div>
+              <h3>Appointment Request Received</h3>
+              <span className="confirmation-code">
+                Ref #{confirmation.confirmationCode}
+              </span>
+            </div>
+          </div>
+          <dl className="confirmation-details">
+            <div>
+              <dt>Patient</dt>
+              <dd>{confirmation.patientName}</dd>
+            </div>
+            <div>
+              <dt>Specialty</dt>
+              <dd>{confirmation.specialty}</dd>
+            </div>
+            <div>
+              <dt>Format</dt>
+              <dd>
+                {confirmation.visitType === 'home-visit'
+                  ? 'Local Home Visit (SF 3.5 km Zone)'
+                  : `In-Clinic · ${confirmation.clinicAddress}`}
+              </dd>
+            </div>
+            <div>
+              <dt>Requested Slot</dt>
+              <dd>
+                {confirmation.date} at {confirmation.timeSlot}
+              </dd>
+            </div>
+            <div>
+              <dt>Contact</dt>
+              <dd>{confirmation.contact}</dd>
+            </div>
+          </dl>
+          <button type="button" className="btn-secondary" onClick={handleReset}>
+            Book another appointment
+          </button>
         </div>
-
-        <div className="form-group">
-          <span className="form-label">Visit Type</span>
-          <div className="visit-type-radio-group">
-            <label
-              className={`visit-radio-label ${visitType === 'in-clinic' ? 'selected' : ''}`}
-            >
+      ) : (
+        <form
+          className="booking-form"
+          data-testid="booking-form"
+          onSubmit={handleSubmit}
+        >
+          <div className="form-grid-2">
+            <div className="form-field">
+              <label className="field-label" htmlFor="booking-name">
+                Full name
+              </label>
               <input
-                type="radio"
-                name="visitType"
-                value="in-clinic"
-                checked={visitType === 'in-clinic'}
-                onChange={() => setVisitType('in-clinic')}
+                id="booking-name"
+                type="text"
+                required
+                placeholder="Jordan Lee"
+                value={patientName}
+                onChange={(e) => setPatientName(e.target.value)}
               />
-              <span>In-Clinic Visit</span>
-            </label>
+            </div>
 
-            <label
-              className={`visit-radio-label ${visitType === 'home-visit' ? 'selected' : ''}`}
-            >
+            <div className="form-field">
+              <label className="field-label" htmlFor="booking-contact">
+                Email or phone
+              </label>
               <input
-                type="radio"
-                name="visitType"
-                value="home-visit"
-                checked={visitType === 'home-visit'}
-                onChange={() => setVisitType('home-visit')}
+                id="booking-contact"
+                type="text"
+                required
+                placeholder="jordan@example.com"
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
               />
-              <span>Home Visit (5 km)</span>
-            </label>
-          </div>
-        </div>
-
-        {visitType === 'home-visit' && distanceFromOriginMeters != null && (
-          <div
-            className={`eligibility-banner ${withinCoverage ? 'eligible' : 'outside'}`}
-          >
-            {withinCoverage
-              ? `Eligible: ${origin?.name ?? 'Your location'} is ${formatDistanceMeters(distanceFromOriginMeters)} from the clinic (within the 5,000 m home-visit zone).`
-              : `Outside zone: ${origin?.name ?? 'Your location'} is ${formatDistanceMeters(distanceFromOriginMeters)} away, beyond our 5 km mobile coverage radius. Consider switching to In-Clinic Visit.`}
-          </div>
-        )}
-
-        <div className="form-row-2">
-          <div className="form-group">
-            <label className="form-label" htmlFor="booking-date">
-              Preferred Date
-            </label>
-            <input
-              id="booking-date"
-              type="date"
-              className="form-input"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              required
-            />
+            </div>
           </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="booking-time">
-              Time Slot
+          <div className="form-field">
+            <label className="field-label" htmlFor="booking-specialty">
+              Dental specialty
             </label>
             <select
-              id="booking-time"
-              className="form-select"
-              value={timeSlot}
-              onChange={(e) => setTimeSlot(e.target.value)}
+              id="booking-specialty"
+              value={specialty}
+              onChange={(e) => setSpecialty(e.target.value)}
             >
-              {TIME_SLOTS.map((slot) => (
-                <option key={slot} value={slot}>
-                  {slot}
+              {DENTAL_SPECIALTIES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
                 </option>
               ))}
             </select>
           </div>
-        </div>
 
-        <div className="form-group">
-          <label className="form-label" htmlFor="booking-name">
-            Patient Name
-          </label>
-          <input
-            id="booking-name"
-            type="text"
-            className="form-input"
-            placeholder="Alex Rivera"
-            value={patientName}
-            onChange={(e) => setPatientName(e.target.value)}
-            required
-          />
-        </div>
+          <fieldset className="visit-type-fieldset">
+            <legend className="field-label">Visit format</legend>
+            <div className="visit-type-grid">
+              <label
+                className={`visit-option ${visitType === 'in-clinic' ? 'is-selected' : ''}`}
+              >
+                <input
+                  type="radio"
+                  name="visitType"
+                  value="in-clinic"
+                  checked={visitType === 'in-clinic'}
+                  onChange={() => setVisitType('in-clinic')}
+                />
+                <Hospital size={15} />
+                <div>
+                  <strong>In-Clinic Visit</strong>
+                  <span>450 Sutter Suite</span>
+                </div>
+              </label>
 
-        <div className="form-group">
-          <label className="form-label" htmlFor="booking-contact">
-            Email or Phone
-          </label>
-          <input
-            id="booking-contact"
-            type="text"
-            className="form-input"
-            placeholder="alex@example.com or (415) 555-0192"
-            value={contact}
-            onChange={(e) => setContact(e.target.value)}
-            required
-          />
-        </div>
+              <label
+                className={`visit-option ${visitType === 'home-visit' ? 'is-selected' : ''}`}
+              >
+                <input
+                  type="radio"
+                  name="visitType"
+                  value="home-visit"
+                  checked={visitType === 'home-visit'}
+                  onChange={() => setVisitType('home-visit')}
+                />
+                <Home size={15} />
+                <div>
+                  <strong>Home Visit</strong>
+                  <span>
+                    {withinHomeVisitZone === false
+                      ? 'Outside 3.5 km zone'
+                      : '3.5 km SF radius'}
+                  </span>
+                </div>
+              </label>
+            </div>
+          </fieldset>
 
-        <button
-          id="booking-submit-btn"
-          data-testid="booking-submit-btn"
-          type="submit"
-          className="submit-btn"
-        >
-          Confirm Appointment Request
-        </button>
-      </form>
+          <div className="form-grid-2">
+            <div className="form-field">
+              <label className="field-label" htmlFor="booking-date">
+                Preferred date
+              </label>
+              <input
+                id="booking-date"
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </div>
 
-      {confirmation && (
-        <div
-          id="booking-confirmation"
-          data-testid="booking-confirmation"
-          className="booking-confirmation"
-          role="status"
-          aria-live="polite"
-        >
-          <strong>
-            Appointment Confirmed ({confirmation.referenceId})
-          </strong>
-          <div>
-            {confirmation.patientName} — {confirmation.specialty} (
-            {confirmation.visitType === 'home-visit'
-              ? 'Mobile Home Visit'
-              : 'In-Clinic Visit'}
-            )
+            <div className="form-field">
+              <label className="field-label" htmlFor="booking-slot">
+                Time slot
+              </label>
+              <select
+                id="booking-slot"
+                value={timeSlot}
+                onChange={(e) => setTimeSlot(e.target.value)}
+              >
+                {APPOINTMENT_TIME_SLOTS.map((slot) => (
+                  <option key={slot} value={slot}>
+                    {slot}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <div>
-            {confirmation.date} at {confirmation.timeSlot} •{' '}
-            {confirmation.clinicName}
-          </div>
-        </div>
+
+          <p className="phi-notice">
+            <ShieldCheck size={14} />
+            <span>
+              Scheduling request metadata only — please do not enter medical history or
+              health records.
+            </span>
+          </p>
+
+          <button type="submit" className="btn-primary btn-full">
+            Request Appointment
+          </button>
+        </form>
       )}
     </section>
   );
-};
+}
