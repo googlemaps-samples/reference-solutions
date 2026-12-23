@@ -2,34 +2,36 @@
   "name": "environmental-dashboard-angular",
   "version": "1.0.0",
   "private": true,
-  "description": "Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard built with Angular Standalone Components, @angular/google-maps, and Google Maps Platform APIs",
+  "description": "Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard built with Angular 22 Standalone Components and @angular/google-maps",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "typecheck": "npx tsc --noEmit && node --check serve-dist.mjs",
+    "typecheck": "tsc --noEmit",
     "serve:dist": "node serve-dist.mjs --host 127.0.0.1 --port 4200"
   },
   "dependencies": {
-    "@angular/common": "^19.2.0",
-    "@angular/compiler": "^19.2.0",
-    "@angular/core": "^19.2.0",
-    "@angular/forms": "^19.2.0",
-    "@angular/google-maps": "^19.2.0",
-    "@angular/platform-browser": "^19.2.0",
-    "@angular/platform-browser-dynamic": "^19.2.0",
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/forms": "^22.3.4",
+    "@angular/google-maps": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
     "@googlemaps/js-api-loader": "^2.1.3",
-    "rxjs": "~7.8.1",
-    "tslib": "^2.8.1",
-    "zone.js": "~0.15.0"
+    "rxjs": "^7.8.2",
+    "tslib": "^2.9.1",
+    "zone.js": "~0.16.4"
   },
   "devDependencies": {
-    "@angular-devkit/build-angular": "^19.2.0",
-    "@angular/cli": "^19.2.0",
-    "@angular/compiler-cli": "^19.2.0",
-    "@types/google.maps": "^3.58.1",
-    "@types/node": "^22.10.0",
-    "typescript": "~5.7.2"
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
+    "@types/google.maps": "^3.67.1",
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3"
   }
 }

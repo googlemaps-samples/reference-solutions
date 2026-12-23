@@ -1,62 +1,31 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import {
-  extractErrorMessage,
-  getServerApiKey,
-  missingKeyResponse,
-  parseCoordinates
-} from '$lib/server/gmp';
+import { getApiKey, missingApiKeyResponse, parseCoordinates, proxyGmpJson } from '#lib/server/gmp';
 
 const FIELD_MASK =
   'name,center,boundingBox,imageryDate,imageryQuality,postalCode,administrativeArea,regionCode,solarPotential';
 
-export const GET: RequestHandler = async ({ url, fetch }) => {
-  const apiKey = getServerApiKey();
+export const GET: RequestHandler = async ({ url }) => {
+  const apiKey = getApiKey();
   if (!apiKey) {
-    return missingKeyResponse();
+    return missingApiKeyResponse();
   }
 
-  const coords = parseCoordinates(url.searchParams.get('lat'), url.searchParams.get('lng'));
+  const coords = parseCoordinates(url);
   if (!coords) {
-    return json({ error: 'Valid lat and lng query parameters are required.' }, { status: 400 });
+    return json({ error: 'INVALID_COORDINATES', message: 'Valid lat and lng parameters are required.' }, { status: 400 });
   }
 
   const upstreamUrl = new URL('https://solar.googleapis.com/v1/buildingInsights:findClosest');
   upstreamUrl.searchParams.set('location.latitude', String(coords.lat));
   upstreamUrl.searchParams.set('location.longitude', String(coords.lng));
-  upstreamUrl.searchParams.set('requiredQuality', 'LOW');
+  upstreamUrl.searchParams.set('requiredQuality', 'BASE');
 
-  try {
-    const upstreamRes = await fetch(upstreamUrl.toString(), {
-      method: 'GET',
-      headers: {
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': FIELD_MASK
-      }
-    });
-
-    if (upstreamRes.status === 404) {
-      return json(
-        {
-          nonCoverage: true,
-          status: 404,
-          message:
-            'No building rooftop solar insights found within 50m of this coordinate. Try clicking directly on a building footprint or searching a street address.'
-        },
-        { status: 200 }
-      );
-    }
-
-    const data = await upstreamRes.json().catch(() => null);
-    if (!upstreamRes.ok) {
-      return json(
-        { error: extractErrorMessage(data, `Solar API returned ${upstreamRes.status}`) },
-        { status: upstreamRes.status }
-      );
-    }
-
-    return json(data);
-  } catch {
-    return json({ error: 'Unable to reach Google Maps Solar API.' }, { status: 502 });
-  }
+  return proxyGmpJson({
+    url: upstreamUrl.toString(),
+    method: 'GET',
+    apiKey,
+    fieldMask: FIELD_MASK,
+    treat404AsNonCoverage: true
+  });
 };

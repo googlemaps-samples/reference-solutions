@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { ensureMapsLoaderConfigured, importLibrary } from '$lib/maps/loader';
-  import type { ActiveLocation, BaseMapType, UnitsSystem } from '$lib/types/environmental';
+  import { Layers, MapPin, RotateCcw, Satellite, SunMedium } from '@lucide/svelte';
+  import type { BaseMapType, SelectedLocation, UnitsSystem } from '#lib/types/environmental';
+  import { formatCoords } from '#lib/utils/formatters';
 
   interface Props {
-    activeLocation: ActiveLocation;
-    unitsSystem: UnitsSystem;
-    showAqiLayer: boolean;
+    location: SelectedLocation;
+    units: UnitsSystem;
+    aqiOverlayEnabled: boolean;
     mapType: BaseMapType;
-    onSelectLocation: (loc: ActiveLocation) => void;
+    hasApiKey: boolean;
+    autocompleteHost?: HTMLDivElement | null;
     onResetPhoenix: () => void;
     onToggleUnits: () => void;
     onToggleAqiLayer: () => void;
@@ -16,113 +17,47 @@
   }
 
   let {
-    activeLocation,
-    unitsSystem,
-    showAqiLayer,
+    location,
+    units,
+    aqiOverlayEnabled,
     mapType,
-    onSelectLocation,
+    hasApiKey,
+    autocompleteHost = $bindable(null),
     onResetPhoenix,
     onToggleUnits,
     onToggleAqiLayer,
     onToggleMapType
   }: Props = $props();
-
-  let autocompleteHost: HTMLDivElement | undefined = $state();
-  let autocompleteReady = $state(false);
-  let hasApiKey = $state(true);
-
-  onMount(() => {
-    let cleanup: (() => void) | undefined;
-
-    (async () => {
-      const configured = ensureMapsLoaderConfigured();
-      if (!configured) {
-        hasApiKey = false;
-        return;
-      }
-
-      try {
-        const placesLib = (await importLibrary('places')) as google.maps.PlacesLibrary;
-        if (!autocompleteHost) return;
-
-        const autocomplete = new placesLib.PlaceAutocompleteElement();
-        autocomplete.setAttribute('placeholder', 'Search address, building, or city...');
-
-        const handleSelect = async (event: Event) => {
-          const selectEvent = event as unknown as {
-            placePrediction?: google.maps.places.PlacePrediction;
-          };
-          const prediction = selectEvent.placePrediction;
-          if (!prediction) return;
-
-          const place = prediction.toPlace();
-          await place.fetchFields({
-            fields: ['id', 'displayName', 'formattedAddress', 'location']
-          });
-
-          if (place.location) {
-            onSelectLocation({
-              name: place.displayName || 'Selected Place',
-              address: place.formattedAddress || '',
-              lat: place.location.lat(),
-              lng: place.location.lng(),
-              placeId: place.id ?? undefined,
-              source: 'search'
-            });
-          }
-        };
-
-        autocomplete.addEventListener('gmp-select', handleSelect);
-        autocompleteHost.replaceChildren(autocomplete);
-        autocompleteReady = true;
-
-        cleanup = () => {
-          autocomplete.removeEventListener('gmp-select', handleSelect);
-        };
-      } catch {
-        hasApiKey = false;
-      }
-    })();
-
-    return () => {
-      cleanup?.();
-    };
-  });
 </script>
 
 <header class="top-header">
-  <div class="brand">
+  <div class="brand-group">
     <div class="brand-icon" aria-hidden="true">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-        <circle cx="12" cy="12" r="4" />
-        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-      </svg>
+      <SunMedium size={18} />
     </div>
-    <div class="brand-text">
-      <span class="brand-title">EcoPulse</span>
-      <span class="brand-subtitle">Environmental &amp; Solar Intelligence</span>
+    <div>
+      <h1 class="brand-title">Phoenix EcoPulse</h1>
+      <p class="brand-subtitle">Weather · AQI · Pollen · Solar</p>
     </div>
   </div>
 
-  <div class="autocomplete-wrap" data-testid="places-autocomplete-container">
-    <div bind:this={autocompleteHost}></div>
-    {#if !autocompleteReady}
-      <div class="autocomplete-fallback">
-        {#if !hasApiKey}
-          Set PUBLIC_GOOGLE_MAPS_API_KEY in .env to enable Places search
-        {:else}
-          Loading Places Autocomplete...
-        {/if}
-      </div>
-    {/if}
+  <div class="search-wrapper">
+    <div
+      class="autocomplete-host"
+      data-testid="places-autocomplete-container"
+      bind:this={autocompleteHost}
+    >
+      {#if !hasApiKey}
+        <div class="autocomplete-fallback">Configure PUBLIC_GOOGLE_MAPS_API_KEY to enable Place Search</div>
+      {/if}
+    </div>
   </div>
 
   <div class="header-controls">
-    <div class="location-pill" data-testid="active-location-badge" title={`${activeLocation.name} (${activeLocation.lat.toFixed(4)}, ${activeLocation.lng.toFixed(4)})`}>
-      <span>{activeLocation.name}</span>
-      <span class="location-pill-coords">
-        {activeLocation.lat.toFixed(4)}, {activeLocation.lng.toFixed(4)}
-      </span>
+    <div class="location-pill" data-testid="active-location-badge" title={location.formattedAddress}>
+      <MapPin size={13} />
+      <span class="location-pill-text">{location.name}</span>
+      <span class="location-pill-coords">{formatCoords(location.lat, location.lng)}</span>
     </div>
 
     <button
@@ -130,8 +65,10 @@
       class="ctrl-btn"
       data-testid="reset-phoenix-btn"
       onclick={onResetPhoenix}
+      title="Reset to Phoenix City Hall"
     >
-      Phoenix Preset
+      <RotateCcw size={14} />
+      <span>Phoenix</span>
     </button>
 
     <button
@@ -139,28 +76,34 @@
       class="ctrl-btn"
       data-testid="units-toggle-btn"
       onclick={onToggleUnits}
+      aria-pressed={units === 'METRIC'}
+      title="Toggle Imperial / Metric units"
     >
-      {unitsSystem === 'IMPERIAL' ? '°F · Imperial' : '°C · Metric'}
+      <span>{units === 'IMPERIAL' ? '°F · Imperial' : '°C · Metric'}</span>
     </button>
 
     <button
       type="button"
-      class="ctrl-btn"
-      class:active={showAqiLayer}
+      class={['ctrl-btn', aqiOverlayEnabled && 'active']}
       data-testid="aqi-layer-toggle"
       onclick={onToggleAqiLayer}
+      aria-pressed={aqiOverlayEnabled}
+      title="Toggle US AQI heatmap overlay"
     >
-      AQI Overlay: {showAqiLayer ? 'On' : 'Off'}
+      <Layers size={14} />
+      <span>AQI Layer</span>
     </button>
 
     <button
       type="button"
-      class="ctrl-btn"
-      class:active-sky={mapType === 'hybrid'}
+      class={['ctrl-btn', mapType === 'hybrid' && 'active']}
       data-testid="map-type-toggle"
       onclick={onToggleMapType}
+      aria-pressed={mapType === 'hybrid'}
+      title="Switch between Roadmap and Satellite Hybrid"
     >
-      {mapType === 'hybrid' ? 'Hybrid Satellite' : 'Roadmap'}
+      <Satellite size={14} />
+      <span>{mapType === 'hybrid' ? 'Hybrid' : 'Roadmap'}</span>
     </button>
   </div>
 </header>

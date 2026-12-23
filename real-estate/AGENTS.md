@@ -48,14 +48,12 @@ Jump directly to the verified source files for your target stack:
 - **App Entry & Config:** [`app/page.tsx`](./nextjs/app/page.tsx), [`next.config.ts`](./nextjs/next.config.ts)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
-- **Transport:** Full-Stack Server BFF | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)
-- **Detected JS Libraries:** `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
+- **Transport:** Client JS SDK | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
 - **Geo Libraries:** `@googlemaps/markerclusterer`, `terra-draw`
-- **Actual `/api/*` Proxy Routes:** `/api/places/nearby`, `/api/places/search-text`, `/api/routes/compute`, `/api/routes/matrix`
-- **Map & Markers:** [`src/lib/components/ListingDetailPanel.svelte`](./sveltekit/src/lib/components/ListingDetailPanel.svelte), [`src/lib/components/RealEstateMap.svelte`](./sveltekit/src/lib/components/RealEstateMap.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/components/TopFilterBar.svelte`](./sveltekit/src/lib/components/TopFilterBar.svelte), [`src/lib/maps/services.ts`](./sveltekit/src/lib/maps/services.ts)
-- **Backend API Proxy:** [`src/routes/api/places/nearby/+server.ts`](./sveltekit/src/routes/api/places/nearby/+server.ts), [`src/routes/api/places/search-text/+server.ts`](./sveltekit/src/routes/api/places/search-text/+server.ts), [`src/routes/api/routes/compute/+server.ts`](./sveltekit/src/routes/api/routes/compute/+server.ts), [`src/routes/api/routes/matrix/+server.ts`](./sveltekit/src/routes/api/routes/matrix/+server.ts)
-- **App Entry & Config:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`svelte.config.js`](./sveltekit/svelte.config.js), [`vite.config.ts`](./sveltekit/vite.config.ts)
+- **Map & Markers:** [`src/lib/components/ListingDetailPanel.svelte`](./sveltekit/src/lib/components/ListingDetailPanel.svelte), [`src/lib/components/PropertyMap.svelte`](./sveltekit/src/lib/components/PropertyMap.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/components/TopFilterBar.svelte`](./sveltekit/src/lib/components/TopFilterBar.svelte), [`src/lib/maps/placesAndRoutes.ts`](./sveltekit/src/lib/maps/placesAndRoutes.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./sveltekit/src/hooks.server.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`vite.config.ts`](./sveltekit/vite.config.ts)
 
 ### [`vue-vite`](./vue-vite/) — Vue 3 + Vite + TypeScript (@googlemaps/js-api-loader + Custom Elements)
 - **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./vue-vite/AGENTS.md) · [`README.md`](./vue-vite/README.md)

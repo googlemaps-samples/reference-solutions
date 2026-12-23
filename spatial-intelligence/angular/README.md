@@ -1,75 +1,42 @@
-# Enterprise GIS Workbench, GeoJSON Zones & Deck.gl Analytics — Angular Standalone Components + TypeScript (`@angular/google-maps`, `AdvancedMarkerElement`, `PlaceAutocompleteElement`, `Place`, `ElevationService`)
+# Enterprise GIS Workbench, GeoJSON Zones & Deck.gl Analytics — Angular Standalone Components + TypeScript (@angular/google-maps) with AdvancedMarkerElement, PlaceAutocompleteElement, Place & ElevationService
 
-An enterprise Web GIS spatial analytics workbench centered on New York City (`40.73061, -73.98661`), built with **Angular Standalone Components**, **TypeScript**, **`@angular/google-maps`** (`GoogleMap`, `MapAdvancedMarker`), **deck.gl** (`GoogleMapsOverlay`, `ScatterplotLayer`, `HexagonLayer`), **Terra Draw** (`terra-draw` + `terra-draw-google-maps-adapter`), and the **Google Maps Platform** (`Maps JavaScript API`, `Places API (New)`, `Elevation API`).
+A spatial analytics workbench for exploring infrastructure districts and sensor data in New York City, with standalone implementations in 8 web frameworks. Use it as a starting point for mapping tools where analysts filter dense point datasets and compare regional metrics.
 
----
+## Highlights
 
-## Features & Architecture
+- Switch between `roadmap`, `satellite`, `hybrid`, and `terrain` basemaps.
+- Inspect GeoJSON district boundary overlays styled by capacity metrics, and select a district to zoom in smoothly (`fitBounds`) and view its summary analytics.
+- Visualize 2,400 infrastructure sensor points as toggleable `ScatterplotLayer` or `HexagonLayer` WebGL overlays via deck.gl `GoogleMapsOverlay` (with graceful headless WebGL2 checks).
+- Draw a custom study zone on the map using **Terra Draw** (`terra-draw` + `terra-draw-google-maps-adapter`) to filter sensors inside that area, recalculate summary metrics, and inspect terrain elevation via the **Elevation API** (`ElevationService`).
+- Jump to NYC locations via `PlaceAutocompleteElement` (`gmp-select`) and inspect live civic transit reference anchors fetched at runtime via **Places API (New)** (`Place.searchByText`) and rendered with `AdvancedMarkerElement` (`<map-advanced-marker>`).
 
-- **Dynamic Google Maps JS API Loader (`@googlemaps/js-api-loader` v2):** Uses `setOptions()` + `importLibrary()` to load `core`, `maps`, `marker`, `places`, and `elevation` dynamically using runtime configuration served from `/env-config.js` (never hardcoded in `environment.ts`).
-- **Official Angular Google Maps Integration (`@angular/google-maps`):** Renders `<google-map>` with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`, plus `<map-advanced-marker>` for live civic reference hubs and search results.
-- **Basemap Switcher:** Instant switching across `roadmap`, `satellite`, `hybrid`, and `terrain`.
-- **GeoJSON District Boundary Layer (`google.maps.Data`):** 8 NYC infrastructure districts styled by capacity utilization (`< 70%`, `70–84%`, `>= 85%`) with smooth `map.fitBounds()` zoom-on-select from either the map or sidebar directory.
-- **WebGL-Accelerated deck.gl Analytics (`GoogleMapsOverlay`):** Visualizes 2,400 NYC infrastructure sensor points with toggleable `ScatterplotLayer` and `HexagonLayer` modes, guarded by explicit WebGL2 availability checks so headless environments emit zero console errors.
-- **Interactive Terra Draw Polygon Filtering:** Uses `TerraDraw` and `TerraDrawGoogleMapsAdapter` (`isolatedData: true`) for drawing, selecting, and editing custom study-zone polygons with real-time point-in-polygon telemetry and spherical polygon area computation (`km²`).
-- **Terrain Elevation Inspector (`ElevationService`):** Queries surface elevation (`min`, `mean`, `max`, and DEM `resolution` in meters) for the active district, custom Terra Draw zone, or NYC centroids.
-- **Live Civic Reference Hubs (`Place.searchByText` & `PlaceAutocompleteElement`):** Populates NYC civic transit hubs at startup via `Place.searchByText` and mounts a live `<gmp-place-autocomplete>` widget listening to the `gmp-select` event.
+## Prerequisites
 
-### Core Implementation Snippet
+- **Node.js** `>= 22.0.0` and `npm`
+- A **Google Maps Platform API key** enabled for:
+  - [Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+  - [Places API (New)](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+  - [Elevation API](https://developers.google.com/maps/documentation/elevation/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
 
-```ts
-// Dynamically load Maps JS API libraries via @googlemaps/js-api-loader v2
-setOptions({
-  key: apiKey,
-  v: 'weekly',
-  language: 'en',
-  region: 'US',
-});
+### Option A: Zero-Billing Prototyping with Maps Demo Key
 
-await Promise.all([
-  importLibrary('core'),
-  importLibrary('maps'),
-  importLibrary('marker'),
-  importLibrary('places'),
-  importLibrary('elevation'),
-]);
+1. Open the [Maps Demo Key generator](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account and accept the Maps Demo Project Terms (no billing card required).
+3. Copy the generated key into a local `.env` file (see Setup below).
+4. Note: The Maps Demo Key has daily quota limits and is intended strictly for prototyping, not production workloads.
 
-// Map options passed to <google-map>
-const mapOptions: google.maps.MapOptions = {
-  mapId: 'DEMO_MAP_ID',
-  internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
-};
-```
+### Option B: Production Key Setup
 
----
-
-## Setup & Running Locally
-
-### 1. Obtain a Google Maps Platform API Key
-
-#### Option A: Free Zero-Billing Maps Demo Key (Prototyping)
-1. Open the [Maps Demo Key portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card or Cloud project required).
-3. Accept the Maps Demo Project Terms when prompted.
-4. Generate/reveal your Demo Key and copy it.
-
-> **Note:** The Maps Demo Key has daily reset limits, is not intended for production usage, and covers Maps JavaScript API and Places API (New). For full Elevation API support and production deployments, use Option B.
-
-#### Option B: Production Google Cloud API Key
-1. Create or select a project in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
+1. Create an API key in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
 2. Enable **Maps JavaScript API**, **Places API (New)**, and **Elevation API**.
-3. Restrict your key by **HTTP referrer** and **API restrictions** following the [API Security Best Practices guide](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
+3. Restrict the key by **HTTP referrer** and **API target** following [Google Maps API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
-### 2. Configure `.env`
+## Setup & Verification
 
 ```bash
 cp .env.example .env
-# Edit .env and set GOOGLE_MAPS_API_KEY=<your_key>
-```
+# Edit .env and set GOOGLE_MAPS_API_KEY=<your_api_key>
 
-### 3. Install, Typecheck, Build & Serve
-
-```bash
 npm install --no-audit --no-fund
 npx tsc --noEmit && node --check serve-dist.mjs
 npm run build
@@ -78,28 +45,72 @@ node serve-dist.mjs --host 127.0.0.1 --port 4200
 
 Then open `http://127.0.0.1:4200` in your browser.
 
----
+For local hot-reload development, ensure `/env-config.js` is available or run the production build via `serve-dist.mjs` which dynamically injects `GOOGLE_MAPS_API_KEY` from `.env` at runtime without hardcoding credentials in `src/`.
 
-## Documentation & Terms
+## Architecture Summary
 
-- [Maps JavaScript API Documentation](https://developers.google.com/maps/documentation/javascript?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) Documentation](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Elevation API Documentation](https://developers.google.com/maps/documentation/elevation/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Terra Draw with Google Maps](https://developers.google.com/maps/documentation/javascript/examples/map-drawing-terradraw?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
+- **Runtime Bootstrap ([`src/app/services/google-maps-loader.service.ts`](src/app/services/google-maps-loader.service.ts)):** Reads `window.__ENV__.GOOGLE_MAPS_API_KEY` served by [`serve-dist.mjs`](serve-dist.mjs) and initializes `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) for `core`, `maps`, `marker`, `places`, and `elevation` before mounting `<google-map>`.
+- **Map & Layers ([`src/app/app.component.ts`](src/app/app.component.ts)):** Mounts Angular's `<google-map>` with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`, attaches a dedicated `google.maps.Data` layer for NYC infrastructure district polygons, mounts deck.gl `GoogleMapsOverlay` (`ScatterplotLayer` / `HexagonLayer`) after verifying WebGL2 availability, and initializes `TerraDraw` (`TerraDrawGoogleMapsAdapter` with `isolatedData: true`) for interactive polygon study-zone filtering.
+- **Places & Elevation Services ([`src/app/services/gis-api.service.ts`](src/app/services/gis-api.service.ts)):** Queries live NYC civic transit hubs with `Place.searchByText` (rendered via `<map-advanced-marker>`) and samples terrain elevation profiles via `ElevationService.getElevationForLocations`.
 
----
+### Core Implementation Snippet
 
-## Other Stack Implementations
+```typescript
+// Dynamic Maps JS v2 initialization + deck.gl GoogleMapsOverlay + Terra Draw
+setOptions({ key: apiKey, v: 'weekly', language: 'en', region: 'US' });
+await Promise.all([
+  importLibrary('core'),
+  importLibrary('maps'),
+  importLibrary('marker'),
+  importLibrary('places'),
+  importLibrary('elevation'),
+]);
+
+const mapOptions: google.maps.MapOptions = {
+  mapId: 'DEMO_MAP_ID',
+  internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
+};
+
+const draw = new TerraDraw({
+  adapter: new TerraDrawGoogleMapsAdapter({
+    map,
+    lib: google.maps,
+    coordinatePrecision: 9,
+    isolatedData: true,
+  }),
+  modes: [new TerraDrawPolygonMode({ editable: true }), new TerraDrawSelectMode(...)],
+});
+draw.start();
+```
+
+## Key Implementation Files
+
+- [`src/app/app.component.ts`](src/app/app.component.ts) — Root GIS workbench orchestrating `<google-map>`, GeoJSON districts, deck.gl `GoogleMapsOverlay`, Terra Draw, and `<map-advanced-marker>`
+- [`src/app/components/workbench-header.component.ts`](src/app/components/workbench-header.component.ts) — Top bar with basemap switcher, layer toggles, and autocomplete jumper
+- [`src/app/components/place-autocomplete-jumper.component.ts`](src/app/components/place-autocomplete-jumper.component.ts) — `PlaceAutocompleteElement` (`gmp-select`) location jumper
+- [`src/app/components/analytics-sidebar.component.ts`](src/app/components/analytics-sidebar.component.ts) — Zone KPIs, Elevation API inspector, District selector, and Live Places panel
+- [`src/app/services/google-maps-loader.service.ts`](src/app/services/google-maps-loader.service.ts) — `@googlemaps/js-api-loader` v2 bootstrap service
+- [`src/app/services/gis-api.service.ts`](src/app/services/gis-api.service.ts) — `Place.searchByText` & `ElevationService` client integration
+- [`src/app/data/nyc-spatial-data.ts`](src/app/data/nyc-spatial-data.ts) — NYC district GeoJSON polygons, 2,400 sensor points, point-in-polygon & area math
+- [`src/app/utils/webgl-check.ts`](src/app/utils/webgl-check.ts) — Safe WebGL2 capability probe for headless environments
+- [`serve-dist.mjs`](serve-dist.mjs) — Loopback-only (`127.0.0.1`) static server with runtime `/env-config.js` injection
+
+## Other Standalone Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/) *(current implementation)*
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Compliance & Licensing
+
+- **Terms of Service:** Usage of Google Maps Platform APIs and generated code is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), including applicable regional terms and [Prohibited Territories](https://cloud.google.com/maps-platform/terms/maps-prohibited-territories?utm_campaign=gmp_git_agentsamples_v1.0.0). Usage in production incurs billing charges on your Google Cloud account.
+- **License Scope:** Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only Google-sourced snippets, not the full application output; review and test thoroughly for security and Terms of Service compliance before production deployment.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

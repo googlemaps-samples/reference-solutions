@@ -1,88 +1,90 @@
-export interface LatLngLiteral {
-  lat: number;
-  lng: number;
-}
-
 export type HazardType =
   | 'Flash Flooding'
   | 'Storm Surge'
-  | 'Downed Power Line'
-  | 'Roadway Obstruction'
-  | 'King Tide Overflow';
+  | 'Drainage Overflow'
+  | 'Road Obstruction'
+  | 'Downed Power Line';
 
-export interface HazardIncident {
+export interface HeatmapPoint {
   id: string;
   lat: number;
   lng: number;
   weight: number;
   type: HazardType;
-  address: string;
-  elevationMeters: number | null;
-  windSummary: string;
-  precipitationSummary: string;
-  reportedAt: string;
+  address?: string;
+  elevationMeters?: number | null;
   notes?: string;
-  isUserSubmitted?: boolean;
+  timestamp: string;
+  isUserReported?: boolean;
 }
 
-export interface FloodZonePolygon {
+export interface FloodZone {
   id: string;
   name: string;
-  severity: 'HIGH' | 'MODERATE';
-  advisory: string;
-  strokeColor: string;
+  severity: 'critical' | 'elevated';
+  description: string;
+  path: google.maps.LatLngLiteral[];
   fillColor: string;
-  paths: LatLngLiteral[];
+  strokeColor: string;
+}
+
+export interface WeatherReadout {
+  conditionText: string;
+  conditionType: string;
+  temperatureF: number | null;
+  windSpeedMph: number | null;
+  windGustMph: number | null;
+  windCardinal: string;
+  precipProbability: number | null;
+  precipQpfInches: number | null;
+  thunderstormProbability: number | null;
+  relativeHumidity: number | null;
+  source: 'live' | 'unavailable';
+  errorMessage?: string;
+}
+
+export interface IncidentDraft {
+  lat: number;
+  lng: number;
+  address: string;
+  elevationMeters: number | null;
+  weather: WeatherReadout | null;
+  hazardType: HazardType;
+  notes: string;
+  enriching: boolean;
 }
 
 export interface EmergencyShelter {
   id: string;
   name: string;
   address: string;
-  location: LatLngLiteral;
+  location: google.maps.LatLngLiteral;
   types: string[];
-  rating?: number;
-  userRatingCount?: number;
-  businessStatus?: string;
-  distanceMeters?: number;
-}
-
-export interface WeatherSnapshot {
-  conditionText: string;
-  temperatureC: number | null;
-  windSpeedKmh: number | null;
-  windGustKmh: number | null;
-  windDirection: string;
-  precipProbability: number | null;
-  precipQpfMm: number | null;
-  humidity: number | null;
-  error?: string;
-}
-
-export interface IncidentDraft {
-  location: LatLngLiteral;
-  address: string;
-  elevationMeters: number | null;
-  weather: WeatherSnapshot | null;
-  isLoadingEnrichment: boolean;
-}
-
-export interface RouteStepSummary {
-  instruction: string;
-  distanceText: string;
+  rating: number | null;
+  userRatingCount: number | null;
+  businessStatus: string | null;
+  category: 'hospital' | 'community_center';
 }
 
 export interface EvacuationRouteSummary {
-  origin: LatLngLiteral;
+  origin: google.maps.LatLngLiteral;
   originLabel: string;
-  destination: EmergencyShelter;
-  durationText: string;
+  shelter: EmergencyShelter;
+  path: google.maps.LatLngLiteral[];
   distanceText: string;
+  durationText: string;
   distanceMeters: number;
-  durationSeconds: number;
-  path: LatLngLiteral[];
-  avoidsFloodZones: boolean;
-  bypassedZoneNames: string[];
-  crossesFloodZone: boolean;
-  steps: RouteStepSummary[];
+  durationMillis: number;
+  avoidFloodEnabled: boolean;
+  bypassedFloodZones: boolean;
+  intersectsFloodZone: boolean;
+  intersectingZoneNames: string[];
+  viaWaypointUsed: google.maps.LatLngLiteral | null;
+}
+
+export interface ActiveInfoWindowData {
+  title: string;
+  subtitle: string;
+  detailLines: string[];
+  badge?: string;
 }

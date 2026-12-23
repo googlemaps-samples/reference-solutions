@@ -1,459 +1,1017 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
 	import {
-		WORKPLACE_PRESETS,
-		formatDistance,
+		SF_WORKPLACE_PRESETS,
+		formatDistanceShort,
+		formatNumber,
 		formatPriceFull
-	} from '$lib/data/properties';
-	import { isApiKeyConfigured, loadGmpLibraries } from '$lib/maps/loader';
+	} from '#lib/data/sfProperties';
+	import type { LoadedGmpLibraries } from '#lib/maps/gmpLoader';
 	import {
-		calculateWorkplaceCommute,
+		computeWorkplaceCommute,
 		fetchNearbyAmenities,
-		resolveWorkplaceQuery
-	} from '$lib/maps/services';
+		resolveWorkplaceLocation
+	} from '#lib/maps/placesAndRoutes';
 	import type {
 		AmenityCategory,
-		CommuteResult,
-		LatLngLiteral,
+		CommuteSummary,
 		NearbyAmenity,
 		PropertyListing
-	} from '$lib/types';
+	} from '#lib/types/realEstate';
 
 	interface Props {
 		property: PropertyListing;
+		libs: LoadedGmpLibraries | null;
+		mapInstance: google.maps.Map | null;
 		onClose: () => void;
-		onFocusAmenity: (amenity: NearbyAmenity) => void;
-		onCommuteComputed: (result: CommuteResult | null) => void;
+		onCommuteComputed: (summary: CommuteSummary | null) => void;
 	}
 
-	let { property, onClose, onFocusAmenity, onCommuteComputed }: Props = $props();
+	let { property, libs, mapInstance, onClose, onCommuteComputed }: Props = $props();
 
-	let streetViewEl: HTMLDivElement | undefined = $state();
-	let streetViewStatus = $state<'loading' | 'ready' | 'unavailable' | 'no-key'>('loading');
+	let streetViewHost: HTMLDivElement | undefined = $state();
 	let panorama: google.maps.StreetViewPanorama | null = null;
-	let streetViewService: google.maps.StreetViewService | null = null;
-	let mapsReady = $state(false);
+	let streetViewStatus = $state<'loading' | 'ready' | 'unavailable' | 'no-key'>('loading');
 
-	let activeAmenityTab: AmenityCategory = $state('all');
 	let amenities = $state<NearbyAmenity[]>([]);
 	let amenitiesLoading = $state(false);
 	let amenitiesError = $state<string | null>(null);
+	let activeAmenityTab = $state<AmenityCategory>('all');
 
-	let workplaceQuery = $state('415 Mission St, San Francisco, CA');
+	let workplaceQuery = $state('Salesforce Tower, San Francisco, CA');
+	let workplaceSuggestions = $state<Array<{ label: string; prediction: google.maps.places.PlacePrediction }>>([]);
+	let selectedDestination = $state<{ label: string; lat: number; lng: number } | null>(null);
+	let sessionToken: google.maps.places.AutocompleteSessionToken | null = null;
 	let commuteLoading = $state(false);
 	let commuteError = $state<string | null>(null);
-	let commuteResult = $state<CommuteResult | null>(null);
-
-	let lastLoadedPropertyId = '';
+	let commuteSummary = $state<CommuteSummary | null>(null);
 
 	const filteredAmenities = $derived.by(() => {
 		if (activeAmenityTab === 'all') return amenities;
 		return amenities.filter((item) => item.category === activeAmenityTab);
 	});
 
-	const categoryCounts = $derived.by(() => ({
+	const categoryCounts = $derived({
 		all: amenities.length,
 		schools: amenities.filter((a) => a.category === 'schools').length,
 		groceries: amenities.filter((a) => a.category === 'groceries').length,
 		transit: amenities.filter((a) => a.category === 'transit').length
-	}));
+	});
 
-	async function initStreetViewForProperty(target: PropertyListing) {
-		if (!isApiKeyConfigured()) {
+	// Street View Panorama initialization & updates
+	$effect(() => {
+		const targetLat = property.lat;
+		const targetLng = property.lng;
+		const host = streetViewHost;
+
+		if (!libs) {
 			streetViewStatus = 'no-key';
 			return;
 		}
-		if (!streetViewEl) return;
+		if (!host) return;
 
 		streetViewStatus = 'loading';
-		try {
-			const { streetView } = await loadGmpLibraries();
-			if (!streetViewEl) return;
+		const position = { lat: targetLat, lng: targetLng };
 
-			if (!streetViewService) {
-				streetViewService = new streetView.StreetViewService();
-			}
-
-			const pos = { lat: target.lat, lng: target.lng };
-			const response = await streetViewService.getPanorama({
-				location: pos,
-				radius: 120,
-				preference: google.maps.StreetViewPreference.NEAREST
+		if (!panorama) {
+			panorama = new libs.streetView.StreetViewPanorama(host, {
+				position,
+				pov: { heading: 34, pitch: 5 },
+				zoom: 1,
+				addressControl: true,
+				linksControl: true,
+				panControl: true,
+				enableCloseButton: false,
+				visible: true
 			});
 
-			const panoLocation = response.data.location?.latLng || pos;
-			if (!panorama) {
-				panorama = new streetView.StreetViewPanorama(streetViewEl, {
-					position: panoLocation,
-					pov: {
-						heading: target.streetViewHeading,
-						pitch: target.streetViewPitch
-					},
-					zoom: 1,
-					addressControl: false,
-					fullscreenControl: true,
-					motionTracking: false
-				});
-			} else {
-				panorama.setPosition(panoLocation);
-				panorama.setPov({
-					heading: target.streetViewHeading,
-					pitch: target.streetViewPitch
-				});
-			}
-			streetViewStatus = 'ready';
-		} catch {
-			streetViewStatus = 'unavailable';
-		}
-	}
+			panorama.addListener('status_changed', () => {
+				if (!panorama) return;
+				const status = panorama.getStatus();
+				streetViewStatus = status === 'OK' ? 'ready' : 'unavailable';
+			});
 
-	async function loadAmenitiesForProperty(target: PropertyListing) {
-		if (!isApiKeyConfigured()) {
+			if (mapInstance) {
+				mapInstance.setStreetView(panorama);
+			}
+		} else {
+			panorama.setPosition(position);
+			panorama.setVisible(true);
+		}
+	});
+
+	// Clean up panorama on unmount
+	$effect(() => {
+		return () => {
+			if (mapInstance) {
+				mapInstance.setStreetView(null);
+			}
+			panorama = null;
+		};
+	});
+
+	// Fetch live 5km nearby amenities whenever selected property changes
+	$effect(() => {
+		const currentProp = property;
+		if (!libs) {
 			amenities = [];
-			amenitiesError = 'Add PUBLIC_GOOGLE_MAPS_API_KEY to load live 5km Places API (New) amenities.';
+			amenitiesError = null;
 			return;
 		}
 
+		let cancelled = false;
 		amenitiesLoading = true;
 		amenitiesError = null;
+
+		fetchNearbyAmenities({ lat: currentProp.lat, lng: currentProp.lng }, libs)
+			.then((items) => {
+				if (cancelled) return;
+				amenities = items;
+			})
+			.catch((err) => {
+				if (cancelled) return;
+				amenitiesError = err instanceof Error ? err.message : 'Unable to load nearby amenities.';
+				amenities = [];
+			})
+			.finally(() => {
+				if (!cancelled) amenitiesLoading = false;
+			});
+
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	// Reset commute result when switching property (unless user re-calculates)
+	$effect(() => {
+		const _propId = property.id;
+		commuteSummary = null;
+		commuteError = null;
+		onCommuteComputed(null);
+	});
+
+	let suggestionTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function handleWorkplaceInput(e: Event) {
+		const value = (e.currentTarget as HTMLInputElement).value;
+		workplaceQuery = value;
+		selectedDestination = null;
+
+		if (!libs) return;
+		if (suggestionTimer) clearTimeout(suggestionTimer);
+
+		if (value.trim().length < 3) {
+			workplaceSuggestions = [];
+			return;
+		}
+
+		suggestionTimer = setTimeout(async () => {
+			if (!libs) return;
+			try {
+				if (!sessionToken) {
+					sessionToken = new libs.places.AutocompleteSessionToken();
+				}
+				const { suggestions } = await libs.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+					input: value.trim(),
+					sessionToken,
+					includedRegionCodes: ['us'],
+					locationBias: {
+						center: { lat: 37.7749, lng: -122.4194 },
+						radius: 30000
+					}
+				});
+
+				workplaceSuggestions = suggestions
+					.map((s) => s.placePrediction)
+					.filter((p): p is google.maps.places.PlacePrediction => Boolean(p))
+					.slice(0, 5)
+					.map((prediction) => ({
+						label: prediction.text.text,
+						prediction
+					}));
+			} catch {
+				workplaceSuggestions = [];
+			}
+		}, 220);
+	}
+
+	async function pickSuggestion(item: {
+		label: string;
+		prediction: google.maps.places.PlacePrediction;
+	}) {
+		workplaceQuery = item.label;
+		workplaceSuggestions = [];
 		try {
-			const results = await fetchNearbyAmenities({ lat: target.lat, lng: target.lng }, 5000);
-			if (property.id === target.id) {
-				amenities = results;
+			const place = item.prediction.toPlace();
+			await place.fetchFields({
+				fields: ['displayName', 'formattedAddress', 'location']
+			});
+			sessionToken = null;
+			if (place.location) {
+				selectedDestination = {
+					label: place.displayName || place.formattedAddress || item.label,
+					lat: place.location.lat(),
+					lng: place.location.lng()
+				};
 			}
-		} catch (err) {
-			if (property.id === target.id) {
-				amenitiesError =
-					err instanceof Error ? err.message : 'Unable to fetch nearby places right now.';
-			}
-		} finally {
-			if (property.id === target.id) {
-				amenitiesLoading = false;
-			}
+		} catch {
+			selectedDestination = null;
 		}
 	}
 
-	async function runCommuteCalculation(presetLocation?: LatLngLiteral, presetLabel?: string) {
-		if (!isApiKeyConfigured()) {
-			commuteError = 'Add PUBLIC_GOOGLE_MAPS_API_KEY to compute live Driving & Transit ETAs.';
+	async function handleCalculateCommute(e?: SubmitEvent) {
+		e?.preventDefault();
+		workplaceSuggestions = [];
+		commuteError = null;
+
+		if (!libs) {
+			commuteError = 'Configure PUBLIC_GOOGLE_MAPS_API_KEY in .env to compute live Routes API ETAs.';
 			return;
 		}
-		const query = (presetLabel || workplaceQuery).trim();
+
+		const query = workplaceQuery.trim();
 		if (!query) {
-			commuteError = 'Enter a workplace address or select a preset destination.';
+			commuteError = 'Enter a workplace address or landmark.';
 			return;
 		}
 
 		commuteLoading = true;
-		commuteError = null;
 		try {
-			const resolved = presetLocation
-				? { label: query, location: presetLocation }
-				: await resolveWorkplaceQuery(query);
+			let dest = selectedDestination;
+			if (!dest) {
+				const resolved = await resolveWorkplaceLocation(query, libs);
+				if (!resolved) {
+					commuteError = 'Could not locate that workplace. Try adding "San Francisco, CA".';
+					return;
+				}
+				dest = {
+					label: resolved.label,
+					lat: resolved.point.lat,
+					lng: resolved.point.lng
+				};
+			}
 
-			const result = await calculateWorkplaceCommute(
+			const summary = await computeWorkplaceCommute(
 				{ lat: property.lat, lng: property.lng },
-				resolved.location,
-				resolved.label
+				property.address,
+				{ lat: dest.lat, lng: dest.lng },
+				dest.label,
+				libs
 			);
-
-			commuteResult = result;
-			onCommuteComputed(result);
+			commuteSummary = summary;
+			onCommuteComputed(summary);
 		} catch (err) {
-			commuteError =
-				err instanceof Error ? err.message : 'Unable to calculate commute right now.';
-			commuteResult = null;
-			onCommuteComputed(null);
+			commuteError = err instanceof Error ? err.message : 'Unable to calculate commute.';
 		} finally {
 			commuteLoading = false;
 		}
 	}
 
-	function handleCommuteSubmit(e: Event) {
-		e.preventDefault();
-		runCommuteCalculation();
+	function applyPreset(query: string) {
+		workplaceQuery = query;
+		selectedDestination = null;
+		workplaceSuggestions = [];
+		void handleCalculateCommute();
 	}
-
-	function selectPreset(preset: (typeof WORKPLACE_PRESETS)[number]) {
-		workplaceQuery = preset.address;
-		runCommuteCalculation({ lat: preset.lat, lng: preset.lng }, preset.label);
-	}
-
-	onMount(() => {
-		mapsReady = true;
-	});
-
-	$effect(() => {
-		if (!mapsReady) return;
-		const currentProp = property;
-		if (currentProp.id !== lastLoadedPropertyId) {
-			lastLoadedPropertyId = currentProp.id;
-			commuteResult = null;
-			commuteError = null;
-			onCommuteComputed(null);
-			initStreetViewForProperty(currentProp);
-			loadAmenitiesForProperty(currentProp);
-		}
-	});
-
-	onDestroy(() => {
-		panorama = null;
-		streetViewService = null;
-	});
 </script>
 
-<section
-	class="detail-panel"
-	id="listing-detail-panel"
-	data-testid="listing-detail-panel"
-	aria-label="Selected Listing Details"
->
-	<div class="detail-top-bar">
+<section id="listing-detail-panel" data-testid="listing-detail-panel" class="detail-panel">
+	<div class="detail-sticky-header">
 		<button type="button" class="back-btn" onclick={onClose}>
-			← Back to all listings
+			← All Listings
 		</button>
-		<span class="parcel-pill">Parcel {property.parcel.apn}</span>
+		<span class="parcel-badge">Parcel APN {property.apn}</span>
 	</div>
 
-	<div class="detail-header">
-		<div class="detail-price-row">
-			<h2 class="detail-price">{formatPriceFull(property.price)}</h2>
-			<span class="detail-type-badge">{property.propertyType}</span>
+	<div class="detail-hero">
+		<div class="hero-price-row">
+			<h2 class="hero-price">{formatPriceFull(property.price)}</h2>
+			<span class="type-tag">{property.propertyType}</span>
 		</div>
-		<p class="detail-address">
+		<p class="hero-address">
 			{property.address}, {property.neighborhood} · {property.city}, {property.state} {property.zip}
 		</p>
-		<div class="detail-metrics">
+		<div class="hero-specs">
 			<span><strong>{property.beds}</strong> Beds</span>
+			<span>·</span>
 			<span><strong>{property.baths}</strong> Baths</span>
-			<span><strong>{property.sqft.toLocaleString()}</strong> Sq Ft</span>
-			<span><strong>{property.parcel.lotSqFt.toLocaleString()}</strong> Lot Sq Ft</span>
+			<span>·</span>
+			<span><strong>{formatNumber(property.sqft)}</strong> Sq Ft</span>
+			<span>·</span>
+			<span><strong>${formatNumber(Math.round(property.price / property.sqft))}</strong>/sqft</span>
 		</div>
-		<p class="detail-desc">{property.description}</p>
+		<p class="hero-desc">{property.description}</p>
 	</div>
 
-	<div class="detail-section">
-		<div class="section-heading">
-			<h3>Cadastral Parcel & Lot Geometry</h3>
-			<span class="section-tag">Outlined on map</span>
-		</div>
+	<div class="section-block">
+		<h3 class="section-title">Cadastral Parcel &amp; Lot Metadata</h3>
 		<div class="parcel-grid">
 			<div class="parcel-cell">
 				<span class="cell-label">Assessor APN</span>
-				<span class="cell-value">{property.parcel.apn}</span>
+				<span class="cell-value">{property.apn}</span>
 			</div>
 			<div class="parcel-cell">
 				<span class="cell-label">Lot Area</span>
-				<span class="cell-value">{property.parcel.lotSqFt.toLocaleString()} sq ft</span>
+				<span class="cell-value">{formatNumber(property.lotSqFt)} sq ft</span>
 			</div>
 			<div class="parcel-cell">
-				<span class="cell-label">Dimensions</span>
-				<span class="cell-value">{property.parcel.lotDimensions}</span>
+				<span class="cell-label">Zoning Code</span>
+				<span class="cell-value">{property.zoning}</span>
 			</div>
 			<div class="parcel-cell">
-				<span class="cell-label">Zoning / Built</span>
-				<span class="cell-value">{property.parcel.zoning.split(' ')[0]} · {property.parcel.yearBuilt}</span>
+				<span class="cell-label">Year Built</span>
+				<span class="cell-value">{property.yearBuilt}</span>
+			</div>
+			<div class="parcel-cell">
+				<span class="cell-label">Est. Property Tax</span>
+				<span class="cell-value">${formatNumber(property.propertyTaxAnnual)}/yr</span>
+			</div>
+			<div class="parcel-cell">
+				<span class="cell-label">HOA Dues</span>
+				<span class="cell-value">
+					{property.hoaMonthly ? `$${formatNumber(property.hoaMonthly)}/mo` : 'None'}
+				</span>
 			</div>
 		</div>
 	</div>
 
-	<div class="detail-section">
-		<div class="section-heading">
-			<h3>Street View Neighborhood Preview</h3>
-			<span class="section-tag">360° Interactive</span>
+	<div class="section-block">
+		<div class="section-header-row">
+			<h3 class="section-title">Street View Neighborhood Preview</h3>
+			<span class="section-meta">{property.lat.toFixed(4)}, {property.lng.toFixed(4)}</span>
 		</div>
-		<div class="street-view-wrap">
+		<div class="street-view-wrapper">
 			<div
-				class="street-view-container"
 				id="street-view-container"
 				data-testid="street-view-container"
-				bind:this={streetViewEl}
+				bind:this={streetViewHost}
+				class="street-view-box"
 			></div>
-			{#if streetViewStatus !== 'ready'}
-				<div class="street-view-fallback">
-					{#if streetViewStatus === 'loading'}
-						<span>Loading Street View panorama…</span>
-					{:else if streetViewStatus === 'no-key'}
-						<span>Set <code>PUBLIC_GOOGLE_MAPS_API_KEY</code> to preview live Street View imagery.</span>
-					{:else}
-						<span>Street View panorama unavailable for this exact parcel coordinate.</span>
-					{/if}
+			{#if streetViewStatus === 'no-key'}
+				<div class="sv-overlay">
+					<strong>Street View Preview</strong>
+					<span>Add <code>PUBLIC_GOOGLE_MAPS_API_KEY</code> in <code>.env</code> to load interactive imagery.</span>
+				</div>
+			{:else if streetViewStatus === 'unavailable'}
+				<div class="sv-overlay">
+					<strong>Street View Imagery Unavailable</strong>
+					<span>No street-level panorama found right at this parcel coordinate.</span>
 				</div>
 			{/if}
 		</div>
 	</div>
 
 	<div
-		class="detail-section"
 		id="nearby-amenities-panel"
 		data-testid="nearby-amenities-panel"
+		class="section-block"
 	>
-		<div class="section-heading">
-			<h3>Nearby Amenities (5 km)</h3>
-			<span class="section-tag">Places API (New)</span>
+		<div class="section-header-row">
+			<h3 class="section-title">Nearby Amenities (5 km)</h3>
+			<span class="section-meta">Places API (New)</span>
 		</div>
 
-		<div class="amenity-tabs" role="tablist" aria-label="Nearby amenity categories">
+		<div class="amenity-tabs" role="tablist" aria-label="Amenity Categories">
 			<button
 				type="button"
-				role="tab"
 				id="amenity-tab-all"
 				data-testid="amenity-tab-all"
-				class="amenity-tab"
-				class:active={activeAmenityTab === 'all'}
-				aria-selected={activeAmenityTab === 'all'}
+				class={['tab-btn', activeAmenityTab === 'all' && 'active']}
 				onclick={() => (activeAmenityTab = 'all')}
 			>
 				All ({categoryCounts.all})
 			</button>
 			<button
 				type="button"
-				role="tab"
 				id="amenity-tab-schools"
 				data-testid="amenity-tab-schools"
-				class="amenity-tab"
-				class:active={activeAmenityTab === 'schools'}
-				aria-selected={activeAmenityTab === 'schools'}
+				class={['tab-btn', activeAmenityTab === 'schools' && 'active']}
 				onclick={() => (activeAmenityTab = 'schools')}
 			>
 				Schools ({categoryCounts.schools})
 			</button>
 			<button
 				type="button"
-				role="tab"
 				id="amenity-tab-groceries"
 				data-testid="amenity-tab-groceries"
-				class="amenity-tab"
-				class:active={activeAmenityTab === 'groceries'}
-				aria-selected={activeAmenityTab === 'groceries'}
+				class={['tab-btn', activeAmenityTab === 'groceries' && 'active']}
 				onclick={() => (activeAmenityTab = 'groceries')}
 			>
 				Groceries ({categoryCounts.groceries})
 			</button>
 			<button
 				type="button"
-				role="tab"
 				id="amenity-tab-transit"
 				data-testid="amenity-tab-transit"
-				class="amenity-tab"
-				class:active={activeAmenityTab === 'transit'}
-				aria-selected={activeAmenityTab === 'transit'}
+				class={['tab-btn', activeAmenityTab === 'transit' && 'active']}
 				onclick={() => (activeAmenityTab = 'transit')}
 			>
 				Transit ({categoryCounts.transit})
 			</button>
 		</div>
 
-		<div
-			class="amenities-list"
-			id="nearby-amenities-list"
-			data-testid="nearby-amenities-list"
-		>
-			{#if amenitiesLoading}
-				<div class="amenity-state">Discovering nearby schools, groceries & transit within 5 km…</div>
+		<div id="nearby-amenities-list" data-testid="nearby-amenities-list" class="amenities-list">
+			{#if !libs}
+				<p class="muted-note">
+					Configure <code>PUBLIC_GOOGLE_MAPS_API_KEY</code> to discover live schools, groceries, and transit stations within 5 km.
+				</p>
+			{:else if amenitiesLoading}
+				<p class="muted-note">Searching within 5 km via Places API (New)...</p>
 			{:else if amenitiesError}
-				<div class="amenity-state amenity-warning">{amenitiesError}</div>
+				<p class="error-note">{amenitiesError}</p>
 			{:else if filteredAmenities.length === 0}
-				<div class="amenity-state">No places found in this category within 5 km.</div>
+				<p class="muted-note">No places returned in this category within 5 km.</p>
 			{:else}
 				{#each filteredAmenities as item (item.id)}
-					<button
-						type="button"
-						class="amenity-row"
-						onclick={() => onFocusAmenity(item)}
-					>
-						<div class="amenity-info">
+					<div class="amenity-row">
+						<div class="amenity-main">
 							<div class="amenity-name">{item.name}</div>
-							<div class="amenity-sub">{item.address}</div>
+							<div class="amenity-sub">
+								<span class="amenity-cat-badge cat-{item.category}">{item.category}</span>
+								<span>{item.primaryType}</span>
+								{#if item.rating !== null}
+									<span>· ★ {item.rating.toFixed(1)}{item.userRatingCount ? ` (${item.userRatingCount})` : ''}</span>
+								{/if}
+							</div>
 						</div>
-						<div class="amenity-meta">
-							<span class="amenity-cat cat-{item.category}">{item.category}</span>
-							<span class="amenity-dist">{formatDistance(item.distanceMeters)}</span>
-							{#if typeof item.rating === 'number'}
-								<span class="amenity-rating">★ {item.rating.toFixed(1)} ({item.userRatingCount ?? 0})</span>
+						<div class="amenity-right">
+							<span class="amenity-dist">{formatDistanceShort(item.distanceMeters)}</span>
+							{#if item.googleMapsUri}
+								<a
+									href={item.googleMapsUri}
+									target="_blank"
+									rel="noopener noreferrer"
+									class="maps-link"
+								>
+									Maps ↗
+								</a>
 							{/if}
 						</div>
-					</button>
+					</div>
 				{/each}
 			{/if}
 		</div>
 	</div>
 
 	<div
-		class="detail-section"
 		id="commute-calculator-panel"
 		data-testid="commute-calculator-panel"
+		class="section-block"
 	>
-		<div class="section-heading">
-			<h3>Workplace Commute Calculator</h3>
-			<span class="section-tag">Routes Matrix API</span>
+		<div class="section-header-row">
+			<h3 class="section-title">Workplace Commute Calculator</h3>
+			<span class="section-meta">Routes API</span>
 		</div>
 
-		<form class="commute-form" onsubmit={handleCommuteSubmit}>
-			<input
-				type="text"
-				id="workplace-input"
-				data-testid="workplace-input"
-				class="workplace-input"
-				bind:value={workplaceQuery}
-				placeholder="Enter workplace address or landmark…"
-				aria-label="Workplace destination address"
-			/>
-			<button
-				type="submit"
-				id="calculate-commute-btn"
-				data-testid="calculate-commute-btn"
-				class="commute-submit-btn"
-				disabled={commuteLoading}
-			>
-				{commuteLoading ? 'Calculating…' : 'Calculate'}
-			</button>
-		</form>
-
 		<div class="preset-chips">
-			{#each WORKPLACE_PRESETS as preset}
+			{#each SF_WORKPLACE_PRESETS as preset}
 				<button
 					type="button"
 					class="preset-chip"
-					onclick={() => selectPreset(preset)}
+					onclick={() => applyPreset(preset.query)}
 				>
-					{preset.label.split(' (')[0]}
+					{preset.label}
 				</button>
 			{/each}
 		</div>
 
+		<form class="commute-form" onsubmit={handleCalculateCommute}>
+			<div class="workplace-input-wrap">
+				<label class="sr-only" for="workplace-input">Workplace Destination</label>
+				<input
+					id="workplace-input"
+					data-testid="workplace-input"
+					type="text"
+					class="workplace-input"
+					value={workplaceQuery}
+					oninput={handleWorkplaceInput}
+					placeholder="Enter workplace address or office..."
+					autocomplete="off"
+				/>
+				{#if workplaceSuggestions.length > 0}
+					<ul class="suggestions-dropdown" role="listbox">
+						{#each workplaceSuggestions as suggestion}
+							<li>
+								<button
+									type="button"
+									class="suggestion-item"
+									onclick={() => pickSuggestion(suggestion)}
+								>
+									{suggestion.label}
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+
+			<button
+				type="submit"
+				id="calculate-commute-btn"
+				data-testid="calculate-commute-btn"
+				class="commute-btn"
+				disabled={commuteLoading}
+			>
+				{commuteLoading ? 'Calculating...' : 'Calculate'}
+			</button>
+		</form>
+
 		{#if commuteError}
-			<div class="commute-error">{commuteError}</div>
+			<p class="error-note">{commuteError}</p>
 		{/if}
 
-		<div class="commute-results-grid">
-			<div
-				class="commute-eta-card"
-				id="commute-drive-eta"
-				data-testid="commute-drive-eta"
-			>
-				<span class="eta-mode">Driving (Live Traffic)</span>
+		<div class="eta-grid">
+			<div id="commute-drive-eta" data-testid="commute-drive-eta" class="eta-card">
+				<span class="eta-mode">Driving (Traffic-Aware)</span>
 				<strong class="eta-duration">
-					{commuteResult?.driving?.durationText ?? '—'}
+					{commuteSummary ? commuteSummary.driving.durationText : '—'}
 				</strong>
 				<span class="eta-distance">
-					{commuteResult?.driving?.distanceText ?? 'Enter workplace & calculate'}
+					{commuteSummary ? commuteSummary.driving.distanceText : 'Enter destination & calculate'}
 				</span>
 			</div>
 
-			<div
-				class="commute-eta-card"
-				id="commute-transit-eta"
-				data-testid="commute-transit-eta"
-			>
+			<div id="commute-transit-eta" data-testid="commute-transit-eta" class="eta-card">
 				<span class="eta-mode">Public Transit</span>
 				<strong class="eta-duration">
-					{commuteResult?.transit?.durationText ?? '—'}
+					{commuteSummary ? commuteSummary.transit.durationText : '—'}
 				</strong>
 				<span class="eta-distance">
-					{commuteResult?.transit?.distanceText ?? 'BART / Muni route matrix'}
+					{commuteSummary ? commuteSummary.transit.distanceText : 'Muni / BART / Caltrain'}
 				</span>
 			</div>
 		</div>
 	</div>
 </section>
+
+<style>
+	.detail-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		padding-bottom: 24px;
+	}
+
+	.detail-sticky-header {
+		position: sticky;
+		top: 0;
+		z-index: 5;
+		background: #f8fafc;
+		padding: 10px 0 8px;
+		border-bottom: 1px solid #e2e8f0;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.back-btn {
+		border: 1px solid #cbd5e1;
+		background: #ffffff;
+		color: #0f172a;
+		font-size: 12.5px;
+		font-weight: 600;
+		padding: 6px 11px;
+		border-radius: 8px;
+		cursor: pointer;
+	}
+
+	.back-btn:hover {
+		background: #f1f5f9;
+	}
+
+	.parcel-badge {
+		font-size: 11.5px;
+		font-weight: 700;
+		color: #0f766e;
+		background: #f0fdfa;
+		border: 1px solid #99f6e4;
+		padding: 4px 9px;
+		border-radius: 999px;
+	}
+
+	.detail-hero {
+		background: #ffffff;
+		border: 1px solid #e2e8f0;
+		border-radius: 12px;
+		padding: 14px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.hero-price-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.hero-price {
+		margin: 0;
+		font-size: 22px;
+		font-weight: 800;
+		color: #0f172a;
+		letter-spacing: -0.02em;
+	}
+
+	.type-tag {
+		font-size: 11px;
+		font-weight: 700;
+		background: #e2e8f0;
+		color: #1e293b;
+		padding: 3px 8px;
+		border-radius: 999px;
+	}
+
+	.hero-address {
+		margin: 0;
+		font-size: 13.5px;
+		font-weight: 600;
+		color: #334155;
+	}
+
+	.hero-specs {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		font-size: 13px;
+		color: #475569;
+	}
+
+	.hero-desc {
+		margin: 4px 0 0;
+		font-size: 12.5px;
+		line-height: 1.5;
+		color: #475569;
+	}
+
+	.section-block {
+		background: #ffffff;
+		border: 1px solid #e2e8f0;
+		border-radius: 12px;
+		padding: 14px;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.section-header-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.section-title {
+		margin: 0;
+		font-size: 13.5px;
+		font-weight: 700;
+		color: #0f172a;
+	}
+
+	.section-meta {
+		font-size: 11px;
+		font-weight: 600;
+		color: #64748b;
+	}
+
+	.parcel-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+
+	.parcel-cell {
+		background: #f8fafc;
+		border: 1px solid #e2e8f0;
+		border-radius: 8px;
+		padding: 8px 10px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.cell-label {
+		font-size: 11px;
+		color: #64748b;
+	}
+
+	.cell-value {
+		font-size: 13px;
+		font-weight: 700;
+		color: #0f172a;
+	}
+
+	.street-view-wrapper {
+		position: relative;
+		width: 100%;
+		height: 224px;
+		min-height: 220px;
+		border-radius: 10px;
+		overflow: hidden;
+		background: #0f172a;
+	}
+
+	.street-view-box {
+		width: 100%;
+		height: 100%;
+		min-height: 220px;
+	}
+
+	.sv-overlay {
+		position: absolute;
+		inset: 0;
+		background: rgba(15, 23, 42, 0.82);
+		color: #f8fafc;
+		padding: 16px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		gap: 6px;
+		font-size: 12.5px;
+	}
+
+	.sv-overlay code {
+		background: rgba(255, 255, 255, 0.14);
+		padding: 1px 5px;
+		border-radius: 4px;
+	}
+
+	.amenity-tabs {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.tab-btn {
+		border: 1px solid #cbd5e1;
+		background: #f8fafc;
+		color: #334155;
+		font-size: 11.5px;
+		font-weight: 600;
+		padding: 5px 9px;
+		border-radius: 999px;
+		cursor: pointer;
+	}
+
+	.tab-btn.active {
+		background: #0f766e;
+		border-color: #0f766e;
+		color: #ffffff;
+	}
+
+	.amenities-list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		max-height: 240px;
+		overflow-y: auto;
+	}
+
+	.amenity-row {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 10px;
+		padding: 8px 10px;
+		border-radius: 8px;
+		background: #f8fafc;
+		border: 1px solid #e2e8f0;
+	}
+
+	.amenity-main {
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	.amenity-name {
+		font-size: 12.5px;
+		font-weight: 700;
+		color: #0f172a;
+	}
+
+	.amenity-sub {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 5px;
+		font-size: 11px;
+		color: #64748b;
+	}
+
+	.amenity-cat-badge {
+		text-transform: capitalize;
+		font-weight: 700;
+		padding: 1px 6px;
+		border-radius: 4px;
+	}
+
+	.cat-schools {
+		background: #dbeafe;
+		color: #1e40af;
+	}
+
+	.cat-groceries {
+		background: #dcfce7;
+		color: #166534;
+	}
+
+	.cat-transit {
+		background: #fef3c7;
+		color: #92400e;
+	}
+
+	.amenity-right {
+		flex-shrink: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 3px;
+	}
+
+	.amenity-dist {
+		font-size: 11.5px;
+		font-weight: 700;
+		color: #0f766e;
+	}
+
+	.maps-link {
+		font-size: 11px;
+		font-weight: 600;
+		color: #1d4ed8;
+		text-decoration: none;
+	}
+
+	.maps-link:hover {
+		text-decoration: underline;
+	}
+
+	.preset-chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.preset-chip {
+		border: 1px solid #cbd5e1;
+		background: #f8fafc;
+		color: #334155;
+		font-size: 11px;
+		font-weight: 600;
+		padding: 4px 8px;
+		border-radius: 6px;
+		cursor: pointer;
+	}
+
+	.preset-chip:hover {
+		background: #f0fdfa;
+		border-color: #0f766e;
+		color: #0f766e;
+	}
+
+	.commute-form {
+		display: flex;
+		gap: 8px;
+	}
+
+	.workplace-input-wrap {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+	}
+
+	.workplace-input {
+		width: 100%;
+		height: 36px;
+		padding: 0 10px;
+		border: 1px solid #cbd5e1;
+		border-radius: 8px;
+		font-size: 12.5px;
+		color: #0f172a;
+		box-sizing: border-box;
+	}
+
+	.workplace-input:focus {
+		outline: none;
+		border-color: #0f766e;
+	}
+
+	.suggestions-dropdown {
+		position: absolute;
+		top: calc(100% + 4px);
+		left: 0;
+		right: 0;
+		margin: 0;
+		padding: 4px;
+		list-style: none;
+		background: #ffffff;
+		border: 1px solid #cbd5e1;
+		border-radius: 8px;
+		box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+		z-index: 30;
+	}
+
+	.suggestion-item {
+		width: 100%;
+		text-align: left;
+		border: 0;
+		background: transparent;
+		padding: 7px 8px;
+		font-size: 12px;
+		color: #1e293b;
+		border-radius: 6px;
+		cursor: pointer;
+	}
+
+	.suggestion-item:hover {
+		background: #f0fdfa;
+		color: #0f766e;
+	}
+
+	.commute-btn {
+		height: 36px;
+		padding: 0 14px;
+		border: 0;
+		border-radius: 8px;
+		background: #0f766e;
+		color: #ffffff;
+		font-size: 12.5px;
+		font-weight: 700;
+		cursor: pointer;
+		flex-shrink: 0;
+	}
+
+	.commute-btn:hover:not(:disabled) {
+		background: #115e59;
+	}
+
+	.commute-btn:disabled {
+		opacity: 0.65;
+		cursor: wait;
+	}
+
+	.eta-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+
+	.eta-card {
+		background: #f8fafc;
+		border: 1px solid #e2e8f0;
+		border-radius: 10px;
+		padding: 10px;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	.eta-mode {
+		font-size: 11px;
+		font-weight: 600;
+		color: #64748b;
+	}
+
+	.eta-duration {
+		font-size: 18px;
+		font-weight: 800;
+		color: #0f172a;
+	}
+
+	.eta-distance {
+		font-size: 11px;
+		color: #475569;
+	}
+
+	.muted-note {
+		margin: 0;
+		font-size: 12px;
+		color: #64748b;
+		line-height: 1.45;
+	}
+
+	.error-note {
+		margin: 0;
+		font-size: 12px;
+		color: #b91c1c;
+		background: #fef2f2;
+		border: 1px solid #fecaca;
+		padding: 8px 10px;
+		border-radius: 8px;
+	}
+
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+</style>

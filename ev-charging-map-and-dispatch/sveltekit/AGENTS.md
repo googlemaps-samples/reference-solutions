@@ -1,29 +1,39 @@
-# AGENTS.md — Google Maps Platform Guardrails (SvelteKit)
+# Coding Agent Guidelines (`sveltekit`)
 
-This repository implements **On-Demand Local Services & EV Roadside Dispatch** using **SvelteKit + TypeScript** and modern Google Maps Platform APIs.
+This project implements **On-Demand Local Services & EV Roadside Dispatch** in **SvelteKit 3 + Svelte 5 + TypeScript** using strictly modern, non-deprecated Google Maps Platform APIs.
 
 ## Modern Google Maps Platform APIs Used
 
-- **Loader:** `@googlemaps/js-api-loader` v2 functional API (`setOptions` + `importLibrary`) inside Svelte `onMount` only (never during SSR).
-- **Map & Overlays (`importLibrary('maps')`):** `google.maps.Map` with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`, `google.maps.Circle`, `google.maps.Polyline`, `google.maps.InfoWindow`.
-- **Markers (`importLibrary('marker')`):** `AdvancedMarkerElement` and `PinElement` (passing `PinElement` directly via `marker.append(pin)` and using `glyphText`, listening to `'click'` on `marker.element` on the `weekly` channel).
-- **Places (`importLibrary('places')`):** `PlaceAutocompleteElement` (listening to `'gmp-select'`, calling `event.placePrediction.toPlace()` and `place.fetchFields()`), `Place.searchNearby` with `evChargeOptions` and `regularOpeningHours`.
-- **Routes (`importLibrary('routes')`):** `RouteMatrix.computeRouteMatrix` for live driving ETA sorting and `Route.computeRoutes` with `route.createPolylines()` for dispatch route rendering and turn-by-turn steps.
-- **Geocoding (`importLibrary('geocoding')`):** `Geocoder.geocode({ location, fulfillOnZeroResults: true })` for reverse geocoding driver pin coordinates.
+- **Loader:** `@googlemaps/js-api-loader` v2 (`setOptions`, `importLibrary`) — NEVER use v1 `new Loader(...).load()`.
+- **Map & Overlays:** `google.maps.Map` (`mapId: "DEMO_MAP_ID"`, `internalUsageAttributionIds: ["gmp_git_agentsamples_v1.0.0"]`), `google.maps.Circle`, `google.maps.Polyline`, `google.maps.InfoWindow`.
+- **Markers:** `AdvancedMarkerElement` and `PinElement` (`glyphText`, `marker.append(pin)`). Listen to `'click'` on marker elements on the `weekly` channel.
+- **Places API (New):** `PlaceAutocompleteElement` (`gmp-select` event + `event.placePrediction.toPlace()` + `place.fetchFields()`), `Place.searchNearby`, `Place.searchByText`, and `evChargeOptions` / `regularOpeningHours`.
+- **Routes API:** `RouteMatrix.computeRouteMatrix` (for live driving ETA ranking) and `Route.computeRoutes` + `route.createPolylines()` (for dispatch polyline and turn-by-turn steps).
+- **Geocoding API:** `Geocoder.geocode({ location })` for reverse geocoding driver pin movements.
 
-## Strict Prohibition on Legacy / Deprecated APIs
+## Strict Zero-Deprecation & Security Rules
 
-Future coding agents MUST NEVER introduce any of the following deprecated or disabled APIs or packages:
+Future coding agents MUST NEVER introduce:
+- `google.maps.Marker` (use `AdvancedMarkerElement`).
+- `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`.
+- Retired `gmp-placeselect` event (always use `gmp-select`).
+- `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService`.
+- `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
+- `PinElement.element` or `PinElement.glyph` (use `PinElement` directly with `glyphText`/`glyphSrc`).
+- Beta-only `place.isOpen()` or `gmp-click` when loading the `weekly` channel.
+- Svelte Google Maps wrapper packages (`svelte-google-maps`, `@beyonk/svelte-google-maps`).
+- Hardcoded API keys, `innerHTML`/`outerHTML`, or `0.0.0.0` server bindings.
+- Direct browser `fetch()` to `places.googleapis.com` or `routes.googleapis.com` (CORS-blocked).
 
-1. **NEVER** use `google.maps.Marker` -> ALWAYS use `AdvancedMarkerElement`.
-2. **NEVER** use `PinElement.element` or `PinElement.glyph` -> ALWAYS pass `PinElement` directly and use `glyphText` / `glyphSrc`.
-3. **NEVER** use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`, and **NEVER** listen to retired `gmp-placeselect` -> ALWAYS use `PlaceAutocompleteElement` (`gmp-select`), `Place.searchNearby`, `Place.searchByText`, or `AutocompleteSuggestion.fetchAutocompleteSuggestions`.
-4. **NEVER** use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` -> ALWAYS use `Route.computeRoutes` and `RouteMatrix.computeRouteMatrix`.
-5. **NEVER** use `new Loader(...).load()` from `@googlemaps/js-api-loader` v1 -> ALWAYS use v2 `setOptions()` + `importLibrary()`.
-6. **NEVER** call beta-only `place.isOpen()` or listen to `gmp-click` when configured on the `v: 'weekly'` channel.
-7. **NEVER** install third-party Svelte Google Maps wrappers (`svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`) or `@googlemaps/extended-component-library` (`<gmpx-*>`).
-8. **NEVER** hardcode API keys or bypass `$env/dynamic/public` (`PUBLIC_GOOGLE_MAPS_API_KEY`).
-9. **NEVER** use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML` for `InfoWindow` or DOM rendering.
+## Key Implementation Files
+
+- `src/routes/+page.svelte` — Main viewport-locked split dispatch dashboard (`onMount` map lifecycle, Svelte 5 runes, filters, route panel).
+- `src/lib/maps/loader.ts` — `@googlemaps/js-api-loader` v2 initialization (`setOptions`, `importLibrary`, `gmp_git_agentsamples_v1.0.0` attribution ID).
+- `src/lib/maps/dispatchService.ts` — `Place.searchNearby`, `RouteMatrix.computeRouteMatrix`, `Route.computeRoutes`, and `Geocoder` service wrappers.
+- `src/lib/maps/formatters.ts` — Distance/ETA formatters, weekly-safe `regularOpeningHours` parser, `evChargeOptions` summary, DOM-safe `InfoWindow` builder.
+- `src/lib/types.ts` — Shared TypeScript interfaces for providers and dispatch routes.
+- `src/hooks.server.ts` & `vite.config.ts` — `127.0.0.1` host binding and `X-Content-Type-Options: nosniff` / `X-Frame-Options: SAMEORIGIN` headers.
+- `src/app.css` — Responsive viewport-locked (`100vh`) split-screen styles.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -41,8 +51,8 @@ Future coding agents MUST NEVER introduce any of the following deprecated or dis
 ### Key Implementation Files
 
 - **Map & Markers:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/dispatchService.ts`](./src/lib/dispatchService.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **Places, Routes & Geo Services:** [`src/lib/maps/dispatchService.ts`](./src/lib/maps/dispatchService.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

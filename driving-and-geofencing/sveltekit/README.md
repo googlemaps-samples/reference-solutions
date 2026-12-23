@@ -1,34 +1,37 @@
-# SvelteKit + TypeScript (`@googlemaps/js-api-loader` + Native Web Components): Field Workforce Geofenced Attendance & Site Audit Router
+# Field Workforce Geofenced Attendance & Site Audit Router — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 
-Built with **SvelteKit**, **TypeScript**, **`@googlemaps/js-api-loader` (v2 functional API)**, **Terra Draw (`terra-draw` + `terra-draw-google-maps-adapter`)**, and modern Google Maps Platform services: `google.maps.Map` (`DEMO_MAP_ID`), `AdvancedMarkerElement`, `PinElement`, `google.maps.geometry.poly.containsLocation`, **Places API (New)** (`places:searchText` / `Place.searchByText`), **Routes API (v2)** (`directions/v2:computeRoutes` / `Route.computeRoutes` with `optimizeWaypointOrder: true`), and **Geocoding API (v4)** (`geocode/location` / `Geocoder`).
+An interactive Austin field workforce attendance verification and multi-site store audit routing application built with **SvelteKit 3**, **Svelte 5**, **TypeScript**, **`@googlemaps/js-api-loader` v2** (`setOptions` + `importLibrary`), **Terra Draw** (`terra-draw` + `terra-draw-google-maps-adapter`), and modern Google Maps Platform classes:
 
----
+- `google.maps.Map` (`mapId: "DEMO_MAP_ID"`, `internalUsageAttributionIds: ["gmp_git_agentsamples_v1.0.0"]`)
+- `google.maps.marker.AdvancedMarkerElement` & `PinElement`
+- `google.maps.places.Place` (`Place.searchByText`) & `PlaceAutocompleteElement` (`gmp-select`)
+- `google.maps.routes.Route` (`Route.computeRoutes` with `optimizeWaypointOrder: true`)
+- `google.maps.Geocoder` (reverse geocoding)
+- `google.maps.geometry.poly.containsLocation` (polygon geofence evaluation)
 
-## Features
+A field workforce attendance check-in and multi-site store audit planner set in Austin, with standalone implementations in multiple web frameworks. Use it as a starting point for operations apps that verify on-site arrivals and plan efficient daily visits.
 
-- **Austin Geofenced Workforce Attendance**: Displays 3 pre-seeded Austin commercial district geofence polygons (`Downtown Congress Corridor`, `Mueller Retail District`, `South Lamar Commercial Zone`) and evaluates simulated worker GPS coordinates (inside vs. outside presets) using `google.maps.geometry.poly.containsLocation`.
-- **Interactive Supervisor Polygon Drawing (Terra Draw)**: Floating map toolbar and synced sidebar controls (`Draw Polygon`, `Select / Edit`, `Clear Drawn`) powered by `TerraDraw` and `TerraDrawGoogleMapsAdapter` so supervisors can draw/edit new geofence polygons that immediately participate in worker clock-in verification.
-- **Reverse-Geocoded Worker Street Address**: Resolves simulated worker latitude/longitude coordinates into a human-readable Austin street address via the SvelteKit BFF proxy `GET /api/geocode/reverse` (Geocoding API v4) with automatic Maps JS `Geocoder` fallback.
-- **Multi-Stop Store Audit Router**: Discovers live Austin retail audit sites via `POST /api/places/search` (Places API New Text Search), computes an optimized multi-stop driving itinerary via `POST /api/routes/compute` (Routes API v2 with `optimizeWaypointOrder: true` and `TRAFFIC_AWARE`), renders numbered `AdvancedMarkerElement` + `PinElement` pins with interactive `InfoWindow` popups, and draws the decoded driving route polyline.
+## Highlights
 
----
+- View existing Austin client site geofence zones and draw or edit new custom boundary areas on the map using **Terra Draw**.
+- Test simulated worker GPS presets inside or outside a geofence to see live entry and exit status and unlock or lock the **Verified Clock-In** badge.
+- View the worker's current street address resolved dynamically from coordinates via `Geocoder`.
+- Discover live Austin retail audit sites via `Place.searchByText` / `PlaceAutocompleteElement` and generate an optimized multi-stop driving route via `Route.computeRoutes` (`optimizeWaypointOrder: true`) with numbered `AdvancedMarkerElement` stops.
 
 ## Setup & Local Development
 
 ### 1. Obtain a Google Maps Platform API Key
 
-#### Option A: Free Zero-Billing Maps Demo Key (Prototyping Only)
-1. Open the [Maps Demo Key Quickstart](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card or Google Cloud project required).
+**Option A — Free Zero-Billing Maps Demo Key (Prototyping):**
+1. Open the [Maps Demo Key portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with a Google account (no billing card required).
 3. Accept the Maps Demo Project Terms when prompted.
-4. Generate/reveal your Demo Key. *(Note: The Demo Key has a daily quota limit and is not for production usage.)*
+4. Generate and copy your demo key (note: daily quota limit applies; not for production use). See [Maps Demo Key documentation](https://developers.google.com/maps/documentation/javascript/demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
-#### Option B: Standard Google Cloud API Key (Production)
-1. Create an API key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0) page.
+**Option B — Production Google Cloud Key:**
+1. Create a key in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
 2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Geocoding API**.
-3. Follow [API Key Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Restrict an API Key](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-> **Billing Notice:** Usage of Google Maps Platform products and services in production may incur costs against your Google Cloud billing account.
+3. Restrict the key by HTTP referrer and designated APIs following [API key restriction best practices](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
 ### 2. Configure Environment & Run
 
@@ -42,69 +45,54 @@ npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
----
-
 ## Architecture Summary
 
-- **SSR-Safe Client Initialization (`src/routes/+page.svelte`)**: All Google Maps JS SDK loading and DOM interactions are guarded inside Svelte's `onMount` lifecycle using `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) and `$env/dynamic/public` (`env.PUBLIC_GOOGLE_MAPS_API_KEY`).
-- **BFF API Proxy Endpoints (`src/routes/api/...`)**:
-  - `POST /api/places/search` → `https://places.googleapis.com/v1/places:searchText`
-  - `POST /api/routes/compute` → `https://routes.googleapis.com/directions/v2:computeRoutes` (`optimizeWaypointOrder: true`, `TRAFFIC_AWARE`)
-  - `GET /api/geocode/reverse` → `https://geocode.googleapis.com/v4/geocode/location/{lat},{lng}`
-- **Security Headers (`src/hooks.server.ts`)**: Sets `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN` on every response, and binds Vite dev/preview servers strictly to `127.0.0.1`.
-
-### Core Map & Terra Draw Initialization Snippet
+All Google Maps Platform initialization is guarded inside Svelte's `onMount` lifecycle in [the main page component](src/routes/+page.svelte) so SSR never accesses browser globals, while `PUBLIC_GOOGLE_MAPS_API_KEY` is declared dynamically in [the environment configuration](src/env.ts) and read at runtime via `$app/env/public`. Pre-seeded Austin geofences and worker GPS presets live in [the Austin operational data module](src/lib/austinData.ts), layout and viewport-locked split-screen styles live in [the root stylesheet](src/app.css), and security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`) are attached by [the SvelteKit server hook](src/hooks.server.ts).
 
 ```ts
-setOptions({ key: apiKey, v: 'weekly' });
+import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
 
-const [mapsLib, markerLib, placesLib, routesLib, geocodingLib, geometryLib] =
-	await Promise.all([
-		importLibrary('maps'),
-		importLibrary('marker'),
-		importLibrary('places'),
-		importLibrary('routes'),
-		importLibrary('geocoding'),
-		importLibrary('geometry')
-	]);
-
-const map = new mapsLib.Map(mapContainerEl, {
-	center: { lat: 30.2672, lng: -97.7431 },
-	zoom: 12,
-	mapId: 'DEMO_MAP_ID',
-	internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
+setOptions({
+  key: apiKey,
+  v: 'weekly',
+  language: 'en-US',
+  region: 'US'
 });
 
-const terraDraw = new TerraDraw({
-	adapter: new TerraDrawGoogleMapsAdapter({ map, lib: google.maps, coordinatePrecision: 9 }),
-	modes: [new TerraDrawSelectMode({ /* ... */ }), new TerraDrawPolygonMode({ editable: true })]
+const [{ Map }, { AdvancedMarkerElement, PinElement }, { Place }, { Route }, { Geocoder }] =
+  await Promise.all([
+    importLibrary('maps'),
+    importLibrary('marker'),
+    importLibrary('places'),
+    importLibrary('routes'),
+    importLibrary('geocoding'),
+    importLibrary('geometry')
+  ]);
+
+const map = new Map(mapContainer, {
+  center: { lat: 30.2672, lng: -97.7431 },
+  zoom: 12,
+  mapId: 'DEMO_MAP_ID',
+  internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
 });
-terraDraw.start();
 ```
 
----
-
-## References & Documentation
-
-- [Maps JavaScript API Overview](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Terra Draw with Google Maps JS API](https://developers.google.com/maps/documentation/javascript/examples/map-drawing-terradraw?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) Text Search](https://developers.google.com/maps/documentation/places/web-service/text-search?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Routes API Waypoint Optimization](https://developers.google.com/maps/documentation/routes/opt-way?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Geocoding API v4 Reverse Geocoding](https://developers.google.com/maps/documentation/geocoding/reverse-geocoding?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
-
----
-
-## Other Framework Implementations
+## Other Standalone Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/) *(current implementation)*
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/)
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Compliance & Licensing Notice
+
+- **Terms of Service:** Use of Google Maps Platform APIs and SDKs is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), [Maps Service Specific Terms](https://cloud.google.com/maps-platform/terms/maps-service-terms?utm_campaign=gmp_git_agentsamples_v1.0.0), and [Google Maps Platform Acceptable Use Policy](https://cloud.google.com/maps-platform/terms/aup?utm_campaign=gmp_git_agentsamples_v1.0.0). Usage of Google Maps Platform services may incur costs against your Google Cloud billing account in production.
+- **License Scope:** Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output. You are responsible for review and testing to ensure security and compliance with relevant Terms of Service.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

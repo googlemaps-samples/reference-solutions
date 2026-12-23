@@ -1,81 +1,87 @@
-import http from 'node:http';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function loadEnvFile(envPath) {
-  if (!fs.existsSync(envPath)) {
-    return;
-  }
-  const content = fs.readFileSync(envPath, 'utf8');
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) {
-      continue;
-    }
-    const eqIdx = line.indexOf('=');
-    if (eqIdx === -1) {
-      continue;
-    }
-    const key = line.slice(0, eqIdx).trim();
-    let val = line.slice(eqIdx + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
-    }
-    if (key && !(key in process.env)) {
-      process.env[key] = val;
-    }
-  }
-}
-
-loadEnvFile(path.join(__dirname, '.env'));
-
-function parseArgs(argv) {
+function parseCliArgs(argv) {
   let host = '127.0.0.1';
   let port = Number(process.env.PORT || 4200);
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--host' && i + 1 < argv.length) {
-      const requested = argv[i + 1];
-      host = requested === 'localhost' ? 'localhost' : '127.0.0.1';
+    if (arg === '--host' && argv[i + 1]) {
+      host = argv[i + 1];
       i += 1;
     } else if (arg.startsWith('--host=')) {
-      const requested = arg.slice('--host='.length);
-      host = requested === 'localhost' ? 'localhost' : '127.0.0.1';
-    } else if (arg === '--port' && i + 1 < argv.length) {
-      const parsed = Number(argv[i + 1]);
-      if (!Number.isNaN(parsed) && parsed > 0) {
-        port = parsed;
-      }
+      host = arg.slice('--host='.length);
+    } else if (arg === '--port' && argv[i + 1]) {
+      port = Number(argv[i + 1]);
       i += 1;
     } else if (arg.startsWith('--port=')) {
-      const parsed = Number(arg.slice('--port='.length));
-      if (!Number.isNaN(parsed) && parsed > 0) {
-        port = parsed;
+      port = Number(arg.slice('--port='.length));
+    }
+  }
+
+  // Enforce strict local loopback binding (never 0.0.0.0)
+  const normalizedHost = host === 'localhost' || host === '127.0.0.1' ? '127.0.0.1' : '127.0.0.1';
+  const normalizedPort = Number.isFinite(port) && port > 0 && port < 65536 ? port : 4200;
+
+  return { host: normalizedHost, port: normalizedPort };
+}
+
+function loadEnvFile(envPath) {
+  if (!fs.existsSync(envPath)) return;
+  const content = fs.readFileSync(envPath, 'utf8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIndex = line.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = line.slice(0, eqIndex).trim();
+    let value = line.slice(eqIndex + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (!(key in process.env) || !process.env[key]) {
+      process.env[key] = value;
+    }
+  }
+}
+
+function resolveDistDir() {
+  const candidates = [
+    path.join(__dirname, 'dist', 'environmental-dashboard-angular', 'browser'),
+    path.join(__dirname, 'dist', 'environmental-dashboard-angular'),
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(path.join(candidate, 'index.html'))) {
+      return candidate;
+    }
+  }
+
+  const distRoot = path.join(__dirname, 'dist');
+  if (fs.existsSync(distRoot)) {
+    for (const entry of fs.readdirSync(distRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const browserDir = path.join(distRoot, entry.name, 'browser');
+      if (fs.existsSync(path.join(browserDir, 'index.html'))) {
+        return browserDir;
+      }
+      const directDir = path.join(distRoot, entry.name);
+      if (fs.existsSync(path.join(directDir, 'index.html'))) {
+        return directDir;
       }
     }
   }
 
-  return { host, port };
-}
-
-function resolveDistDir() {
-  const browserDist = path.join(__dirname, 'dist', 'environmental-dashboard', 'browser');
-  if (fs.existsSync(browserDist)) {
-    return browserDist;
-  }
-  const flatDist = path.join(__dirname, 'dist', 'environmental-dashboard');
-  if (fs.existsSync(flatDist)) {
-    return flatDist;
-  }
-  return browserDist;
+  return candidates[0];
 }
 
 const MIME_TYPES = {
@@ -95,6 +101,13 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+const ALLOWED_AQI_MAP_TYPES = new Set([
+  'US_AQI',
+  'UAQI_RED_GREEN',
+  'UAQI_INDIGO_PERSIAN',
+  'PM25_INDIGO_PERSIAN',
+]);
+
 function setSecurityHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -110,6 +123,32 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
+async function readJsonBody(req) {
+  const chunks = [];
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    totalBytes += chunk.length;
+    if (totalBytes > 64 * 1024) {
+      throw new Error('Request body too large');
+    }
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  if (!raw) return {};
+  return JSON.parse(raw);
+}
+
+function parseCoordinates(searchParams, body = null) {
+  const rawLat = searchParams.get('lat') ?? body?.lat ?? body?.location?.latitude;
+  const rawLng = searchParams.get('lng') ?? body?.lng ?? body?.location?.longitude;
+  const lat = Number(rawLat);
+  const lng = Number(rawLng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    return null;
+  }
+  return { lat, lng };
+}
+
 function getApiKey() {
   const key = (process.env.GOOGLE_MAPS_API_KEY || '').trim();
   if (!key || key === 'your_google_maps_api_key_here') {
@@ -118,406 +157,386 @@ function getApiKey() {
   return key;
 }
 
-async function readJsonBody(req) {
-  const chunks = [];
-  let totalBytes = 0;
-  for await (const chunk of req) {
-    totalBytes += chunk.length;
-    if (totalBytes > 1024 * 1024) {
-      throw new Error('Request payload too large');
+async function fetchUpstreamJson({ url, method = 'GET', apiKey, fieldMask, body, referer, requireFieldMask = false }) {
+  const buildHeaders = (includeFieldMask) => {
+    const headers = {
+      'X-Goog-Api-Key': apiKey,
+      Accept: 'application/json',
+    };
+    if (includeFieldMask && fieldMask) {
+      headers['X-Goog-FieldMask'] = fieldMask;
     }
-    chunks.push(chunk);
-  }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
-  if (!raw) {
-    return {};
-  }
-  return JSON.parse(raw);
-}
-
-function parseCoordinates(searchParams) {
-  const latRaw = searchParams.get('lat') ?? searchParams.get('location.latitude');
-  const lngRaw = searchParams.get('lng') ?? searchParams.get('location.longitude');
-  const lat = Number(latRaw);
-  const lng = Number(lngRaw);
-  if (
-    latRaw === null ||
-    lngRaw === null ||
-    Number.isNaN(lat) ||
-    Number.isNaN(lng) ||
-    lat < -90 ||
-    lat > 90 ||
-    lng < -180 ||
-    lng > 180
-  ) {
-    return null;
-  }
-  return { lat, lng };
-}
-
-async function handleApiRequest(req, res, urlObj) {
-  const pathname = urlObj.pathname;
-  const apiKey = getApiKey();
-
-  if (pathname === '/api/health' && req.method === 'GET') {
-    return sendJson(res, 200, {
-      status: 'ok',
-      hasApiKey: Boolean(apiKey),
-    });
-  }
-
-  if (!apiKey) {
-    return sendJson(res, 503, {
-      error: 'GOOGLE_MAPS_API_KEY is not configured in .env or environment variables.',
-      code: 'MISSING_API_KEY',
-    });
-  }
-
-  try {
-    if (pathname === '/api/weather/current' && req.method === 'GET') {
-      const coords = parseCoordinates(urlObj.searchParams);
-      if (!coords) {
-        return sendJson(res, 400, { error: 'Valid lat and lng query parameters are required.' });
-      }
-      const unitsSystem =
-        urlObj.searchParams.get('unitsSystem') === 'METRIC' ? 'METRIC' : 'IMPERIAL';
-      const languageCode = urlObj.searchParams.get('languageCode') || 'en';
-      const upstream = new URL('https://weather.googleapis.com/v1/currentConditions:lookup');
-      upstream.searchParams.set('location.latitude', String(coords.lat));
-      upstream.searchParams.set('location.longitude', String(coords.lng));
-      upstream.searchParams.set('unitsSystem', unitsSystem);
-      upstream.searchParams.set('languageCode', languageCode);
-
-      const response = await fetch(upstream, {
-        headers: {
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask':
-            'currentTime,timeZone,weatherCondition,temperature,feelsLikeTemperature,relativeHumidity,uvIndex,wind,precipitation,cloudCover,isDaytime',
-        },
-      });
-      const text = await response.text();
-      setSecurityHeaders(res);
-      res.writeHead(response.status, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      return res.end(text);
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
     }
-
-    if (pathname === '/api/weather/forecast' && req.method === 'GET') {
-      const coords = parseCoordinates(urlObj.searchParams);
-      if (!coords) {
-        return sendJson(res, 400, { error: 'Valid lat and lng query parameters are required.' });
-      }
-      const unitsSystem =
-        urlObj.searchParams.get('unitsSystem') === 'METRIC' ? 'METRIC' : 'IMPERIAL';
-      const days = Math.min(10, Math.max(1, Number(urlObj.searchParams.get('days') || 5)));
-      const languageCode = urlObj.searchParams.get('languageCode') || 'en';
-      const upstream = new URL('https://weather.googleapis.com/v1/forecast/days:lookup');
-      upstream.searchParams.set('location.latitude', String(coords.lat));
-      upstream.searchParams.set('location.longitude', String(coords.lng));
-      upstream.searchParams.set('days', String(days));
-      upstream.searchParams.set('pageSize', String(days));
-      upstream.searchParams.set('unitsSystem', unitsSystem);
-      upstream.searchParams.set('languageCode', languageCode);
-
-      const response = await fetch(upstream, {
-        headers: {
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'forecastDays,timeZone',
-        },
-      });
-      const text = await response.text();
-      setSecurityHeaders(res);
-      res.writeHead(response.status, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      return res.end(text);
+    if (referer) {
+      headers['Referer'] = referer;
     }
+    return headers;
+  };
 
-    if (pathname === '/api/air-quality/current' && req.method === 'POST') {
-      const body = await readJsonBody(req);
-      const lat = Number(body.lat ?? body.location?.latitude);
-      const lng = Number(body.lng ?? body.location?.longitude);
-      if (Number.isNaN(lat) || Number.isNaN(lng)) {
-        return sendJson(res, 400, { error: 'Valid latitude and longitude are required.' });
-      }
-
-      const payload = {
-        universalAqi: true,
-        location: { latitude: lat, longitude: lng },
-        extraComputations: [
-          'HEALTH_RECOMMENDATIONS',
-          'DOMINANT_POLLUTANT_CONCENTRATION',
-          'POLLUTANT_CONCENTRATION',
-          'LOCAL_AQI',
-          'POLLUTANT_ADDITIONAL_INFO',
-        ],
-        languageCode: typeof body.languageCode === 'string' ? body.languageCode : 'en',
-      };
-
-      const response = await fetch('https://airquality.googleapis.com/v1/currentConditions:lookup', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'dateTime,regionCode,indexes,pollutants,healthRecommendations',
-        },
-        body: JSON.stringify(payload),
-      });
-      const text = await response.text();
-      setSecurityHeaders(res);
-      res.writeHead(response.status, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      return res.end(text);
-    }
-
-    if (
-      (pathname === '/api/air-quality/tiles' || pathname.startsWith('/api/air-quality/tiles/')) &&
-      req.method === 'GET'
-    ) {
-      let mapType = urlObj.searchParams.get('mapType') || 'US_AQI';
-      let zoom = urlObj.searchParams.get('z') ?? urlObj.searchParams.get('zoom');
-      let x = urlObj.searchParams.get('x');
-      let y = urlObj.searchParams.get('y');
-
-      if (pathname.startsWith('/api/air-quality/tiles/')) {
-        const parts = pathname.slice('/api/air-quality/tiles/'.length).split('/');
-        if (parts.length >= 4) {
-          [mapType, zoom, x, y] = parts;
-        }
-      }
-
-      const allowedMapTypes = new Set([
-        'US_AQI',
-        'UAQI_RED_GREEN',
-        'UAQI_INDIGO_PERSIAN',
-        'PM25_INDIGO_PERSIAN',
-      ]);
-      if (!allowedMapTypes.has(mapType)) {
-        mapType = 'US_AQI';
-      }
-
-      const zNum = Number(zoom);
-      const xNum = Number(x);
-      const yNum = Number(y);
-      if (
-        !Number.isInteger(zNum) ||
-        !Number.isInteger(xNum) ||
-        !Number.isInteger(yNum) ||
-        zNum < 0 ||
-        zNum > 16 ||
-        xNum < 0 ||
-        yNum < 0
-      ) {
-        return sendJson(res, 400, {
-          error: 'Valid integer z (0-16), x, and y tile parameters are required.',
-        });
-      }
-
-      const upstream = `https://airquality.googleapis.com/v1/mapTypes/${encodeURIComponent(
-        mapType,
-      )}/heatmapTiles/${zNum}/${xNum}/${yNum}`;
-
-      const response = await fetch(upstream, {
-        headers: {
-          'X-Goog-Api-Key': apiKey,
-        },
-      });
-
-      if (!response.ok) {
-        setSecurityHeaders(res);
-        res.writeHead(response.status === 404 ? 204 : response.status, {
-          'Cache-Control': 'public, max-age=300',
-        });
-        return res.end();
-      }
-
-      const buf = Buffer.from(await response.arrayBuffer());
-      setSecurityHeaders(res);
-      res.writeHead(200, {
-        'Content-Type': response.headers.get('content-type') || 'image/png',
-        'Cache-Control': 'public, max-age=300',
-      });
-      return res.end(buf);
-    }
-
-    if (pathname === '/api/pollen/forecast' && req.method === 'GET') {
-      const coords = parseCoordinates(urlObj.searchParams);
-      if (!coords) {
-        return sendJson(res, 400, { error: 'Valid lat and lng query parameters are required.' });
-      }
-      const days = Math.min(5, Math.max(1, Number(urlObj.searchParams.get('days') || 5)));
-      const languageCode = urlObj.searchParams.get('languageCode') || 'en';
-      const upstream = new URL('https://pollen.googleapis.com/v1/forecast:lookup');
-      upstream.searchParams.set('location.latitude', String(coords.lat));
-      upstream.searchParams.set('location.longitude', String(coords.lng));
-      upstream.searchParams.set('days', String(days));
-      upstream.searchParams.set('plantsDescription', 'true');
-      upstream.searchParams.set('languageCode', languageCode);
-
-      const response = await fetch(upstream, {
-        headers: {
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'regionCode,dailyInfo',
-        },
-      });
-      const text = await response.text();
-      setSecurityHeaders(res);
-      res.writeHead(response.status, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      return res.end(text);
-    }
-
-    if (pathname === '/api/solar/building-insights' && req.method === 'GET') {
-      const coords = parseCoordinates(urlObj.searchParams);
-      if (!coords) {
-        return sendJson(res, 400, { error: 'Valid lat and lng query parameters are required.' });
-      }
-      const requiredQuality = urlObj.searchParams.get('requiredQuality') || 'BASE';
-      const upstream = new URL('https://solar.googleapis.com/v1/buildingInsights:findClosest');
-      upstream.searchParams.set('location.latitude', coords.lat.toFixed(6));
-      upstream.searchParams.set('location.longitude', coords.lng.toFixed(6));
-      upstream.searchParams.set('requiredQuality', requiredQuality);
-
-      const response = await fetch(upstream, {
-        headers: {
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask':
-            'name,center,boundingBox,imageryDate,imageryQuality,postalCode,administrativeArea,regionCode,solarPotential',
-        },
-      });
-
-      if (response.status === 404) {
-        return sendJson(res, 200, {
-          nonCoverage: true,
-          status: 404,
-          code: 'NOT_FOUND',
-          message:
-            'No building solar insights found within 50m of these coordinates, or imagery coverage is unavailable here.',
-        });
-      }
-
-      const text = await response.text();
-      setSecurityHeaders(res);
-      res.writeHead(response.status, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      return res.end(text);
-    }
-
-    if (pathname === '/api/places/search-text' && req.method === 'POST') {
-      const body = await readJsonBody(req);
-      const textQuery = typeof body.textQuery === 'string' ? body.textQuery.trim() : '';
-      if (!textQuery) {
-        return sendJson(res, 400, { error: 'textQuery is required.' });
-      }
-
-      const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask':
-            'places.id,places.displayName,places.formattedAddress,places.location',
-        },
-        body: JSON.stringify({
-          textQuery,
-          pageSize: 1,
-          languageCode: typeof body.languageCode === 'string' ? body.languageCode : 'en',
-        }),
-      });
-
-      const text = await response.text();
-      setSecurityHeaders(res);
-      res.writeHead(response.status, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      return res.end(text);
-    }
-
-    return sendJson(res, 404, { error: `Unknown API route: ${pathname}` });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Upstream API proxy error';
-    return sendJson(res, 502, { error: message });
-  }
-}
-
-function serveStaticFile(res, distDir, reqPath) {
-  const safePath = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '');
-  let filePath = path.join(distDir, safePath === '/' ? 'index.html' : safePath);
-
-  if (!filePath.startsWith(distDir)) {
-    setSecurityHeaders(res);
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end('Forbidden');
-  }
-
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    if (safePath === '/favicon.ico' || safePath === 'favicon.ico') {
-      setSecurityHeaders(res);
-      res.writeHead(204);
-      return res.end();
-    }
-    const hasExtension = path.extname(safePath) !== '';
-    if (hasExtension) {
-      setSecurityHeaders(res);
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      return res.end('Not Found');
-    }
-    filePath = path.join(distDir, 'index.html');
-  }
-
-  if (!fs.existsSync(filePath)) {
-    setSecurityHeaders(res);
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end('Angular build output not found. Run "npm run build" first.');
-  }
-
-  const ext = path.extname(filePath).toLowerCase();
-  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-  setSecurityHeaders(res);
-  res.writeHead(200, {
-    'Content-Type': contentType,
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+  let response = await fetch(url, {
+    method,
+    headers: buildHeaders(true),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return fs.createReadStream(filePath).pipe(res);
+
+  if (!requireFieldMask && response.status === 400 && fieldMask) {
+    const text = await response.text();
+    if (/field\s*mask/i.test(text)) {
+      response = await fetch(url, {
+        method,
+        headers: buildHeaders(false),
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } else {
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { error: { message: text } };
+      }
+      return { status: response.status, ok: response.ok, data: parsed };
+    }
+  }
+
+  const text = await response.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { message: text };
+  }
+
+  return { status: response.status, ok: response.ok, data };
 }
 
-const { host, port } = parseArgs(process.argv.slice(2));
+loadEnvFile(path.join(__dirname, '.env'));
+
+const { host, port } = parseCliArgs(process.argv.slice(2));
 const distDir = resolveDistDir();
 
 const server = http.createServer(async (req, res) => {
-  const hostHeader = req.headers.host || `${host}:${port}`;
-  const urlObj = new URL(req.url || '/', `http://${hostHeader}`);
+  try {
+    const reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
+    const pathname = reqUrl.pathname;
+    const referer = req.headers.referer || `http://${host}:${port}/`;
 
-  if (urlObj.pathname === '/env-config.js' && req.method === 'GET') {
-    const apiKey = getApiKey();
+    if (pathname === '/env-config.js' && req.method === 'GET') {
+      setSecurityHeaders(res);
+      const apiKey = getApiKey();
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(`window.__ENV__ = Object.freeze({ GOOGLE_MAPS_API_KEY: ${JSON.stringify(apiKey)} });\n`);
+      return;
+    }
+
+    if (pathname.startsWith('/api/')) {
+      const apiKey = getApiKey();
+      if (!apiKey) {
+        sendJson(res, 503, {
+          error: 'MISSING_API_KEY',
+          message: 'GOOGLE_MAPS_API_KEY is not configured. Copy .env.example to .env and set your Google Maps Platform API key.',
+        });
+        return;
+      }
+
+      if (pathname === '/api/weather/current' && req.method === 'GET') {
+        const coords = parseCoordinates(reqUrl.searchParams);
+        if (!coords) {
+          sendJson(res, 400, { error: 'INVALID_COORDINATES', message: 'Valid lat and lng query parameters are required.' });
+          return;
+        }
+        const unitsSystem = reqUrl.searchParams.get('unitsSystem') === 'METRIC' ? 'METRIC' : 'IMPERIAL';
+        const upstreamUrl = new URL('https://weather.googleapis.com/v1/currentConditions:lookup');
+        upstreamUrl.searchParams.set('location.latitude', coords.lat.toFixed(6));
+        upstreamUrl.searchParams.set('location.longitude', coords.lng.toFixed(6));
+        upstreamUrl.searchParams.set('unitsSystem', unitsSystem);
+        upstreamUrl.searchParams.set('languageCode', 'en');
+
+        const result = await fetchUpstreamJson({
+          url: upstreamUrl.toString(),
+          apiKey,
+          fieldMask:
+            'currentTime,timeZone,weatherCondition,temperature,feelsLikeTemperature,relativeHumidity,uvIndex,wind,precipitation,cloudCover,isDaytime',
+          referer,
+        });
+        sendJson(res, result.status, result.data);
+        return;
+      }
+
+      if (pathname === '/api/weather/forecast' && req.method === 'GET') {
+        const coords = parseCoordinates(reqUrl.searchParams);
+        if (!coords) {
+          sendJson(res, 400, { error: 'INVALID_COORDINATES', message: 'Valid lat and lng query parameters are required.' });
+          return;
+        }
+        const unitsSystem = reqUrl.searchParams.get('unitsSystem') === 'METRIC' ? 'METRIC' : 'IMPERIAL';
+        const daysRaw = Number(reqUrl.searchParams.get('days') || 5);
+        const days = Number.isInteger(daysRaw) && daysRaw >= 1 && daysRaw <= 10 ? daysRaw : 5;
+        const upstreamUrl = new URL('https://weather.googleapis.com/v1/forecast/days:lookup');
+        upstreamUrl.searchParams.set('location.latitude', coords.lat.toFixed(6));
+        upstreamUrl.searchParams.set('location.longitude', coords.lng.toFixed(6));
+        upstreamUrl.searchParams.set('unitsSystem', unitsSystem);
+        upstreamUrl.searchParams.set('days', String(days));
+        upstreamUrl.searchParams.set('pageSize', String(days));
+        upstreamUrl.searchParams.set('languageCode', 'en');
+
+        const result = await fetchUpstreamJson({
+          url: upstreamUrl.toString(),
+          apiKey,
+          fieldMask: 'forecastDays,timeZone',
+          referer,
+        });
+        sendJson(res, result.status, result.data);
+        return;
+      }
+
+      if (pathname === '/api/air-quality/current' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const coords = parseCoordinates(reqUrl.searchParams, body);
+        if (!coords) {
+          sendJson(res, 400, { error: 'INVALID_COORDINATES', message: 'Valid lat and lng coordinates are required.' });
+          return;
+        }
+
+        const result = await fetchUpstreamJson({
+          url: 'https://airquality.googleapis.com/v1/currentConditions:lookup',
+          method: 'POST',
+          apiKey,
+          fieldMask: 'dateTime,regionCode,indexes,pollutants,healthRecommendations',
+          referer,
+          body: {
+            universalAqi: true,
+            location: {
+              latitude: coords.lat,
+              longitude: coords.lng,
+            },
+            extraComputations: [
+              'HEALTH_RECOMMENDATIONS',
+              'DOMINANT_POLLUTANT_CONCENTRATION',
+              'POLLUTANT_CONCENTRATION',
+              'LOCAL_AQI',
+              'POLLUTANT_ADDITIONAL_INFO',
+            ],
+            languageCode: 'en',
+          },
+        });
+        sendJson(res, result.status, result.data);
+        return;
+      }
+
+      if (
+        (pathname === '/api/air-quality/tiles' || pathname.startsWith('/api/air-quality/tiles/')) &&
+        req.method === 'GET'
+      ) {
+        let mapType = reqUrl.searchParams.get('mapType') || 'US_AQI';
+        let zoomStr = reqUrl.searchParams.get('zoom') ?? reqUrl.searchParams.get('z');
+        let xStr = reqUrl.searchParams.get('x');
+        let yStr = reqUrl.searchParams.get('y');
+
+        if (pathname.startsWith('/api/air-quality/tiles/')) {
+          const parts = pathname.slice('/api/air-quality/tiles/'.length).split('/').filter(Boolean);
+          if (parts.length === 4) {
+            [mapType, zoomStr, xStr, yStr] = parts;
+          }
+        }
+
+        const zoom = Number(zoomStr);
+        const x = Number(xStr);
+        const y = Number(yStr);
+
+        if (!ALLOWED_AQI_MAP_TYPES.has(mapType)) {
+          sendJson(res, 400, { error: 'INVALID_MAP_TYPE', message: 'Unsupported air quality mapType.' });
+          return;
+        }
+        if (!Number.isInteger(zoom) || zoom < 0 || zoom > 16) {
+          sendJson(res, 400, { error: 'INVALID_ZOOM', message: 'Zoom must be an integer between 0 and 16.' });
+          return;
+        }
+        const maxTile = 1 << zoom;
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= maxTile || y < 0 || y >= maxTile) {
+          sendJson(res, 400, { error: 'INVALID_TILE_COORDS', message: 'Tile coordinates out of bounds.' });
+          return;
+        }
+
+        const tileUrl = `https://airquality.googleapis.com/v1/mapTypes/${encodeURIComponent(mapType)}/heatmapTiles/${zoom}/${x}/${y}`;
+        const tileRes = await fetch(tileUrl, {
+          headers: {
+            'X-Goog-Api-Key': apiKey,
+            Referer: referer,
+          },
+        });
+
+        setSecurityHeaders(res);
+        if (!tileRes.ok) {
+          res.writeHead(tileRes.status, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'TILE_FETCH_FAILED', status: tileRes.status }));
+          return;
+        }
+
+        const buffer = Buffer.from(await tileRes.arrayBuffer());
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Cache-Control': 'public, max-age=300',
+        });
+        res.end(buffer);
+        return;
+      }
+
+      if (pathname === '/api/pollen/forecast' && req.method === 'GET') {
+        const coords = parseCoordinates(reqUrl.searchParams);
+        if (!coords) {
+          sendJson(res, 400, { error: 'INVALID_COORDINATES', message: 'Valid lat and lng query parameters are required.' });
+          return;
+        }
+        const daysRaw = Number(reqUrl.searchParams.get('days') || 3);
+        const days = Number.isInteger(daysRaw) && daysRaw >= 1 && daysRaw <= 5 ? daysRaw : 3;
+        const upstreamUrl = new URL('https://pollen.googleapis.com/v1/forecast:lookup');
+        upstreamUrl.searchParams.set('location.latitude', coords.lat.toFixed(6));
+        upstreamUrl.searchParams.set('location.longitude', coords.lng.toFixed(6));
+        upstreamUrl.searchParams.set('days', String(days));
+        upstreamUrl.searchParams.set('plantsDescription', 'true');
+        upstreamUrl.searchParams.set('languageCode', 'en');
+
+        const result = await fetchUpstreamJson({
+          url: upstreamUrl.toString(),
+          apiKey,
+          fieldMask: 'regionCode,dailyInfo',
+          referer,
+        });
+        sendJson(res, result.status, result.data);
+        return;
+      }
+
+      if (pathname === '/api/solar/building-insights' && req.method === 'GET') {
+        const coords = parseCoordinates(reqUrl.searchParams);
+        if (!coords) {
+          sendJson(res, 400, { error: 'INVALID_COORDINATES', message: 'Valid lat and lng query parameters are required.' });
+          return;
+        }
+        const upstreamUrl = new URL('https://solar.googleapis.com/v1/buildingInsights:findClosest');
+        upstreamUrl.searchParams.set('location.latitude', coords.lat.toFixed(6));
+        upstreamUrl.searchParams.set('location.longitude', coords.lng.toFixed(6));
+        upstreamUrl.searchParams.set('requiredQuality', 'BASE');
+
+        const result = await fetchUpstreamJson({
+          url: upstreamUrl.toString(),
+          apiKey,
+          fieldMask:
+            'name,center,boundingBox,imageryDate,imageryQuality,postalCode,administrativeArea,regionCode,solarPotential',
+          referer,
+        });
+
+        if (result.status === 404) {
+          sendJson(res, 200, {
+            available: false,
+            upstreamStatus: 404,
+            status: 'NOT_FOUND',
+            message:
+              result.data?.error?.message ||
+              'No building rooftop coverage found within 50 meters of these coordinates.',
+          });
+          return;
+        }
+
+        if (!result.ok) {
+          sendJson(res, result.status, result.data);
+          return;
+        }
+
+        sendJson(res, 200, { available: true, ...result.data });
+        return;
+      }
+
+      if (pathname === '/api/places/search-text' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const textQuery = String(body?.textQuery || '').trim();
+        if (!textQuery) {
+          sendJson(res, 400, { error: 'INVALID_QUERY', message: 'textQuery is required.' });
+          return;
+        }
+
+        const result = await fetchUpstreamJson({
+          url: 'https://places.googleapis.com/v1/places:searchText',
+          method: 'POST',
+          apiKey,
+          fieldMask: 'places.id,places.displayName,places.formattedAddress,places.location',
+          requireFieldMask: true,
+          referer,
+          body: {
+            textQuery,
+            languageCode: 'en',
+            pageSize: 1,
+          },
+        });
+        sendJson(res, result.status, result.data);
+        return;
+      }
+
+      sendJson(res, 404, { error: 'NOT_FOUND', message: `Unknown API route: ${pathname}` });
+      return;
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      setSecurityHeaders(res);
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Method Not Allowed');
+      return;
+    }
+
+    const decodedPath = decodeURIComponent(pathname);
+    const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+    let filePath = path.resolve(distDir, relativePath);
+
+    if (!filePath.startsWith(path.resolve(distDir))) {
+      setSecurityHeaders(res);
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
+
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      filePath = path.join(distDir, 'index.html');
+    }
+
+    if (!fs.existsSync(filePath)) {
+      setSecurityHeaders(res);
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Build output not found. Run `npm run build` first.');
+      return;
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
     setSecurityHeaders(res);
     res.writeHead(200, {
-      'Content-Type': 'application/javascript; charset=utf-8',
-      'Cache-Control': 'no-store',
+      'Content-Type': contentType,
+      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
     });
-    return res.end(
-      `window.__ENV__ = Object.freeze({ GOOGLE_MAPS_API_KEY: ${JSON.stringify(apiKey)} });\n`,
-    );
-  }
 
-  if (urlObj.pathname.startsWith('/api/')) {
-    return handleApiRequest(req, res, urlObj);
-  }
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
 
-  return serveStaticFile(res, distDir, urlObj.pathname);
+    fs.createReadStream(filePath).pipe(res);
+  } catch (err) {
+    console.error('[serve-dist] Request error:', err);
+    if (!res.headersSent) {
+      sendJson(res, 500, {
+        error: 'INTERNAL_SERVER_ERROR',
+        message: err instanceof Error ? err.message : 'Unexpected server error',
+      });
+    } else {
+      res.end();
+    }
+  }
 });
 
 server.listen(port, host, () => {
-  console.log(`Environmental Dashboard Angular server listening at http://${host}:${port}`);
-  console.log(`Serving static assets from: ${distDir}`);
+  console.log(`Environmental Dashboard server listening at http://${host}:${port}`);
+  console.log(`Serving static assets from ${distDir}`);
 });

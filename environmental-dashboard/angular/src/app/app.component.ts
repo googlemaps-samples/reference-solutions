@@ -1,309 +1,508 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit, inject } from '@angular/core';
-import { Subject, takeUntil } from 'rxjs';
-import { EnvironmentalMapComponent } from './components/environmental-map/environmental-map.component';
-import { EnvironmentalSidebarComponent } from './components/environmental-sidebar/environmental-sidebar.component';
-import { HeaderBarComponent } from './components/header-bar/header-bar.component';
 import {
-  AirQualityCurrentResponse,
-  BaseMapType,
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { GoogleMap, MapAdvancedMarker, MapRectangle } from '@angular/google-maps';
+import {
+  ActiveLocation,
+  AirQualityIndex,
+  AirQualityResponse,
   PollenForecastResponse,
-  SelectedLocation,
-  SolarInsightState,
+  PollenTypeInfo,
+  SolarBuildingInsightsResponse,
   UnitsSystem,
   WeatherCurrentResponse,
-  WeatherForecastResponse,
-} from './models/environment.models';
+  WeatherForecastDay,
+} from './models/environmental.models';
 import { EnvironmentalApiService } from './services/environmental-api.service';
-import { MapsLoaderService } from './services/maps-loader.service';
+import { GoogleMapsLoaderService } from './services/google-maps-loader.service';
 
-const SEED_QUERY = 'Phoenix City Hall, Phoenix, AZ';
-const SEED_FALLBACK_LOCATION: SelectedLocation = {
-  name: 'Phoenix City Hall',
-  formattedAddress: '33.44840, -112.07400',
+const PHOENIX_SEED = {
   lat: 33.4484,
   lng: -112.074,
-  source: 'seed',
+  zoom: 16,
+  query: 'Phoenix City Hall, Phoenix, AZ',
 };
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [
-    CommonModule,
-    HeaderBarComponent,
-    EnvironmentalSidebarComponent,
-    EnvironmentalMapComponent,
-  ],
-  template: `
-    <div class="app-shell">
-      <app-header-bar
-        [activeLocation]="activeLocation"
-        [unitsSystem]="unitsSystem"
-        [showAqiLayer]="showAqiLayer"
-        [mapType]="mapType"
-        [mapsReady]="mapsReady"
-        (placeSelected)="selectLocation($event)"
-        (resetPhoenix)="resetToPhoenix()"
-        (toggleUnits)="onToggleUnits()"
-        (toggleAqiLayer)="onToggleAqiLayer()"
-        (toggleMapType)="onToggleMapType()"
-      />
-
-      <main class="workspace">
-        <app-environmental-sidebar
-          [hasApiKey]="hasApiKey"
-          [location]="activeLocation"
-          [unitsSystem]="unitsSystem"
-          [weatherLoading]="weatherLoading"
-          [weatherError]="weatherError"
-          [weatherCurrent]="weatherCurrent"
-          [weatherForecast]="weatherForecast"
-          [airQualityLoading]="airQualityLoading"
-          [airQualityError]="airQualityError"
-          [airQuality]="airQuality"
-          [pollenLoading]="pollenLoading"
-          [pollenError]="pollenError"
-          [pollenForecast]="pollenForecast"
-          [solarState]="solarState"
-        />
-
-        <app-environmental-map
-          [mapsReady]="mapsReady"
-          [location]="activeLocation"
-          [mapType]="mapType"
-          [showAqiLayer]="showAqiLayer"
-          [solarData]="solarState.status === 'success' ? (solarState.data ?? null) : null"
-          (locationClicked)="selectLocation($event)"
-        />
-      </main>
-    </div>
-  `,
-  styles: [
-    `
-      .app-shell {
-        display: flex;
-        flex-direction: column;
-        height: 100vh;
-        width: 100%;
-        overflow: hidden;
-      }
-
-      .workspace {
-        display: flex;
-        flex: 1 1 auto;
-        min-height: 0;
-        height: calc(100vh - 64px);
-      }
-
-      @media (max-width: 960px) {
-        .app-shell {
-          height: auto;
-          min-height: 100vh;
-          overflow: visible;
-        }
-
-        .workspace {
-          flex-direction: column-reverse;
-          height: auto;
-        }
-      }
-    `,
-  ],
+  imports: [CommonModule, GoogleMap, MapAdvancedMarker, MapRectangle],
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  templateUrl: './app.component.html',
+  styleUrl: './app.component.css',
 })
 export class AppComponent implements OnInit, OnDestroy {
-  private readonly mapsLoader = inject(MapsLoaderService);
+  private readonly mapsLoader = inject(GoogleMapsLoaderService);
   private readonly envApi = inject(EnvironmentalApiService);
 
-  private readonly destroy$ = new Subject<void>();
-  private readonly cancelRequests$ = new Subject<void>();
-  private readonly cancelWeather$ = new Subject<void>();
+  readonly mapsReady = this.mapsLoader.mapsReady;
+  readonly mapsLoadError = this.mapsLoader.loadError;
+  readonly apiKeyMissing = this.mapsLoader.apiKeyMissing;
 
-  hasApiKey = this.mapsLoader.hasApiKey();
-  mapsReady = false;
+  readonly unitsSystem = signal<UnitsSystem>('IMPERIAL');
+  readonly mapTypeId = signal<'roadmap' | 'hybrid'>('roadmap');
+  readonly googleMapTypeId = computed(
+    () => this.mapTypeId() as unknown as google.maps.MapTypeId
+  );
+  readonly aqiOverlayEnabled = signal(false);
 
-  activeLocation: SelectedLocation = { ...SEED_FALLBACK_LOCATION };
-  unitsSystem: UnitsSystem = 'IMPERIAL';
-  showAqiLayer = false;
-  mapType: BaseMapType = 'roadmap';
+  readonly mapCenter = signal<google.maps.LatLngLiteral>({
+    lat: PHOENIX_SEED.lat,
+    lng: PHOENIX_SEED.lng,
+  });
+  readonly mapZoom = signal<number>(PHOENIX_SEED.zoom);
 
-  weatherLoading = false;
-  weatherError = '';
-  weatherCurrent: WeatherCurrentResponse | null = null;
-  weatherForecast: WeatherForecastResponse | null = null;
+  readonly activeLocation = signal<ActiveLocation>({
+    name: 'Phoenix City Hall',
+    formattedAddress: 'Resolving Phoenix seed location...',
+    lat: PHOENIX_SEED.lat,
+    lng: PHOENIX_SEED.lng,
+    source: 'seed',
+  });
 
-  airQualityLoading = false;
-  airQualityError = '';
-  airQuality: AirQualityCurrentResponse | null = null;
+  readonly selectedPosition = computed<google.maps.LatLngLiteral>(() => ({
+    lat: this.activeLocation().lat,
+    lng: this.activeLocation().lng,
+  }));
 
-  pollenLoading = false;
-  pollenError = '';
-  pollenForecast: PollenForecastResponse | null = null;
+  readonly markerPin = computed<google.maps.marker.PinElement | null>(() => {
+    if (!this.mapsReady()) return null;
+    return this.mapsLoader.createMarkerPin('#0f766e', '#064e3b');
+  });
 
-  solarState: SolarInsightState = { status: 'idle' };
+  readonly mapOptions: google.maps.MapOptions = {
+    mapId: 'DEMO_MAP_ID',
+    internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
+    clickableIcons: false,
+    streetViewControl: false,
+    mapTypeControl: false,
+    fullscreenControl: true,
+    zoomControl: true,
+    gestureHandling: 'greedy',
+  };
 
-  ngOnInit(): void {
-    this.hasApiKey = this.mapsLoader.hasApiKey();
+  readonly solarBoundsOptions: google.maps.RectangleOptions = {
+    strokeColor: '#f59e0b',
+    strokeOpacity: 0.95,
+    strokeWeight: 2,
+    fillColor: '#fbbf24',
+    fillOpacity: 0.2,
+    clickable: false,
+  };
 
-    void this.mapsLoader.loadMapsLibraries().then((ready) => {
-      this.mapsReady = ready;
-    });
+  // Live API states
+  readonly weatherLoading = signal(false);
+  readonly weatherError = signal<string | null>(null);
+  readonly weatherCurrent = signal<WeatherCurrentResponse | null>(null);
+  readonly weatherForecast = signal<WeatherForecastDay[]>([]);
 
-    if (this.hasApiKey) {
-      this.seedPhoenixLocation();
+  readonly airQualityLoading = signal(false);
+  readonly airQualityError = signal<string | null>(null);
+  readonly airQuality = signal<AirQualityResponse | null>(null);
+
+  readonly pollenLoading = signal(false);
+  readonly pollenError = signal<string | null>(null);
+  readonly pollen = signal<PollenForecastResponse | null>(null);
+
+  readonly solarLoading = signal(false);
+  readonly solarError = signal<string | null>(null);
+  readonly solar = signal<SolarBuildingInsightsResponse | null>(null);
+
+  readonly solarBounds = computed<google.maps.LatLngBoundsLiteral | null>(() => {
+    const data = this.solar();
+    if (!data || data.available === false || !data.boundingBox) {
+      return null;
     }
+    return {
+      south: data.boundingBox.sw.latitude,
+      west: data.boundingBox.sw.longitude,
+      north: data.boundingBox.ne.latitude,
+      east: data.boundingBox.ne.longitude,
+    };
+  });
+
+  readonly primaryAqi = computed<AirQualityIndex | null>(() => {
+    const indexes = this.airQuality()?.indexes;
+    if (!indexes?.length) return null;
+    return indexes.find((idx) => idx.code === 'usa_epa') ?? indexes[0];
+  });
+
+  readonly universalAqi = computed<AirQualityIndex | null>(() => {
+    const indexes = this.airQuality()?.indexes;
+    if (!indexes?.length) return null;
+    return indexes.find((idx) => idx.code === 'uaqi') ?? null;
+  });
+
+  readonly todayPollenTypes = computed<PollenTypeInfo[]>(() => {
+    const types = this.pollen()?.dailyInfo?.[0]?.pollenTypeInfo ?? [];
+    const order = ['TREE', 'GRASS', 'WEED'];
+    return [...types].sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code));
+  });
+
+  readonly activePollenPlants = computed(() => {
+    const plants = this.pollen()?.dailyInfo?.[0]?.plantInfo ?? [];
+    return plants.filter((p) => (p.indexInfo?.value ?? 0) > 0 || p.inSeason).slice(0, 4);
+  });
+
+  private mapInstance: google.maps.Map | null = null;
+  private aqiTileLayer: google.maps.ImageMapType | null = null;
+  private activeAbortController: AbortController | null = null;
+
+  async ngOnInit(): Promise<void> {
+    const ready = await this.mapsLoader.initialize();
+    if (!ready) {
+      return;
+    }
+    await this.loadPhoenixSeed();
   }
 
   ngOnDestroy(): void {
-    this.cancelRequests$.next();
-    this.cancelRequests$.complete();
-    this.cancelWeather$.next();
-    this.cancelWeather$.complete();
-    this.destroy$.next();
-    this.destroy$.complete();
+    this.activeAbortController?.abort();
   }
 
-  resetToPhoenix(): void {
-    if (this.hasApiKey) {
-      this.seedPhoenixLocation();
-    } else {
-      this.activeLocation = { ...SEED_FALLBACK_LOCATION };
+  onMapInitialized(map: google.maps.Map): void {
+    this.mapInstance = map;
+    this.syncAqiOverlay();
+  }
+
+  async loadPhoenixSeed(): Promise<void> {
+    this.mapZoom.set(PHOENIX_SEED.zoom);
+    let seedLat = PHOENIX_SEED.lat;
+    let seedLng = PHOENIX_SEED.lng;
+    let seedName = 'Phoenix City Hall';
+    let seedAddress = '200 W Washington St, Phoenix, AZ 85003';
+    let seedPlaceId: string | undefined;
+
+    try {
+      const resolved =
+        (await this.mapsLoader.searchPlaceByText(PHOENIX_SEED.query)) ??
+        (await this.resolveSeedViaBackend());
+      if (resolved) {
+        seedLat = resolved.lat;
+        seedLng = resolved.lng;
+        seedName = resolved.name;
+        seedAddress = resolved.formattedAddress;
+        seedPlaceId = resolved.placeId;
+      }
+    } catch {
+      // Retain default Phoenix City Hall coordinates if Places lookup fails
+    }
+
+    this.setInspectionTarget(
+      {
+        name: seedName,
+        formattedAddress: seedAddress,
+        lat: seedLat,
+        lng: seedLng,
+        placeId: seedPlaceId,
+        source: 'seed',
+      },
+      PHOENIX_SEED.zoom
+    );
+  }
+
+  private async resolveSeedViaBackend() {
+    try {
+      const res = await this.envApi.searchText(PHOENIX_SEED.query);
+      const first = res.places?.[0];
+      if (!first?.location) return null;
+      return {
+        name: first.displayName?.text || PHOENIX_SEED.query,
+        formattedAddress: first.formattedAddress || PHOENIX_SEED.query,
+        lat: first.location.latitude,
+        lng: first.location.longitude,
+        placeId: first.id,
+      };
+    } catch {
+      return null;
     }
   }
 
-  selectLocation(location: SelectedLocation): void {
-    this.activeLocation = location;
-    if (this.hasApiKey) {
-      this.fetchAllEnvironmentalData(location.lat, location.lng);
+  async onPlaceSelect(event: Event): Promise<void> {
+    const selectEvent = event as google.maps.places.PlacePredictionSelectEvent;
+    const prediction = selectEvent.placePrediction;
+    if (!prediction) return;
+
+    try {
+      const place = prediction.toPlace();
+      await place.fetchFields({
+        fields: ['id', 'displayName', 'formattedAddress', 'location', 'viewport'],
+      });
+      if (!place.location) return;
+
+      const lat = place.location.lat();
+      const lng = place.location.lng();
+      if (place.viewport && this.mapInstance) {
+        this.mapInstance.fitBounds(place.viewport);
+      } else {
+        this.mapZoom.set(17);
+      }
+
+      this.setInspectionTarget({
+        name: place.displayName || place.formattedAddress || 'Selected Place',
+        formattedAddress: place.formattedAddress || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        lat,
+        lng,
+        placeId: place.id,
+        source: 'autocomplete',
+      });
+    } catch {
+      // Ignore canceled or incomplete place selection
     }
   }
 
-  onToggleUnits(): void {
-    this.unitsSystem = this.unitsSystem === 'IMPERIAL' ? 'METRIC' : 'IMPERIAL';
-    if (this.hasApiKey) {
-      this.fetchWeatherData(this.activeLocation.lat, this.activeLocation.lng);
+  async onMapClick(event: google.maps.MapMouseEvent | google.maps.IconMouseEvent): Promise<void> {
+    if (!event.latLng) return;
+    const lat = event.latLng.lat();
+    const lng = event.latLng.lng();
+
+    // Immediately show coordinates & start environmental fetches while reverse geocoding runs
+    this.setInspectionTarget({
+      name: 'Inspecting Coordinates...',
+      formattedAddress: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+      lat,
+      lng,
+      source: 'map-click',
+    });
+
+    const resolved = await this.mapsLoader.reverseGeocode(lat, lng);
+    const current = this.activeLocation();
+    if (Math.abs(current.lat - lat) < 1e-6 && Math.abs(current.lng - lng) < 1e-6) {
+      this.activeLocation.set({
+        name: resolved.name,
+        formattedAddress: resolved.formattedAddress,
+        lat,
+        lng,
+        placeId: resolved.placeId,
+        source: 'map-click',
+      });
     }
   }
 
-  onToggleAqiLayer(): void {
-    this.showAqiLayer = !this.showAqiLayer;
+  toggleUnits(): void {
+    const next: UnitsSystem = this.unitsSystem() === 'IMPERIAL' ? 'METRIC' : 'IMPERIAL';
+    this.unitsSystem.set(next);
+    if (!this.apiKeyMissing()) {
+      const { lat, lng } = this.activeLocation();
+      this.fetchWeatherOnly(lat, lng, next);
+    }
   }
 
-  onToggleMapType(): void {
-    this.mapType = this.mapType === 'roadmap' ? 'hybrid' : 'roadmap';
+  toggleMapType(): void {
+    this.mapTypeId.set(this.mapTypeId() === 'roadmap' ? 'hybrid' : 'roadmap');
   }
 
-  private seedPhoenixLocation(): void {
-    this.envApi
-      .searchSeedPlace(SEED_QUERY)
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: (res) => {
-          const place = res.places?.[0];
-          if (place?.location) {
-            this.selectLocation({
-              name: place.displayName?.text || 'Phoenix City Hall',
-              formattedAddress:
-                place.formattedAddress ||
-                `${place.location.latitude.toFixed(5)}, ${place.location.longitude.toFixed(5)}`,
-              lat: place.location.latitude,
-              lng: place.location.longitude,
-              placeId: place.id,
-              source: 'seed',
-            });
-          } else {
-            this.selectLocation({ ...SEED_FALLBACK_LOCATION });
-          }
-        },
-        error: () => {
-          this.selectLocation({ ...SEED_FALLBACK_LOCATION });
-        },
-      });
+  toggleAqiLayer(): void {
+    this.aqiOverlayEnabled.set(!this.aqiOverlayEnabled());
+    this.syncAqiOverlay();
   }
 
-  private fetchAllEnvironmentalData(lat: number, lng: number): void {
-    this.cancelRequests$.next();
-    this.fetchWeatherData(lat, lng);
+  private syncAqiOverlay(): void {
+    if (!this.mapInstance) return;
+    this.mapInstance.overlayMapTypes.clear();
+    if (this.aqiOverlayEnabled()) {
+      if (!this.aqiTileLayer) {
+        this.aqiTileLayer = this.mapsLoader.createAqiHeatmapLayer();
+      }
+      if (this.aqiTileLayer) {
+        this.mapInstance.overlayMapTypes.insertAt(0, this.aqiTileLayer);
+      }
+    }
+  }
 
-    this.airQualityLoading = true;
-    this.airQualityError = '';
-    this.envApi
-      .getCurrentAirQuality(lat, lng)
-      .pipe(takeUntil(this.cancelRequests$), takeUntil(this.destroy$))
-      .subscribe({
-        next: (res) => {
-          this.airQuality = res;
-          this.airQualityLoading = false;
-        },
-        error: (err) => {
-          this.airQualityLoading = false;
-          this.airQualityError =
-            err?.error?.error?.message ||
-            err?.error?.error ||
-            'Unable to retrieve Air Quality data.';
-        },
-      });
+  private setInspectionTarget(location: ActiveLocation, zoom?: number): void {
+    this.activeLocation.set(location);
+    this.mapCenter.set({ lat: location.lat, lng: location.lng });
+    if (zoom !== undefined) {
+      this.mapZoom.set(zoom);
+    }
+    this.fetchAllEnvironmentalData(location.lat, location.lng, this.unitsSystem());
+  }
 
-    this.pollenLoading = true;
-    this.pollenError = '';
-    this.envApi
-      .getPollenForecast(lat, lng, 5)
-      .pipe(takeUntil(this.cancelRequests$), takeUntil(this.destroy$))
-      .subscribe({
-        next: (res) => {
-          this.pollenForecast = res;
-          this.pollenLoading = false;
-        },
-        error: (err) => {
-          this.pollenLoading = false;
-          this.pollenError =
-            err?.error?.error?.message ||
-            err?.error?.error ||
-            'Unable to retrieve Pollen forecast.';
-        },
-      });
+  private fetchWeatherOnly(lat: number, lng: number, units: UnitsSystem): void {
+    const controller = new AbortController();
+    this.weatherLoading.set(true);
+    this.weatherError.set(null);
 
-    this.solarState = { status: 'loading' };
-    this.envApi
-      .getSolarBuildingInsights(lat, lng)
-      .pipe(takeUntil(this.cancelRequests$), takeUntil(this.destroy$))
-      .subscribe((state) => {
-        this.solarState = state;
+    Promise.all([
+      this.envApi.getWeatherCurrent(lat, lng, units, controller.signal),
+      this.envApi.getWeatherForecast(lat, lng, units, 5, controller.signal),
+    ])
+      .then(([current, forecast]) => {
+        this.weatherCurrent.set(current);
+        this.weatherForecast.set((forecast.forecastDays ?? []).slice(0, 5));
+        this.weatherLoading.set(false);
+      })
+      .catch((err: unknown) => {
+        if ((err as Error)?.name === 'AbortError') return;
+        this.weatherError.set(err instanceof Error ? err.message : 'Unable to load Weather data.');
+        this.weatherLoading.set(false);
       });
   }
 
-  private fetchWeatherData(lat: number, lng: number): void {
-    this.cancelWeather$.next();
-    this.weatherLoading = true;
-    this.weatherError = '';
+  private fetchAllEnvironmentalData(lat: number, lng: number, units: UnitsSystem): void {
+    if (this.apiKeyMissing()) return;
 
-    this.envApi
-      .getCurrentWeather(lat, lng, this.unitsSystem)
-      .pipe(takeUntil(this.cancelWeather$), takeUntil(this.destroy$))
-      .subscribe({
-        next: (res) => {
-          this.weatherCurrent = res;
-          this.weatherLoading = false;
-        },
-        error: (err) => {
-          this.weatherLoading = false;
-          this.weatherError =
-            err?.error?.error?.message ||
-            err?.error?.error ||
-            'Unable to retrieve current Weather conditions.';
-        },
+    this.activeAbortController?.abort();
+    const controller = new AbortController();
+    this.activeAbortController = controller;
+    const { signal } = controller;
+
+    this.weatherLoading.set(true);
+    this.weatherError.set(null);
+    this.airQualityLoading.set(true);
+    this.airQualityError.set(null);
+    this.pollenLoading.set(true);
+    this.pollenError.set(null);
+    this.solarLoading.set(true);
+    this.solarError.set(null);
+
+    // 1. Weather Current + 5-day Forecast
+    Promise.all([
+      this.envApi.getWeatherCurrent(lat, lng, units, signal),
+      this.envApi.getWeatherForecast(lat, lng, units, 5, signal),
+    ])
+      .then(([current, forecast]) => {
+        if (signal.aborted) return;
+        this.weatherCurrent.set(current);
+        this.weatherForecast.set((forecast.forecastDays ?? []).slice(0, 5));
+        this.weatherLoading.set(false);
+      })
+      .catch((err: unknown) => {
+        if (signal.aborted || (err as Error)?.name === 'AbortError') return;
+        this.weatherError.set(err instanceof Error ? err.message : 'Weather data unavailable.');
+        this.weatherLoading.set(false);
       });
 
+    // 2. Air Quality Current Conditions
     this.envApi
-      .getDailyWeatherForecast(lat, lng, this.unitsSystem, 5)
-      .pipe(takeUntil(this.cancelWeather$), takeUntil(this.destroy$))
-      .subscribe({
-        next: (res) => {
-          this.weatherForecast = res;
-        },
-        error: () => {
-          this.weatherForecast = null;
-        },
+      .getAirQualityCurrent(lat, lng, signal)
+      .then((aq) => {
+        if (signal.aborted) return;
+        this.airQuality.set(aq);
+        this.airQualityLoading.set(false);
+      })
+      .catch((err: unknown) => {
+        if (signal.aborted || (err as Error)?.name === 'AbortError') return;
+        this.airQualityError.set(err instanceof Error ? err.message : 'Air quality data unavailable.');
+        this.airQualityLoading.set(false);
       });
+
+    // 3. Pollen 3-Day Forecast
+    this.envApi
+      .getPollenForecast(lat, lng, 3, signal)
+      .then((pollenData) => {
+        if (signal.aborted) return;
+        this.pollen.set(pollenData);
+        this.pollenLoading.set(false);
+      })
+      .catch((err: unknown) => {
+        if (signal.aborted || (err as Error)?.name === 'AbortError') return;
+        this.pollenError.set(err instanceof Error ? err.message : 'Pollen forecast unavailable.');
+        this.pollenLoading.set(false);
+      });
+
+    // 4. Solar Building Insights
+    this.envApi
+      .getSolarBuildingInsights(lat, lng, signal)
+      .then((solarData) => {
+        if (signal.aborted) return;
+        this.solar.set(solarData);
+        this.solarLoading.set(false);
+      })
+      .catch((err: unknown) => {
+        if (signal.aborted || (err as Error)?.name === 'AbortError') return;
+        this.solarError.set(err instanceof Error ? err.message : 'Solar insights unavailable.');
+        this.solarLoading.set(false);
+      });
+  }
+
+  formatTemp(degrees?: number): string {
+    if (degrees === undefined || degrees === null) return '--';
+    return `${Math.round(degrees)}°${this.unitsSystem() === 'IMPERIAL' ? 'F' : 'C'}`;
+  }
+
+  formatWind(value?: number, unit?: string): string {
+    if (value === undefined || value === null) return '--';
+    const suffix = unit === 'KILOMETERS_PER_HOUR' ? 'km/h' : 'mph';
+    return `${Math.round(value)} ${suffix}`;
+  }
+
+  formatPrecipQpf(quantity?: number, unit?: string): string {
+    if (quantity === undefined || quantity === null) return '--';
+    const suffix = unit === 'MILLIMETERS' ? 'mm' : 'in';
+    return `${quantity.toFixed(2)} ${suffix}`;
+  }
+
+  formatForecastDate(day: WeatherForecastDay): string {
+    const d = day.displayDate;
+    if (!d) return '';
+    const date = new Date(Date.UTC(d.year, d.month - 1, d.day));
+    return date.toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+  }
+
+  getWeatherIconUrl(iconBaseUri?: string): string {
+    if (!iconBaseUri) return '';
+    return `${iconBaseUri}.svg`;
+  }
+
+  getAqiBadgeColor(index?: AirQualityIndex | null): string {
+    const c = index?.color;
+    if (!c) return '#0f766e';
+    const to255 = (v?: number) => {
+      if (v === undefined) return 0;
+      return v <= 1 ? Math.round(v * 255) : Math.round(v);
+    };
+    return `rgb(${to255(c.red)}, ${to255(c.green)}, ${to255(c.blue)})`;
+  }
+
+  getPollenColor(type: PollenTypeInfo): string {
+    const val = type.indexInfo?.value ?? 0;
+    if (val >= 4) return '#dc2626';
+    if (val === 3) return '#d97706';
+    if (val === 2) return '#ca8a04';
+    if (val === 1) return '#16a34a';
+    return '#64748b';
+  }
+
+  formatPollutantUnit(unit?: string): string {
+    if (unit === 'MICROGRAMS_PER_CUBIC_METER') return 'µg/m³';
+    if (unit === 'PARTS_PER_BILLION') return 'ppb';
+    return unit ?? '';
+  }
+
+  getSolarArrayKw(): string {
+    const sp = this.solar()?.solarPotential;
+    if (!sp?.maxArrayPanelsCount) return '--';
+    const watts = sp.panelCapacityWatts ?? 400;
+    return ((sp.maxArrayPanelsCount * watts) / 1000).toFixed(1);
+  }
+
+  getSolarRoofArea(): string {
+    const areaMeters2 = this.solar()?.solarPotential?.wholeRoofStats?.areaMeters2;
+    if (areaMeters2 === undefined || areaMeters2 === null) return '--';
+    if (this.unitsSystem() === 'IMPERIAL') {
+      return `${Math.round(areaMeters2 * 10.7639).toLocaleString()} sq ft`;
+    }
+    return `${Math.round(areaMeters2).toLocaleString()} m²`;
+  }
+
+  getSolarYearlyKwh(): string {
+    const configs = this.solar()?.solarPotential?.solarPanelConfigs;
+    if (!configs?.length) return '--';
+    const maxConfig = configs[configs.length - 1];
+    return `${Math.round(maxConfig.yearlyEnergyDcKwh).toLocaleString()} kWh/yr`;
   }
 }

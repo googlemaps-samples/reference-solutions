@@ -1,56 +1,100 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getServerApiKey, GMP_ATTRIBUTION_ID } from '$lib/server/apiKey';
-import type { LatLngPoint } from '$lib/types/logistics';
+import { getGmpApiKey, GMP_ATTRIBUTION_ID, isValidLatLng } from '#lib/server/gmpProxy';
 
-interface SnapRoadsBody {
-	path?: LatLngPoint[];
+interface SnapBody {
+	points?: unknown[];
 	interpolate?: boolean;
 }
 
+interface UpstreamSnappedPoint {
+	location?: { latitude?: number; longitude?: number };
+	originalIndex?: number;
+	placeId?: string;
+}
+
 export const POST: RequestHandler = async ({ request }) => {
-	const apiKey = getServerApiKey();
-	if (!apiKey) {
-		return json({ error: 'PUBLIC_GOOGLE_MAPS_API_KEY is not configured.' }, { status: 400 });
-	}
-
-	let body: SnapRoadsBody;
+	let body: SnapBody;
 	try {
-		body = (await request.json()) as SnapRoadsBody;
+		body = (await request.json()) as SnapBody;
 	} catch {
-		return json({ error: 'Invalid JSON request body.' }, { status: 400 });
+		return json({ ok: false, error: 'Invalid JSON request body.' }, { status: 400 });
 	}
 
-	const points = Array.isArray(body.path) ? body.path.slice(0, 100) : [];
-	if (points.length < 2) {
-		return json({ error: 'At least 2 GPS coordinates are required.' }, { status: 400 });
+	if (!Array.isArray(body.points) || body.points.length < 2 || body.points.length > 100) {
+		return json(
+			{ ok: false, error: 'Provide between 2 and 100 GPS coordinate points.' },
+			{ status: 400 }
+		);
 	}
 
-	const pathParam = points
-		.filter((pt) => Number.isFinite(pt.lat) && Number.isFinite(pt.lng))
-		.map((pt) => `${pt.lat},${pt.lng}`)
-		.join('|');
+	const validPoints = body.points.filter(isValidLatLng);
+	if (validPoints.length !== body.points.length) {
+		return json({ ok: false, error: 'All GPS points must have valid lat/lng numbers.' }, { status: 400 });
+	}
 
-	const url = new URL('https://roads.googleapis.com/v1/snapToRoads');
-	url.searchParams.set('path', pathParam);
-	url.searchParams.set('interpolate', body.interpolate === false ? 'false' : 'true');
-	url.searchParams.set('key', apiKey);
-
-	const upstreamResponse = await fetch(url.toString(), {
-		method: 'GET',
-		headers: {
-			'X-Goog-Maps-Solution-ID': GMP_ATTRIBUTION_ID
-		}
-	});
-
-	const data = await upstreamResponse.json().catch(() => ({}));
-	if (!upstreamResponse.ok) {
+	const apiKey = getGmpApiKey();
+	if (!apiKey) {
 		return json({
 			ok: false,
-			upstreamStatus: upstreamResponse.status,
-			error: data?.error?.message || `Roads API error (${upstreamResponse.status})`
+			error: 'PUBLIC_GOOGLE_MAPS_API_KEY is not configured.'
 		});
 	}
 
-	return json({ ok: true, ...data });
+	const pathParam = validPoints.map((pt) => `${pt.lat},${pt.lng}`).join('|');
+	const interpolate = body.interpolate !== false;
+	const url = new URL('https://roads.googleapis.com/v1/snapToRoads');
+	url.searchParams.set('path', pathParam);
+	url.searchParams.set('interpolate', String(interpolate));
+	url.searchParams.set('key', apiKey);
+
+	try {
+		const upstream = await fetch(url.toString(), {
+			method: 'GET',
+			headers: {
+				'X-Goog-Maps-Solution-ID': GMP_ATTRIBUTION_ID
+			}
+		});
+
+		const payload = (await upstream.json()) as {
+			snappedPoints?: UpstreamSnappedPoint[];
+			warningMessage?: string;
+			error?: { message?: string; status?: string };
+		};
+
+		if (!upstream.ok) {
+			return json({
+				ok: false,
+				status: upstream.status,
+				error: payload.error?.message || `Roads API error (${upstream.status})`
+			});
+		}
+
+		const snappedPoints = (payload.snappedPoints ?? [])
+			.filter(
+				(sp) =>
+					typeof sp.location?.latitude === 'number' &&
+					typeof sp.location?.longitude === 'number' &&
+					typeof sp.placeId === 'string'
+			)
+			.map((sp) => ({
+				location: {
+					lat: sp.location!.latitude!,
+					lng: sp.location!.longitude!
+				},
+				originalIndex: sp.originalIndex,
+				placeId: sp.placeId!
+			}));
+
+		return json({
+			ok: true,
+			snappedPoints,
+			warningMessage: payload.warningMessage
+		});
+	} catch (err) {
+		return json({
+			ok: false,
+			error: err instanceof Error ? err.message : 'Failed to reach Roads API'
+		});
+	}
 };

@@ -1,668 +1,723 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import { PUBLIC_GOOGLE_MAPS_API_KEY } from '$app/env/public';
+	import { GoogleMapsOverlay } from '@deck.gl/google-maps';
+	import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 	import {
+		DEFAULT_SHELTER_QUERY,
 		FLOOD_ZONES,
-		HAZARD_TYPES,
-		INITIAL_INCIDENTS,
-		MIAMI_CENTER
-	} from '$lib/data/miamiHazards';
+		GMP_ATTRIBUTION_ID,
+		INCIDENT_TYPE_OPTIONS,
+		INITIAL_ZOOM,
+		MIAMI_CENTER,
+		SEED_INCIDENTS
+	} from '../lib/miamiData';
 	import {
-		ATTRIBUTION_ID,
-		buildSafeInfoWindowContent,
-		computeEvacuationRoute,
-		ensureMapsConfigured,
-		fetchElevationPoint,
-		fetchWeatherCurrentConditions,
-		loadAllGmpLibraries,
+		checkPointInFloodZones,
+		formatDistance,
+		formatDuration,
+		hasWebGL2Support,
+		toLatLngPoint,
+		type FloodPolygonEntry
+	} from '../lib/geoUtils';
+	import {
+		computeSafeEvacuationRoute,
+		fetchCurrentWeather,
+		fetchPointElevation,
+		loadMapsLibraries,
 		reverseGeocodePoint,
-		searchEmergencyShelters,
-		type LoadedGmpLibraries
-	} from '$lib/maps/gmpClient';
-	import { HeatmapOverlayController, type HeatmapRenderMode } from '$lib/maps/heatmapOverlay';
+		searchNearbyShelters,
+		type LoadedMapsLibraries
+	} from '../lib/mapsClient';
 	import type {
-		DraftIncidentReport,
 		EvacuationRouteSummary,
-		FloodZoneDefinition,
 		HazardIncident,
-		HazardType,
-		ShelterPlace,
-		WeatherSnapshot
-	} from '$lib/types';
+		IncidentEnrichment,
+		IncidentType,
+		LatLngPoint,
+		ShelterResult
+	} from '../lib/types';
 
-	const DEFAULT_WEATHER: WeatherSnapshot = {
-		conditionText: 'Loading live weather...',
-		temperatureDisplay: '--',
-		windSpeedText: '--',
-		windGustText: '--',
-		windDirectionText: '--',
-		precipProbPercent: null,
-		precipQpfText: '--',
-		thunderstormProbPercent: null,
-		isAvailable: false
-	};
+	const apiKey = (PUBLIC_GOOGLE_MAPS_API_KEY ?? '').trim();
+	const hasValidKey = apiKey.length > 0 && apiKey !== 'your_google_maps_api_key_here';
 
+	// DOM Bindings
 	let mapContainerEl = $state<HTMLDivElement | null>(null);
-	let autocompleteSlotEl = $state<HTMLDivElement | null>(null);
+	let autocompleteHostEl = $state<HTMLDivElement | null>(null);
 
-	let mobileSidebarOpen = $state(false);
+	// Reactive UI State
 	let mapReady = $state(false);
-	let initError = $state<string | null>(null);
-	let missingApiKey = $state(false);
+	let mapError = $state<string | null>(null);
+	let webgl2FallbackActive = $state(false);
 
 	let showHeatmap = $state(true);
-	let showFloodPolygons = $state(true);
+	let showPolygons = $state(true);
 	let avoidFloodZones = $state(true);
-	let heatmapMode = $state<HeatmapRenderMode>('deckgl-webgl2');
 
-	let incidents = $state<HazardIncident[]>([...INITIAL_INCIDENTS]);
-	let userReportedCount = $state(0);
-	let reportSubmittedToast = $state<string | null>(null);
+	let incidents = $state<HazardIncident[]>([...SEED_INCIDENTS]);
+	let selectedIncidentType = $state<IncidentType>('street_flooding');
+	let incidentNotes = $state('');
+	let reportSubmitMessage = $state<string | null>(null);
 
-	let miamiWeatherPill = $state<WeatherSnapshot>(DEFAULT_WEATHER);
+	let activeOrigin = $state<LatLngPoint>({ ...MIAMI_CENTER });
+	let enrichment = $state<IncidentEnrichment | null>(null);
+	let enrichingPoint = $state(false);
 
-	let draftReport = $state<DraftIncidentReport>({
-		lat: MIAMI_CENTER.lat,
-		lng: MIAMI_CENTER.lng,
-		address: 'Click anywhere on the Miami map to geotag an incident...',
-		elevationMeters: null,
-		elevationNote: 'Awaiting map click or location selection',
-		weather: DEFAULT_WEATHER,
-		hazardType: 'Flash Flooding',
-		notes: '',
-		loading: false,
-		errorMessage: null
-	});
-
-	let shelterQuery = $state('hospital and community center in Miami, FL');
-	let shelters = $state<ShelterPlace[]>([]);
-	let sheltersLoading = $state(false);
-	let sheltersError = $state<string | null>(null);
+	let shelterQuery = $state(DEFAULT_SHELTER_QUERY);
+	let shelters = $state<ShelterResult[]>([]);
+	let loadingShelters = $state(false);
+	let shelterSearchError = $state<string | null>(null);
 	let selectedShelterId = $state<string | null>(null);
 
 	let routeSummary = $state<EvacuationRouteSummary | null>(null);
-	let routeLoading = $state(false);
+	let computingRoute = $state(false);
 	let routeError = $state<string | null>(null);
 
-	// Non-reactive Google Maps runtime handles
-	let gmpLibs: LoadedGmpLibraries | null = null;
-	let mapInstance: google.maps.Map | null = null;
+	// Non-reactive Google Maps / deck.gl imperative handles
+	let libs: LoadedMapsLibraries | null = null;
+	let map: google.maps.Map | null = null;
 	let infoWindow: google.maps.InfoWindow | null = null;
-	let heatmapController: HeatmapOverlayController | null = null;
-	let floodPolygonEntries: { definition: FloodZoneDefinition; polygon: google.maps.Polygon }[] = [];
+	let geocoder: google.maps.Geocoder | null = null;
+	let elevator: google.maps.ElevationService | null = null;
+
+	let originMarker: google.maps.marker.AdvancedMarkerElement | null = null;
+	let floodPolygonEntries: FloodPolygonEntry[] = [];
 	let shelterMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
 	let userIncidentMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
-	let draftMarker: google.maps.marker.AdvancedMarkerElement | null = null;
 	let routePolylines: google.maps.Polyline[] = [];
-	let routeViaMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
+	let routeViaMarker: google.maps.marker.AdvancedMarkerElement | null = null;
 
-	function clearShelterMarkers(): void {
+	let googleMapsOverlay: GoogleMapsOverlay | null = null;
+	let heatmapLayer: HeatmapLayer<HazardIncident> | null = null;
+	let fallbackHeatCircles: google.maps.Circle[] = [];
+
+	function buildSafeInfoContent(title: string, lines: string[], badgeText?: string): HTMLElement {
+		const wrapper = document.createElement('div');
+		wrapper.style.fontFamily = 'Inter, system-ui, sans-serif';
+		wrapper.style.maxWidth = '240px';
+		wrapper.style.color = '#0f172a';
+
+		const heading = document.createElement('div');
+		heading.style.fontWeight = '700';
+		heading.style.fontSize = '13px';
+		heading.style.marginBottom = '4px';
+		heading.textContent = title;
+		wrapper.appendChild(heading);
+
+		if (badgeText) {
+			const badge = document.createElement('div');
+			badge.style.display = 'inline-block';
+			badge.style.fontSize = '11px';
+			badge.style.fontWeight = '600';
+			badge.style.padding = '2px 6px';
+			badge.style.borderRadius = '999px';
+			badge.style.background = '#e0f2fe';
+			badge.style.color = '#0369a1';
+			badge.style.marginBottom = '5px';
+			badge.textContent = badgeText;
+			wrapper.appendChild(badge);
+		}
+
+		for (const line of lines) {
+			const p = document.createElement('div');
+			p.style.fontSize = '12px';
+			p.style.color = '#475569';
+			p.style.lineHeight = '1.35';
+			p.style.marginBottom = '2px';
+			p.textContent = line;
+			wrapper.appendChild(p);
+		}
+		return wrapper;
+	}
+
+	function createHeatmapLayer(data: HazardIncident[], visible: boolean): HeatmapLayer<HazardIncident> {
+		return new HeatmapLayer<HazardIncident>({
+			id: 'miami-hazard-heatmap',
+			data,
+			visible,
+			getPosition: (d: HazardIncident) => [d.lng, d.lat],
+			getWeight: (d: HazardIncident) => d.weight,
+			radiusPixels: 42,
+			intensity: 1.4,
+			threshold: 0.05,
+			colorRange: [
+				[254, 240, 138, 130],
+				[253, 186, 116, 170],
+				[249, 115, 22, 200],
+				[239, 68, 68, 225],
+				[185, 28, 28, 245]
+			]
+		});
+	}
+
+	function syncFallbackHeatCircles() {
+		if (!libs || !map) return;
+		for (const c of fallbackHeatCircles) {
+			c.setMap(null);
+		}
+		fallbackHeatCircles = [];
+		if (!showHeatmap) return;
+
+		for (const inc of incidents) {
+			const ratio = Math.min(1, Math.max(0.2, inc.weight / 10));
+			const circle = new libs.maps.Circle({
+				map,
+				center: { lat: inc.lat, lng: inc.lng },
+				radius: 150 + inc.weight * 28,
+				strokeWeight: 0,
+				fillColor: inc.weight >= 8 ? '#dc2626' : inc.weight >= 6 ? '#f97316' : '#facc15',
+				fillOpacity: 0.14 + ratio * 0.2,
+				clickable: false,
+				zIndex: 1
+			});
+			fallbackHeatCircles.push(circle);
+		}
+	}
+
+	function syncHeatmapDisplay() {
+		if (webgl2FallbackActive) {
+			syncFallbackHeatCircles();
+			return;
+		}
+		if (googleMapsOverlay && heatmapLayer) {
+			try {
+				heatmapLayer = heatmapLayer.clone({
+					data: incidents,
+					visible: showHeatmap
+				});
+				googleMapsOverlay.setProps({ layers: [heatmapLayer] });
+			} catch {
+				webgl2FallbackActive = true;
+				syncFallbackHeatCircles();
+			}
+		}
+	}
+
+	function toggleHeatmapLayer() {
+		showHeatmap = !showHeatmap;
+		syncHeatmapDisplay();
+	}
+
+	function toggleFloodPolygons() {
+		showPolygons = !showPolygons;
+		for (const entry of floodPolygonEntries) {
+			entry.polygon.setMap(showPolygons ? map : null);
+		}
+	}
+
+	function renderFloodPolygons() {
+		if (!libs || !map) return;
+		for (const entry of floodPolygonEntries) {
+			entry.polygon.setMap(null);
+		}
+		floodPolygonEntries = [];
+
+		for (const zone of FLOOD_ZONES) {
+			const polygon = new libs.maps.Polygon({
+				paths: zone.paths,
+				strokeColor: zone.strokeColor,
+				strokeOpacity: 0.9,
+				strokeWeight: 2,
+				fillColor: zone.fillColor,
+				fillOpacity: zone.severity === 'severe' ? 0.28 : 0.2,
+				map: showPolygons ? map : null,
+				clickable: true,
+				zIndex: 2
+			});
+
+			polygon.addListener('click', (ev: google.maps.PolyMouseEvent) => {
+				if (ev.latLng) {
+					const pt = toLatLngPoint(ev.latLng);
+					void handleLocationSelect(pt);
+				}
+				if (infoWindow && map && ev.latLng) {
+					infoWindow.setPosition(ev.latLng);
+					infoWindow.setContent(
+						buildSafeInfoContent(
+							zone.name,
+							[zone.advisory],
+							`${zone.severity.toUpperCase()} FLOOD HAZARD`
+						)
+					);
+					infoWindow.open({ map, shouldFocus: false });
+				}
+			});
+
+			floodPolygonEntries.push({ def: zone, polygon });
+		}
+	}
+
+	function clearRouteOverlays() {
+		for (const poly of routePolylines) {
+			poly.setMap(null);
+		}
+		routePolylines = [];
+		if (routeViaMarker) {
+			routeViaMarker.map = null;
+			routeViaMarker = null;
+		}
+	}
+
+	function renderShelterMarkers(list: ShelterResult[]) {
+		if (!libs || !map) return;
 		for (const m of shelterMarkers) {
 			m.map = null;
 		}
 		shelterMarkers = [];
-	}
 
-	function clearRoutePolylines(): void {
-		for (const line of routePolylines) {
-			line.setMap(null);
-		}
-		routePolylines = [];
-		for (const m of routeViaMarkers) {
-			m.map = null;
-		}
-		routeViaMarkers = [];
-	}
-
-	function createOrMoveDraftMarker(pos: google.maps.LatLngLiteral): void {
-		if (!gmpLibs || !mapInstance) return;
-		if (!draftMarker) {
-			const pin = new gmpLibs.marker.PinElement({
-				glyphText: '!',
-				glyphColor: '#ffffff',
-				background: '#dc2626',
-				borderColor: '#ffffff',
-				scale: 1.15
-			});
-			draftMarker = new gmpLibs.marker.AdvancedMarkerElement({
-				map: mapInstance,
-				position: pos,
-				title: 'Selected Incident / Evacuation Origin',
-				content: pin
-			});
-			draftMarker.addListener('click', () => {
-				if (!infoWindow || !mapInstance || !draftMarker) return;
-				const content = buildSafeInfoWindowContent({
-					badge: 'Selected Origin / Incident',
-					badgeColor: '#dc2626',
-					title: draftReport.address,
-					subtitle: `${draftReport.lat.toFixed(5)}, ${draftReport.lng.toFixed(5)}`,
-					rows: [
-						{
-							label: 'Elevation',
-							value:
-								draftReport.elevationMeters !== null
-									? `${draftReport.elevationMeters.toFixed(2)} m`
-									: 'Unavailable'
-						},
-						{
-							label: 'Wind',
-							value: `${draftReport.weather.windSpeedText} ${draftReport.weather.windDirectionText}`.trim()
-						},
-						{
-							label: 'Precip',
-							value:
-								draftReport.weather.precipProbPercent !== null
-									? `${draftReport.weather.precipProbPercent}% (${draftReport.weather.precipQpfText})`
-									: draftReport.weather.precipQpfText
-						}
-					]
-				});
-				infoWindow.setContent(content);
-				infoWindow.open({ map: mapInstance, anchor: draftMarker });
-			});
-		} else {
-			draftMarker.position = pos;
-		}
-	}
-
-	async function enrichLocationForIncident(pos: google.maps.LatLngLiteral): Promise<void> {
-		const apiKey = (env.PUBLIC_GOOGLE_MAPS_API_KEY ?? '').trim();
-		draftReport = {
-			...draftReport,
-			lat: pos.lat,
-			lng: pos.lng,
-			address: 'Resolving street address...',
-			elevationNote: 'Querying Elevation API...',
-			loading: true,
-			errorMessage: null
-		};
-		createOrMoveDraftMarker(pos);
-
-		if (!gmpLibs) {
-			draftReport = {
-				...draftReport,
-				loading: false,
-				errorMessage: 'Maps libraries not initialized yet.'
-			};
-			return;
-		}
-
-		try {
-			const [addressResult, elevationResult, weatherResult] = await Promise.allSettled([
-				reverseGeocodePoint(gmpLibs.geocoding, pos),
-				fetchElevationPoint(gmpLibs.elevation, pos),
-				fetchWeatherCurrentConditions(apiKey, pos.lat, pos.lng)
-			]);
-
-			const resolvedAddress =
-				addressResult.status === 'fulfilled'
-					? addressResult.value
-					: `${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)} (Miami, FL)`;
-
-			const resolvedElevation =
-				elevationResult.status === 'fulfilled'
-					? elevationResult.value
-					: { elevationMeters: null, elevationNote: 'Elevation lookup failed' };
-
-			const resolvedWeather =
-				weatherResult.status === 'fulfilled' ? weatherResult.value : DEFAULT_WEATHER;
-
-			draftReport = {
-				...draftReport,
-				address: resolvedAddress,
-				elevationMeters: resolvedElevation.elevationMeters,
-				elevationNote: resolvedElevation.elevationNote,
-				weather: resolvedWeather,
-				loading: false,
-				errorMessage: null
-			};
-		} catch (err) {
-			draftReport = {
-				...draftReport,
-				loading: false,
-				errorMessage: err instanceof Error ? err.message : 'Unable to enrich coordinates.'
-			};
-		}
-	}
-
-	function handleSubmitIncident(event: SubmitEvent): void {
-		event.preventDefault();
-		if (!gmpLibs || !mapInstance) return;
-
-		const typeMeta = HAZARD_TYPES.find((t) => t.value === draftReport.hazardType);
-		const newIncident: HazardIncident = {
-			id: `user-inc-${Date.now()}`,
-			lat: draftReport.lat,
-			lng: draftReport.lng,
-			weight: typeMeta?.defaultWeight ?? 5,
-			type: draftReport.hazardType,
-			address: draftReport.address,
-			elevationMeters: draftReport.elevationMeters,
-			weatherSummary: draftReport.weather.conditionText,
-			windText: `${draftReport.weather.windSpeedText} ${draftReport.weather.windDirectionText}`.trim(),
-			precipText:
-				draftReport.weather.precipProbPercent !== null
-					? `${draftReport.weather.precipProbPercent}% • ${draftReport.weather.precipQpfText}`
-					: draftReport.weather.precipQpfText,
-			reportedAt: 'Just now',
-			isUserReported: true
-		};
-
-		incidents = [...incidents, newIncident];
-		userReportedCount += 1;
-		heatmapController?.updateIncidents(incidents);
-
-		const pin = new gmpLibs.marker.PinElement({
-			glyphText: '!',
-			glyphColor: '#ffffff',
-			background: '#b91c1c',
-			borderColor: '#fef08a',
-			scale: 0.95
-		});
-		const marker = new gmpLibs.marker.AdvancedMarkerElement({
-			map: mapInstance,
-			position: { lat: newIncident.lat, lng: newIncident.lng },
-			title: `${newIncident.type} — ${newIncident.address}`,
-			content: pin
-		});
-		marker.addListener('click', () => {
-			if (!infoWindow || !mapInstance) return;
-			const content = buildSafeInfoWindowContent({
-				badge: newIncident.type,
-				badgeColor: '#b91c1c',
-				title: newIncident.address,
-				subtitle: `Reported ${newIncident.reportedAt}`,
-				rows: [
-					{
-						label: 'Elevation',
-						value:
-							newIncident.elevationMeters !== null
-								? `${newIncident.elevationMeters.toFixed(2)} m`
-								: 'N/A'
-					},
-					{ label: 'Wind', value: newIncident.windText || 'N/A' },
-					{ label: 'Precipitation', value: newIncident.precipText || 'N/A' }
-				]
-			});
-			infoWindow.setContent(content);
-			infoWindow.open({ map: mapInstance, anchor: marker });
-		});
-		userIncidentMarkers.push(marker);
-
-		reportSubmittedToast = `Logged "${newIncident.type}" at ${newIncident.address}. Heatmap updated (${incidents.length} reports).`;
-		setTimeout(() => {
-			reportSubmittedToast = null;
-		}, 5000);
-	}
-
-	function renderShelterMarkers(list: ShelterPlace[]): void {
-		if (!gmpLibs || !mapInstance) return;
-		clearShelterMarkers();
+		const { AdvancedMarkerElement, PinElement } = libs.marker;
 
 		for (const shelter of list) {
-			const isHospital = shelter.category === 'hospital';
-			const pin = new gmpLibs.marker.PinElement({
-				glyphText: isHospital ? 'H' : 'S',
+			const isSelected = shelter.id === selectedShelterId;
+			const pin = new PinElement({
+				background: shelter.insideFloodZone
+					? '#d97706'
+					: shelter.category === 'hospital'
+						? '#059669'
+						: '#0d9488',
+				borderColor: isSelected ? '#0f172a' : '#ffffff',
+				glyphText: shelter.category === 'hospital' ? 'H' : 'S',
 				glyphColor: '#ffffff',
-				background: isHospital ? '#059669' : '#0284c7',
-				borderColor: '#ffffff',
-				scale: selectedShelterId === shelter.id ? 1.2 : 1.0
+				scale: isSelected ? 1.25 : 1.0
 			});
 
-			const marker = new gmpLibs.marker.AdvancedMarkerElement({
-				map: mapInstance,
-				position: { lat: shelter.lat, lng: shelter.lng },
-				title: shelter.displayName,
-				content: pin
+			const marker = new AdvancedMarkerElement({
+				map,
+				position: shelter.location,
+				title: shelter.name,
+				zIndex: isSelected ? 50 : 20
 			});
+			marker.append(pin);
 
 			marker.addListener('click', () => {
-				if (!infoWindow || !mapInstance) return;
-				const ratingStr =
-					shelter.rating !== null
-						? `${shelter.rating.toFixed(1)} ★ (${shelter.userRatingCount ?? 0} reviews)`
-						: 'No ratings listed';
-				const content = buildSafeInfoWindowContent({
-					badge: isHospital ? 'Emergency Hospital' : 'Civic Shelter / Center',
-					badgeColor: isHospital ? '#059669' : '#0284c7',
-					title: shelter.displayName,
-					subtitle: shelter.formattedAddress,
-					rows: [
-						{ label: 'Rating', value: ratingStr },
-						{ label: 'Status', value: shelter.businessStatus ?? 'OPERATIONAL' }
-					],
-					actionLabel: 'Route Evacuation Here',
-					onAction: () => {
-						infoWindow?.close();
-						void routeToShelter(shelter);
-					}
-				});
-				infoWindow.setContent(content);
-				infoWindow.open({ map: mapInstance, anchor: marker });
+				void selectShelterAndRoute(shelter);
+				if (infoWindow && map) {
+					const ratingLine =
+						shelter.rating !== null
+							? `Rating: ${shelter.rating.toFixed(1)} (${shelter.userRatingCount ?? 0} reviews)`
+							: 'Emergency shelter / medical facility';
+					infoWindow.setContent(
+						buildSafeInfoContent(
+							shelter.name,
+							[
+								shelter.address,
+								ratingLine,
+								shelter.insideFloodZone
+									? 'Caution: Located near active flood zone'
+									: 'Located outside active flood zones'
+							],
+							shelter.category === 'hospital' ? 'HOSPITAL' : 'COMMUNITY SHELTER'
+						)
+					);
+					infoWindow.open({ map, anchor: marker, shouldFocus: false });
+				}
 			});
 
 			shelterMarkers.push(marker);
 		}
 	}
 
-	async function loadShelters(queryText: string, autoRouteNearest = false): Promise<void> {
-		if (!gmpLibs) return;
-		sheltersLoading = true;
-		sheltersError = null;
+	async function handleLocationSelect(point: LatLngPoint, presetAddress?: string) {
+		if (!libs || !map || !geocoder || !elevator) return;
+		activeOrigin = point;
+		reportSubmitMessage = null;
+		enrichingPoint = true;
+
+		if (!originMarker) {
+			const pin = new libs.marker.PinElement({
+				background: '#e11d48',
+				borderColor: '#881337',
+				glyphText: '!',
+				glyphColor: '#ffffff',
+				scale: 1.15
+			});
+			originMarker = new libs.marker.AdvancedMarkerElement({
+				map,
+				position: point,
+				title: 'Selected Incident / Evacuation Origin',
+				zIndex: 60
+			});
+			originMarker.append(pin);
+		} else {
+			originMarker.position = point;
+		}
+
+		const insideZones = checkPointInFloodZones(
+			point,
+			floodPolygonEntries,
+			libs.geometry,
+			libs.core.LatLng
+		);
 
 		try {
-			const center = { lat: draftReport.lat, lng: draftReport.lng };
-			const found = await searchEmergencyShelters(gmpLibs.places, queryText, center);
+			const [resolvedAddress, elevData, weatherData] = await Promise.all([
+				presetAddress ? Promise.resolve(presetAddress) : reverseGeocodePoint(geocoder, point),
+				fetchPointElevation(elevator, point),
+				fetchCurrentWeather(apiKey, point)
+			]);
+
+			enrichment = {
+				location: point,
+				address: resolvedAddress,
+				elevationMeters: elevData.elevationMeters,
+				elevationResolutionMeters: elevData.resolutionMeters,
+				weather: weatherData,
+				insideFloodZones: insideZones,
+				enrichedAt: new Date().toLocaleTimeString()
+			};
+		} finally {
+			enrichingPoint = false;
+		}
+
+		// Recompute evacuation route from updated origin if a shelter is selected
+		const target = shelters.find((s) => s.id === selectedShelterId) ?? shelters[0];
+		if (target) {
+			await selectShelterAndRoute(target, false);
+		}
+	}
+
+	function submitIncidentReport() {
+		if (!libs || !map) return;
+		const meta =
+			INCIDENT_TYPE_OPTIONS.find((opt) => opt.value === selectedIncidentType) ??
+			INCIDENT_TYPE_OPTIONS[0];
+		const pt = enrichment?.location ?? activeOrigin;
+		const addr = enrichment?.address ?? `${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)} (Miami, FL)`;
+
+		const newIncident: HazardIncident = {
+			id: `citizen-${Date.now()}`,
+			lat: pt.lat,
+			lng: pt.lng,
+			weight: meta.defaultWeight,
+			type: selectedIncidentType,
+			address: addr,
+			elevationMeters: enrichment?.elevationMeters ?? null,
+			reportedAt: new Date().toISOString(),
+			notes: incidentNotes.trim() || `Resident reported ${meta.label.toLowerCase()}.`,
+			userSubmitted: true
+		};
+
+		incidents = [newIncident, ...incidents];
+		syncHeatmapDisplay();
+
+		const pin = new libs.marker.PinElement({
+			background: meta.badgeColor,
+			borderColor: '#ffffff',
+			glyphText: 'R',
+			glyphColor: '#ffffff',
+			scale: 0.95
+		});
+		const marker = new libs.marker.AdvancedMarkerElement({
+			map,
+			position: { lat: newIncident.lat, lng: newIncident.lng },
+			title: `${meta.label}: ${newIncident.address}`,
+			zIndex: 35
+		});
+		marker.append(pin);
+		marker.addListener('click', () => {
+			if (infoWindow && map) {
+				infoWindow.setContent(
+					buildSafeInfoContent(
+						meta.label,
+						[
+							newIncident.address,
+							newIncident.elevationMeters !== null
+								? `Elevation: ${newIncident.elevationMeters} m`
+								: 'Elevation: N/A',
+							newIncident.notes
+						],
+						'RESIDENT REPORT'
+					)
+				);
+				infoWindow.open({ map, anchor: marker, shouldFocus: false });
+			}
+		});
+		userIncidentMarkers.push(marker);
+
+		if (infoWindow && map) {
+			infoWindow.setContent(
+				buildSafeInfoContent(
+					`Logged: ${meta.label}`,
+					[newIncident.address, 'Heatmap updated with new hazard report.'],
+					'REPORT RECORDED'
+				)
+			);
+			infoWindow.open({ map, anchor: marker, shouldFocus: false });
+		}
+
+		incidentNotes = '';
+		reportSubmitMessage = `Report logged at ${addr} and added to HeatmapLayer.`;
+	}
+
+	async function handleFindShelters(autoRoute = true) {
+		if (!libs || !map) return;
+		loadingShelters = true;
+		shelterSearchError = null;
+
+		try {
+			const found = await searchNearbyShelters(
+				libs.places,
+				libs.geometry,
+				libs.core.LatLng,
+				shelterQuery,
+				activeOrigin,
+				floodPolygonEntries
+			);
 			shelters = found;
-			renderShelterMarkers(found);
 
 			if (found.length === 0) {
-				sheltersError = 'No hospitals or community shelters matched this query in Miami.';
+				shelterSearchError = 'No matching shelters found nearby. Try broadening your query.';
+				renderShelterMarkers([]);
 				return;
 			}
 
-			if (autoRouteNearest) {
-				// Pick nearest shelter outside active flood-hazard zones when possible
-				const activePolygons = floodPolygonEntries;
-				const ranked = [...found].sort((a, b) => {
-					const aInside = activePolygons.some((p) =>
-						gmpLibs!.geometry.poly.containsLocation(
-							new gmpLibs!.core.LatLng(a.lat, a.lng),
-							p.polygon
-						)
-					);
-					const bInside = activePolygons.some((p) =>
-						gmpLibs!.geometry.poly.containsLocation(
-							new gmpLibs!.core.LatLng(b.lat, b.lng),
-							p.polygon
-						)
-					);
-					if (aInside !== bInside) return aInside ? 1 : -1;
-					const da = Math.hypot(a.lat - center.lat, a.lng - center.lng);
-					const db = Math.hypot(b.lat - center.lat, b.lng - center.lng);
-					return da - db;
-				});
-				await routeToShelter(ranked[0]);
+			const firstSafe = found.find((s) => !s.insideFloodZone) ?? found[0];
+			if (autoRoute && firstSafe) {
+				await selectShelterAndRoute(firstSafe, true);
+			} else {
+				renderShelterMarkers(found);
 			}
 		} catch (err) {
-			sheltersError =
-				err instanceof Error ? err.message : 'Places API (New) shelter search failed.';
+			shelterSearchError =
+				err instanceof Error
+					? `Shelter search failed: ${err.message}`
+					: 'Unable to query Places API (New).';
 		} finally {
-			sheltersLoading = false;
+			loadingShelters = false;
 		}
 	}
 
-	async function routeToShelter(shelter: ShelterPlace): Promise<void> {
-		if (!gmpLibs || !mapInstance) return;
+	async function selectShelterAndRoute(shelter: ShelterResult, fitViewport = true) {
+		if (!libs || !map) return;
 		selectedShelterId = shelter.id;
 		renderShelterMarkers(shelters);
-
-		routeLoading = true;
+		computingRoute = true;
 		routeError = null;
-		clearRoutePolylines();
 
 		try {
-			const origin = { lat: draftReport.lat, lng: draftReport.lng };
-			const originLabel = draftReport.address || `${origin.lat.toFixed(4)}, ${origin.lng.toFixed(4)}`;
-
-			const { route, summary } = await computeEvacuationRoute({
-				routesLib: gmpLibs.routes,
-				coreLib: gmpLibs.core,
-				geometryLib: gmpLibs.geometry,
-				origin,
-				originLabel,
+			const result = await computeSafeEvacuationRoute(
+				libs.routes,
+				libs.geometry,
+				libs.core.LatLng,
+				activeOrigin,
 				shelter,
 				avoidFloodZones,
-				polygonEntries: floodPolygonEntries
-			});
+				floodPolygonEntries
+			);
 
-			const created = route.createPolylines({
+			clearRouteOverlays();
+
+			if (!result) {
+				routeSummary = null;
+				routeError = 'No drivable evacuation route returned for this shelter.';
+				return;
+			}
+
+			routeSummary = result.summary;
+
+			const polylines = result.route.createPolylines({
 				polylineOptions: {
-					strokeColor: summary.intersectsFloodZone ? '#d97706' : '#0f766e',
+					map,
+					strokeColor: result.summary.intersectsFloodZone ? '#dc2626' : '#0284c7',
 					strokeWeight: 6,
 					strokeOpacity: 0.92,
-					zIndex: 10
+					zIndex: 40
 				}
 			});
-			for (const line of created) {
-				line.setMap(mapInstance);
-				routePolylines.push(line);
+			for (const poly of polylines) {
+				poly.setMap(map);
+				routePolylines.push(poly);
 			}
 
-			if (route.viewport) {
-				mapInstance.fitBounds(route.viewport, { top: 48, right: 48, bottom: 84, left: 48 });
-			} else {
-				const bounds = new gmpLibs.core.LatLngBounds();
-				bounds.extend(origin);
-				bounds.extend({ lat: shelter.lat, lng: shelter.lng });
-				mapInstance.fitBounds(bounds, 64);
+			if (result.summary.viaWaypointUsed) {
+				const viaPin = new libs.marker.PinElement({
+					background: '#0284c7',
+					borderColor: '#ffffff',
+					glyphText: 'B',
+					glyphColor: '#ffffff',
+					scale: 0.85
+				});
+				routeViaMarker = new libs.marker.AdvancedMarkerElement({
+					map,
+					position: result.summary.viaWaypointUsed,
+					title: 'Safe Flood-Zone Bypass Waypoint',
+					zIndex: 45
+				});
+				routeViaMarker.append(viaPin);
 			}
 
-			routeSummary = summary;
+			if (fitViewport && result.route.path && result.route.path.length > 0) {
+				const bounds = new libs.core.LatLngBounds();
+				bounds.extend(activeOrigin);
+				bounds.extend(shelter.location);
+				for (const pt of result.route.path) {
+					bounds.extend(toLatLngPoint(pt));
+				}
+				map.fitBounds(bounds, { top: 48, bottom: 72, left: 48, right: 48 });
+			}
 		} catch (err) {
 			routeError =
-				err instanceof Error ? err.message : 'Unable to calculate evacuation route via Routes API.';
+				err instanceof Error
+					? `Route calculation failed: ${err.message}`
+					: 'Unable to calculate evacuation route via Routes API.';
 		} finally {
-			routeLoading = false;
+			computingRoute = false;
 		}
 	}
 
-	function toggleHeatmapLayer(): void {
-		showHeatmap = !showHeatmap;
-		heatmapController?.setVisible(showHeatmap);
-	}
-
-	function toggleFloodPolygons(): void {
-		showFloodPolygons = !showFloodPolygons;
-		for (const entry of floodPolygonEntries) {
-			entry.polygon.setMap(showFloodPolygons ? mapInstance : null);
-		}
-	}
-
-	async function handleAvoidFloodToggle(): Promise<void> {
+	function handleAvoidFloodToggle() {
 		avoidFloodZones = !avoidFloodZones;
-		if (selectedShelterId) {
-			const current = shelters.find((s) => s.id === selectedShelterId);
-			if (current) {
-				await routeToShelter(current);
-			}
+		const current = shelters.find((s) => s.id === selectedShelterId) ?? shelters[0];
+		if (current) {
+			void selectShelterAndRoute(current, false);
 		}
-	}
-
-	async function handleFindSafeShelterClick(): Promise<void> {
-		await loadShelters(shelterQuery, true);
-	}
-
-	function handleShelterSearchSubmit(event: SubmitEvent): void {
-		event.preventDefault();
-		void loadShelters(shelterQuery, false);
 	}
 
 	onMount(() => {
-		let disposed = false;
-		const mapListeners: google.maps.MapsEventListener[] = [];
+		let cancelled = false;
 
-		async function bootstrapApp(): Promise<void> {
-			const apiKey = (env.PUBLIC_GOOGLE_MAPS_API_KEY ?? '').trim();
-			if (!apiKey || apiKey === 'your_google_maps_api_key_here') {
-				missingApiKey = true;
-				initError =
-					'Missing PUBLIC_GOOGLE_MAPS_API_KEY in .env. Add a Google Maps Demo Key or Cloud API key to activate the Miami map, Places, Routes, Geocoding, Elevation, and Weather services.';
+		async function bootstrap() {
+			if (!hasValidKey) {
+				mapError =
+					'Missing PUBLIC_GOOGLE_MAPS_API_KEY. Copy .env.example to .env and add your Maps Demo Key or Google Cloud API key.';
 				return;
 			}
-
 			if (!mapContainerEl) return;
 
 			try {
-				ensureMapsConfigured(apiKey);
-				const libs = await loadAllGmpLibraries();
-				if (disposed) return;
+				libs = await loadMapsLibraries(apiKey);
+				if (cancelled || !mapContainerEl) return;
 
-				gmpLibs = libs;
-
-				const map = new libs.maps.Map(mapContainerEl, {
+				map = new libs.maps.Map(mapContainerEl, {
 					center: MIAMI_CENTER,
-					zoom: 13,
+					zoom: INITIAL_ZOOM,
 					mapId: 'DEMO_MAP_ID',
 					mapTypeControl: false,
 					streetViewControl: false,
 					fullscreenControl: true,
 					clickableIcons: false,
-					internalUsageAttributionIds: [ATTRIBUTION_ID]
+					internalUsageAttributionIds: [GMP_ATTRIBUTION_ID]
 				});
-				mapInstance = map;
+
 				infoWindow = new libs.maps.InfoWindow();
+				geocoder = new libs.geocoding.Geocoder();
+				elevator = new libs.elevation.ElevationService();
 
-				// Render Miami Flood-Hazard Zone Polygons
-				floodPolygonEntries = FLOOD_ZONES.map((zone) => {
-					const polygon = new libs.maps.Polygon({
-						paths: zone.paths,
-						strokeColor: zone.strokeColor,
-						strokeOpacity: 0.85,
-						strokeWeight: 2,
-						fillColor: zone.fillColor,
-						fillOpacity: 0.24,
-						clickable: true,
-						zIndex: 4,
-						map: showFloodPolygons ? map : null
-					});
+				// Render flood-hazard polygons first so click enrichment can test containment
+				renderFloodPolygons();
 
-					const polyListener = polygon.addListener('click', (e: google.maps.PolyMouseEvent) => {
-						if (!infoWindow || !mapInstance || !e.latLng) return;
-						const content = buildSafeInfoWindowContent({
-							badge: `${zone.severity} Flood Zone`,
-							badgeColor: zone.strokeColor,
-							title: zone.name,
-							rows: [{ label: 'Advisory', value: zone.description }]
+				// Mount deck.gl HeatmapLayer via GoogleMapsOverlay (with WebGL2 headless fallback)
+				if (hasWebGL2Support()) {
+					try {
+						heatmapLayer = createHeatmapLayer(incidents, showHeatmap);
+						googleMapsOverlay = new GoogleMapsOverlay({
+							layers: [heatmapLayer],
+							interleaved: false
 						});
-						infoWindow.setContent(content);
-						infoWindow.setPosition(e.latLng);
-						infoWindow.open(mapInstance);
-					});
-					mapListeners.push(polyListener);
+						googleMapsOverlay.setMap(map);
+					} catch {
+						webgl2FallbackActive = true;
+						syncFallbackHeatCircles();
+					}
+				} else {
+					webgl2FallbackActive = true;
+					syncFallbackHeatCircles();
+				}
 
-					return { definition: zone, polygon };
-				});
-
-				// Initialize deck.gl HeatmapLayer via GoogleMapsOverlay (with graceful headless fallback)
-				heatmapController = new HeatmapOverlayController(map, libs.maps);
-				heatmapMode = await heatmapController.init(incidents);
-				if (disposed) return;
-
-				// Mount native PlaceAutocompleteElement (gmp-select -> toPlace() -> fetchFields())
-				if (autocompleteSlotEl) {
-					const autocompleteEl = new libs.places.PlaceAutocompleteElement({
+				// Mount native PlaceAutocompleteElement (gmp-select) for address lookup
+				if (autocompleteHostEl) {
+					const autocomplete = new libs.places.PlaceAutocompleteElement({
 						includedRegionCodes: ['us'],
-						locationBias: {
-							center: MIAMI_CENTER,
-							radius: 25000
-						}
+						locationBias: { center: MIAMI_CENTER, radius: 18000 },
+						internalUsageAttributionIds: [GMP_ATTRIBUTION_ID]
 					});
-					autocompleteEl.style.width = '100%';
-					autocompleteEl.addEventListener('gmp-select', async (rawEvent: Event) => {
-						const selectEvent = rawEvent as google.maps.places.PlacePredictionSelectEvent;
-						if (!selectEvent.placePrediction) return;
-						const place = selectEvent.placePrediction.toPlace();
+					autocomplete.id = 'incident-address-autocomplete';
+					autocompleteHostEl.replaceChildren(autocomplete);
+
+					autocomplete.addEventListener('gmp-select', async (ev: Event) => {
+						const selectEv = ev as google.maps.places.PlacePredictionSelectEvent;
+						const place = selectEv.placePrediction.toPlace();
 						await place.fetchFields({
 							fields: ['displayName', 'formattedAddress', 'location']
 						});
-						if (!place.location) return;
-						const coords = { lat: place.location.lat(), lng: place.location.lng() };
-						map.panTo(coords);
-						map.setZoom(14);
-						await enrichLocationForIncident(coords);
-						if (selectedShelterId) {
-							const activeShelter = shelters.find((s) => s.id === selectedShelterId);
-							if (activeShelter) {
-								await routeToShelter(activeShelter);
-							}
+						if (place.location && map) {
+							const pt = toLatLngPoint(place.location);
+							map.panTo(pt);
+							await handleLocationSelect(
+								pt,
+								place.formattedAddress ?? place.displayName ?? undefined
+							);
 						}
 					});
-					autocompleteSlotEl.replaceChildren(autocompleteEl);
 				}
 
-				// Click anywhere on the map to geotag + enrich an incident report
-				const clickListener = map.addListener('click', (event: google.maps.MapMouseEvent) => {
-					if (!event.latLng) return;
-					const clicked = { lat: event.latLng.lat(), lng: event.latLng.lng() };
-					void enrichLocationForIncident(clicked);
+				// Click anywhere on the map to populate geotagged civic incident report
+				map.addListener('click', (event: google.maps.MapMouseEvent) => {
+					if (event.latLng) {
+						void handleLocationSelect(toLatLngPoint(event.latLng));
+					}
 				});
-				mapListeners.push(clickListener);
 
 				mapReady = true;
 
-				// Initial Miami weather pill + center enrichment + live nearby emergency shelters + initial safe route
-				const [weatherSnapshot] = await Promise.all([
-					fetchWeatherCurrentConditions(apiKey, MIAMI_CENTER.lat, MIAMI_CENTER.lng),
-					enrichLocationForIncident(MIAMI_CENTER),
-					loadShelters(shelterQuery, true)
-				]);
-				if (!disposed) {
-					miamiWeatherPill = weatherSnapshot;
-				}
+				// Initial enrichment + shelter search + safe evacuation route
+				await handleLocationSelect(MIAMI_CENTER);
+				await handleFindShelters(true);
 			} catch (err) {
-				if (!disposed) {
-					initError =
-						err instanceof Error
-							? err.message
-							: 'Failed to initialize Google Maps Platform services.';
-				}
+				mapError =
+					err instanceof Error
+						? `Failed to initialize Google Maps Platform: ${err.message}`
+						: 'Failed to initialize Google Maps Platform.';
 			}
 		}
 
-		void bootstrapApp();
+		void bootstrap();
 
 		return () => {
-			disposed = true;
-			for (const listener of mapListeners) {
-				listener.remove();
-			}
-			heatmapController?.destroy();
-			clearShelterMarkers();
-			clearRoutePolylines();
-			for (const m of userIncidentMarkers) {
-				m.map = null;
-			}
-			if (draftMarker) {
-				draftMarker.map = null;
-			}
-			for (const entry of floodPolygonEntries) {
-				entry.polygon.setMap(null);
+			cancelled = true;
+			clearRouteOverlays();
+			for (const m of shelterMarkers) m.map = null;
+			for (const m of userIncidentMarkers) m.map = null;
+			if (originMarker) originMarker.map = null;
+			for (const c of fallbackHeatCircles) c.setMap(null);
+			for (const entry of floodPolygonEntries) entry.polygon.setMap(null);
+			if (googleMapsOverlay) {
+				googleMapsOverlay.setMap(null);
+				googleMapsOverlay.finalize();
+				googleMapsOverlay = null;
 			}
 		};
 	});
 </script>
 
 <div class="app-shell">
+	<!-- Top Command Header -->
 	<header class="top-header">
 		<div class="brand-group">
-			<div class="brand-icon" aria-hidden="true">
-				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2">
-					<path d="M12 2L3 7v6c0 5.25 3.83 10.15 9 11 5.17-.85 9-5.75 9-11V7l-9-5z" />
-					<path d="M8 13c1.2-1 2.4-1 3.6 0s2.4 1 3.6 0" />
+			<div class="brand-badge" aria-hidden="true">
+				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2">
+					<path d="M12 2L2 7l10 5 10-5-10-5z" />
+					<path d="M2 17l10 5 10-5" />
+					<path d="M2 12l10 5 10-5" />
 				</svg>
 			</div>
-			<div class="brand-title-wrap">
-				<h1 class="brand-title">Miami Civic Flood &amp; Shelter Router</h1>
+			<div class="brand-titles">
+				<h1 class="brand-title">Miami Disaster Hazard &amp; Safe Shelter Portal</h1>
 				<span class="brand-subtitle">
-					Hazard Heatmap • Incident Enricher • Flood-Bypass Evacuation
+					Storm/Flood Heatmap · Citizen Incident Reporter · Flood-Bypass Evacuation Router
 				</span>
 			</div>
 		</div>
 
-		<div class="header-controls">
-			<div class="weather-pill" title="Live Miami Weather API conditions">
-				<span
-					class="status-dot"
-					class:warning={(miamiWeatherPill.precipProbPercent ?? 0) >= 40}
-				></span>
-				{#if miamiWeatherPill.isAvailable}
+		<div class="header-actions">
+			<div class="weather-pill" title="Live Miami meteorological conditions">
+				<span class="weather-dot"></span>
+				{#if enrichment?.weather.isAvailable}
 					<span>
-						Miami: {miamiWeatherPill.temperatureDisplay} • {miamiWeatherPill.conditionText} • Wind {miamiWeatherPill.windSpeedText}
+						Miami: {enrichment.weather.conditionText} · {enrichment.weather.temperatureLabel} · Wind {enrichment.weather.windSpeedLabel}
 					</span>
 				{:else}
-					<span>Miami Hazard Monitor • Active</span>
+					<span>Miami Hazard Watch · {incidents.length} Reports</span>
 				{/if}
 			</div>
 
@@ -670,177 +725,175 @@
 				id="layer-toggle-heatmap"
 				data-testid="layer-toggle-heatmap"
 				type="button"
-				class="layer-toggle-btn"
-				class:active={showHeatmap}
+				class="layer-toggle-btn {showHeatmap ? 'active' : ''}"
 				aria-pressed={showHeatmap}
 				onclick={toggleHeatmapLayer}
 			>
-				Heatmap ({incidents.length})
+				Heatmap {showHeatmap ? 'ON' : 'OFF'}
 			</button>
 
 			<button
 				id="layer-toggle-polygons"
 				data-testid="layer-toggle-polygons"
 				type="button"
-				class="layer-toggle-btn"
-				class:active={showFloodPolygons}
-				aria-pressed={showFloodPolygons}
+				class="layer-toggle-btn {showPolygons ? 'active' : ''}"
+				aria-pressed={showPolygons}
 				onclick={toggleFloodPolygons}
 			>
-				Flood Zones ({FLOOD_ZONES.length})
+				Flood Zones {showPolygons ? 'ON' : 'OFF'}
 			</button>
 
 			<button
 				id="find-shelter-btn"
 				data-testid="find-shelter-btn"
 				type="button"
-				class="primary-cta"
-				disabled={!mapReady || sheltersLoading || routeLoading}
-				onclick={handleFindSafeShelterClick}
+				class="cta-btn"
+				disabled={!mapReady || loadingShelters}
+				onclick={() => handleFindShelters(true)}
 			>
-				{routeLoading ? 'Routing...' : 'Find Safe Shelter'}
-			</button>
-
-			<button
-				type="button"
-				class="mobile-drawer-btn"
-				aria-label="Toggle civic control sidebar"
-				onclick={() => (mobileSidebarOpen = !mobileSidebarOpen)}
-			>
-				{mobileSidebarOpen ? 'Map' : 'Controls'}
+				{loadingShelters ? 'Searching...' : 'Find Safe Shelter'}
 			</button>
 		</div>
 	</header>
 
-	<main class="workspace">
-		<aside class="sidebar" class:open={mobileSidebarOpen}>
+	<!-- Split-Screen Workspace -->
+	<div class="workspace">
+		<!-- Left Control Sidebar -->
+		<aside class="sidebar">
 			<!-- [A] Civic Incident Reporter -->
-			<section
-				id="incident-report-panel"
-				data-testid="incident-report-panel"
-				class="card"
-				aria-label="Civic Incident Reporter"
-			>
+			<section id="incident-report-panel" data-testid="incident-report-panel" class="card">
 				<div class="card-header">
-					<div class="card-title-group">
-						<span class="card-badge-num">A</span>
-						<h2 class="card-title">Civic Incident Reporter</h2>
-					</div>
-					<span class="tag tag-red">
-						{userReportedCount > 0 ? `+${userReportedCount} Logged` : 'Click Map'}
+					<h2 class="card-title">Civic Incident Reporter</h2>
+					<span class="badge badge-info">
+						{enrichingPoint ? 'Enriching...' : 'Click Map to Pin'}
 					</span>
 				</div>
 
-				<p class="hint-text">
-					Click anywhere on the Miami map to geotag an incident. Address, terrain elevation, and
-					live storm telemetry populate automatically.
-				</p>
+				<div class="autocomplete-wrapper">
+					<span class="field-label">Jump to Address (Places Autocomplete)</span>
+					<div bind:this={autocompleteHostEl} class="autocomplete-host"></div>
+				</div>
+
+				{#if enrichment && enrichment.insideFloodZones.length > 0}
+					<div class="zone-alert-banner">
+						Flood Hazard Warning: Location falls inside {enrichment.insideFloodZones[0].name}
+					</div>
+				{/if}
 
 				<div class="telemetry-grid">
 					<div class="telemetry-box full">
-						<span class="telemetry-label">Reverse-Geocoded Location</span>
-						<span class="telemetry-value">{draftReport.address}</span>
-						<span class="telemetry-sub">
-							{draftReport.lat.toFixed(5)}, {draftReport.lng.toFixed(5)}
-						</span>
+						<div class="telemetry-k">Reverse-Geocoded Street Address</div>
+						<div class="telemetry-v">
+							{enrichment?.address ?? 'Click anywhere on the Miami map to geocode...'}
+						</div>
+						<div class="telemetry-sub">
+							Coords: {activeOrigin.lat.toFixed(5)}, {activeOrigin.lng.toFixed(5)}
+						</div>
 					</div>
 
 					<div class="telemetry-box">
-						<span class="telemetry-label">Terrain Elevation</span>
-						<span class="telemetry-value">
-							{draftReport.elevationMeters !== null
-								? `${draftReport.elevationMeters.toFixed(2)} m`
-								: draftReport.loading
-									? 'Loading...'
-									: '--'}
-						</span>
-						<span class="telemetry-sub">{draftReport.elevationNote}</span>
-					</div>
-
-					<div class="telemetry-box">
-						<span class="telemetry-label">Live Wind &amp; Rain</span>
-						<span class="telemetry-value">
-							{draftReport.weather.isAvailable
-								? `${draftReport.weather.windSpeedText} ${draftReport.weather.windDirectionText}`.trim()
-								: draftReport.loading
-									? 'Loading...'
-									: 'Unavailable'}
-						</span>
-						<span class="telemetry-sub">
-							{#if draftReport.weather.isAvailable}
-								Gust {draftReport.weather.windGustText} • Rain{' '}
-								{draftReport.weather.precipProbPercent !== null
-									? `${draftReport.weather.precipProbPercent}%`
-									: '--'} ({draftReport.weather.precipQpfText})
+						<div class="telemetry-k">Terrain Elevation</div>
+						<div class="telemetry-v">
+							{#if enrichment?.elevationMeters !== null && enrichment?.elevationMeters !== undefined}
+								{enrichment.elevationMeters} m
 							{:else}
-								{draftReport.weather.statusNote ?? 'Weather API pending'}
+								--
 							{/if}
-						</span>
+						</div>
+						<div class="telemetry-sub">
+							{#if enrichment?.elevationMeters !== null && enrichment?.elevationMeters !== undefined}
+								{enrichment.elevationMeters < 1.5 ? 'Low-lying surge risk' : 'Above baseline surge'}
+							{:else}
+								Elevation API
+							{/if}
+						</div>
+					</div>
+
+					<div class="telemetry-box">
+						<div class="telemetry-k">Wind &amp; Gusts</div>
+						<div class="telemetry-v">
+							{enrichment?.weather.windSpeedLabel ?? '--'}
+							{#if enrichment?.weather.windDirection && enrichment.weather.windDirection !== '--'}
+								({enrichment.weather.windDirection})
+							{/if}
+						</div>
+						<div class="telemetry-sub">
+							Gust: {enrichment?.weather.windGustLabel ?? '--'}
+						</div>
+					</div>
+
+					<div class="telemetry-box full">
+						<div class="telemetry-k">Live Precipitation &amp; Conditions (Weather API)</div>
+						<div class="telemetry-v">
+							{enrichment?.weather.conditionText ?? 'Awaiting telemetry'} · Prob:{' '}
+							{enrichment?.weather.precipitationChance ?? '--'} · QPF:{' '}
+							{enrichment?.weather.precipitationAmount ?? '--'}
+						</div>
 					</div>
 				</div>
 
-				{#if draftReport.errorMessage}
-					<p class="hint-text" style="color: #b91c1c;">{draftReport.errorMessage}</p>
-				{/if}
-
-				<form onsubmit={handleSubmitIncident} style="display: grid; gap: 8px;">
-					<label class="field-label">
-						Hazard Category
+				<div class="form-row">
+					<div class="form-col">
+						<label class="field-label" for="incident-type-select">Hazard Type</label>
 						<select
 							id="incident-type-select"
 							data-testid="incident-type-select"
 							class="select-input"
-							bind:value={draftReport.hazardType}
+							bind:value={selectedIncidentType}
 						>
-							{#each HAZARD_TYPES as item}
-								<option value={item.value}>{item.label}</option>
+							{#each INCIDENT_TYPE_OPTIONS as option}
+								<option value={option.value}>{option.label}</option>
 							{/each}
 						</select>
-					</label>
-
-					<button
-						id="incident-submit-btn"
-						data-testid="incident-submit-btn"
-						type="submit"
-						class="submit-btn"
-						disabled={!mapReady || draftReport.loading}
-					>
-						Log Hazard Report to Heatmap
-					</button>
-				</form>
-
-				{#if reportSubmittedToast}
-					<div class="tag tag-green" role="status" style="border-radius: 8px; padding: 6px 10px;">
-						{reportSubmittedToast}
 					</div>
+				</div>
+
+				<div class="form-row">
+					<div class="form-col">
+						<label class="field-label" for="incident-notes-input">Field Notes (Optional)</label>
+						<input
+							id="incident-notes-input"
+							type="text"
+							class="text-input"
+							placeholder="e.g., Water 12 in deep blocking eastbound lane"
+							bind:value={incidentNotes}
+						/>
+					</div>
+				</div>
+
+				<button
+					id="incident-submit-btn"
+					data-testid="incident-submit-btn"
+					type="button"
+					class="btn-primary"
+					disabled={!mapReady}
+					onclick={submitIncidentReport}
+				>
+					Log Hazard Report to Heatmap
+				</button>
+
+				{#if reportSubmitMessage}
+					<div class="feedback-banner" role="status">{reportSubmitMessage}</div>
 				{/if}
 			</section>
 
 			<!-- [B] Safe Shelter Evacuation Route Summary -->
-			<section
-				id="route-summary-card"
-				data-testid="route-summary-card"
-				class="card"
-				aria-label="Safe Shelter Evacuation Route Summary"
-			>
+			<section id="route-summary-card" data-testid="route-summary-card" class="card">
 				<div class="card-header">
-					<div class="card-title-group">
-						<span class="card-badge-num">B</span>
-						<h2 class="card-title">Evacuation Route Summary</h2>
-					</div>
+					<h2 class="card-title">Safe Shelter Evacuation Route</h2>
 					{#if routeSummary}
-						{#if !routeSummary.intersectsFloodZone}
-							<span class="tag tag-green">Flood-Zone Bypass Verified</span>
+						{#if routeSummary.intersectsFloodZone}
+							<span class="badge badge-warn">Intersects Flood Zone</span>
+						{:else if routeSummary.bypassApplied}
+							<span class="badge badge-safe">Flood-Zone Bypass Verified</span>
 						{:else}
-							<span class="tag tag-amber">Crosses Flood Zone</span>
+							<span class="badge badge-safe">Clear of Flood Zones</span>
 						{/if}
-					{:else}
-						<span class="tag tag-slate">Ready</span>
 					{/if}
 				</div>
 
 				<label class="toggle-row">
-					<span>Avoid Active Flood-Hazard Polygons</span>
+					<span>Avoid Active Flood-Hazard Zones</span>
 					<input
 						id="avoid-flood-toggle"
 						data-testid="avoid-flood-toggle"
@@ -850,185 +903,168 @@
 					/>
 				</label>
 
-				{#if routeLoading}
-					<p class="hint-text">Computing evacuation corridor via Routes API...</p>
+				{#if computingRoute}
+					<div class="telemetry-sub">Computing flood-aware evacuation route via Routes API...</div>
 				{:else if routeError}
-					<p class="hint-text" style="color: #b91c1c;">{routeError}</p>
+					<div class="zone-alert-banner">{routeError}</div>
 				{:else if routeSummary}
 					<div class="telemetry-box">
-						<span class="telemetry-label">Destination Shelter</span>
-						<span class="telemetry-value">{routeSummary.shelterName}</span>
-						<span class="telemetry-sub">{routeSummary.shelterAddress}</span>
+						<div class="telemetry-k">Destination Shelter</div>
+						<div class="telemetry-v">{routeSummary.shelterName}</div>
+						<div class="telemetry-sub">{routeSummary.shelterAddress}</div>
 					</div>
 
 					<div class="route-metrics">
-						<div class="metric-card">
-							<span class="telemetry-label">Estimated ETA</span>
-							<div class="metric-val">{routeSummary.durationText}</div>
+						<div class="telemetry-box">
+							<div class="telemetry-k">Est. Travel Time</div>
+							<div class="telemetry-v">{formatDuration(routeSummary.durationMillis)}</div>
 						</div>
-						<div class="metric-card">
-							<span class="telemetry-label">Route Distance</span>
-							<div class="metric-val">{routeSummary.distanceText}</div>
+						<div class="telemetry-box">
+							<div class="telemetry-k">Evacuation Distance</div>
+							<div class="telemetry-v">{formatDistance(routeSummary.distanceMeters)}</div>
 						</div>
 					</div>
 
-					{#if routeSummary.usedBypassWaypoint}
-						<div class="tag tag-blue" style="border-radius: 8px; padding: 6px 9px;">
-							Detour Active: {routeSummary.bypassWaypointLabel} (via-waypoint injected)
-						</div>
-					{:else if routeSummary.intersectsFloodZone}
-						<div class="tag tag-amber" style="border-radius: 8px; padding: 6px 9px;">
-							Intersects: {routeSummary.intersectedZoneNames.join(', ')}
+					{#if routeSummary.viaWaypointUsed}
+						<div class="feedback-banner">
+							Detour routed around hazard perimeter via safe waypoint ({routeSummary.viaWaypointUsed.lat.toFixed(4)}, {routeSummary.viaWaypointUsed.lng.toFixed(4)}).
 						</div>
 					{/if}
 
-					{#if routeSummary.stepPreviews.length > 0}
-						<ol class="step-list">
-							{#each routeSummary.stepPreviews as step}
-								<li>
-									{step.instruction}
-									{#if step.distanceText}
-										<span> ({step.distanceText})</span>
-									{/if}
-								</li>
+					{#if routeSummary.steps.length > 0}
+						<ol class="route-steps">
+							{#each routeSummary.steps as step}
+								<li>{step.instruction} ({step.distanceText})</li>
 							{/each}
 						</ol>
 					{/if}
 				{:else}
-					<p class="hint-text">
-						Click <strong>Find Safe Shelter</strong> or select any hospital/community center below
-						to calculate a flood-avoiding evacuation route.
-					</p>
+					<div class="telemetry-sub">
+						Click "Find Safe Shelter" or select a shelter below to draw an evacuation route.
+					</div>
 				{/if}
 			</section>
 
-			<!-- [C] Live Nearby Emergency Shelters -->
-			<section
-				id="shelter-list"
-				data-testid="shelter-list"
-				class="card"
-				aria-label="Live Nearby Emergency Shelters"
-			>
+			<!-- [C] Nearby Emergency Shelters List -->
+			<section id="shelter-list" data-testid="shelter-list" class="card">
 				<div class="card-header">
-					<div class="card-title-group">
-						<span class="card-badge-num">C</span>
-						<h2 class="card-title">Nearby Emergency Shelters</h2>
-					</div>
-					<span class="tag tag-blue">{shelters.length} Found</span>
+					<h2 class="card-title">Nearby Emergency Shelters</h2>
+					<span class="badge badge-info">{shelters.length} Found</span>
 				</div>
 
-				<div class="field-label">
-					Jump Origin via Place Autocomplete
-					<div bind:this={autocompleteSlotEl} class="autocomplete-slot"></div>
-				</div>
-
-				<form class="search-row" onsubmit={handleShelterSearchSubmit}>
+				<form
+					class="search-row"
+					onsubmit={(e) => {
+						e.preventDefault();
+						void handleFindShelters(true);
+					}}
+				>
 					<input
 						id="shelter-search-input"
 						data-testid="shelter-search-input"
 						type="text"
 						class="text-input"
-						bind:value={shelterQuery}
-						placeholder="Search hospitals or community centers..."
 						aria-label="Search nearby hospitals or community centers"
+						placeholder="Search hospitals or community centers..."
+						bind:value={shelterQuery}
 					/>
-					<button
-						type="submit"
-						class="secondary-btn"
-						disabled={!mapReady || sheltersLoading}
-					>
-						{sheltersLoading ? '...' : 'Search'}
+					<button type="submit" class="btn-secondary" disabled={!mapReady || loadingShelters}>
+						Search
 					</button>
 				</form>
 
-				{#if sheltersError}
-					<p class="hint-text" style="color: #b91c1c;">{sheltersError}</p>
+				{#if shelterSearchError}
+					<div class="zone-alert-banner">{shelterSearchError}</div>
 				{/if}
 
 				<div class="shelter-items">
 					{#each shelters as shelter}
-						<article
-							class="shelter-item"
-							class:selected={selectedShelterId === shelter.id}
-						>
+						<div class="shelter-item {shelter.id === selectedShelterId ? 'selected' : ''}">
 							<div class="shelter-top">
-								<span class="shelter-name">{shelter.displayName}</span>
-								<span class="tag {shelter.category === 'hospital' ? 'tag-green' : 'tag-blue'}">
-									{shelter.category === 'hospital' ? 'Hospital' : 'Shelter'}
-								</span>
-							</div>
-							<div class="shelter-address">{shelter.formattedAddress}</div>
-							<div class="shelter-footer">
-								<span class="shelter-meta">
-									{#if shelter.rating !== null}
-										{shelter.rating.toFixed(1)} ★ ({shelter.userRatingCount ?? 0})
-									{:else}
-										{shelter.businessStatus ?? 'Active'}
-									{/if}
-								</span>
+								<div>
+									<h3 class="shelter-name">{shelter.name}</h3>
+									<p class="shelter-addr">{shelter.address}</p>
+								</div>
 								<button
 									type="button"
 									class="route-btn"
-									disabled={routeLoading}
-									onclick={() => void routeToShelter(shelter)}
+									onclick={() => selectShelterAndRoute(shelter, true)}
 								>
 									Route Here
 								</button>
 							</div>
-						</article>
+							<div class="shelter-meta">
+								<span class="badge {shelter.insideFloodZone ? 'badge-amber' : 'badge-safe'}">
+									{shelter.insideFloodZone ? 'Near Flood Zone' : 'Safe Elevation Zone'}
+								</span>
+								<span>{formatDistance(shelter.distanceFromOriginMeters)}</span>
+								{#if shelter.rating !== null}
+									<span>★ {shelter.rating.toFixed(1)} ({shelter.userRatingCount ?? 0})</span>
+								{/if}
+								{#if shelter.businessStatus === 'OPERATIONAL'}
+									<span>Operational</span>
+								{/if}
+							</div>
+						</div>
 					{/each}
 				</div>
 			</section>
 		</aside>
 
-		<section class="map-stage" aria-label="Interactive Miami Hazard Map">
-			<div id="map-container" data-testid="map-container" bind:this={mapContainerEl} class="map-container"></div>
+		<!-- Right Interactive Map Canvas -->
+		<main class="map-pane">
+			<div id="map-container" data-testid="map-container" bind:this={mapContainerEl}></div>
 
-			{#if initError}
-				<div class="banner-overlay" class:error={!missingApiKey} role="alert">
-					<strong>{missingApiKey ? 'API Key Setup Required' : 'Map Initialization Notice'}:</strong>
-					{initError}
+			{#if mapError}
+				<div class="map-error-overlay" role="alert">
+					<div class="map-error-box">
+						<h2>Google Maps Configuration Required</h2>
+						<p>{mapError}</p>
+						<p>
+							Set <code>PUBLIC_GOOGLE_MAPS_API_KEY</code> in your local <code>.env</code> file
+							using a free Maps Demo Key or Google Cloud API key, then restart the server.
+						</p>
+					</div>
 				</div>
 			{/if}
 
+			{#if mapReady && enrichingPoint}
+				<div class="map-overlay-banner">
+					Enriching location via Geocoding, Elevation, and Weather APIs...
+				</div>
+			{/if}
+
+			<!-- Bottom-Left Map Legend & Disclaimer -->
 			<div class="map-legend">
-				<div class="legend-header">
-					<span>Miami Flood &amp; Shelter Legend</span>
-					<span class="tag tag-slate">
-						{heatmapMode === 'deckgl-webgl2' ? 'deck.gl WebGL2' : 'Canvas Thermal'}
-					</span>
+				<div class="legend-title">
+					<span>Hazard &amp; Evacuation Legend</span>
+					{#if webgl2FallbackActive}
+						<span class="badge badge-amber">2D Fallback</span>
+					{/if}
 				</div>
 				<div class="legend-items">
-					<div class="legend-row">
+					<div class="legend-item">
 						<span class="swatch swatch-heat"></span>
-						<span>Incident Heatmap</span>
+						<span>Incident Density</span>
 					</div>
-					<div class="legend-row">
-						<span class="swatch swatch-poly"></span>
-						<span>Flood-Hazard Zone</span>
+					<div class="legend-item">
+						<span class="swatch swatch-zone"></span>
+						<span>Flood Hazard Zone</span>
 					</div>
-					<div class="legend-row">
+					<div class="legend-item">
+						<span class="swatch swatch-shelter"></span>
+						<span>Safe Shelter / Hospital</span>
+					</div>
+					<div class="legend-item">
 						<span class="swatch swatch-route"></span>
 						<span>Evacuation Route</span>
 					</div>
-					<div class="legend-row">
-						<span class="swatch swatch-hosp"></span>
-						<span>Hospital (H)</span>
-					</div>
-					<div class="legend-row">
-						<span class="swatch swatch-shelter"></span>
-						<span>Community Shelter (S)</span>
-					</div>
-					<div class="legend-row">
-						<span class="swatch swatch-incident"></span>
-						<span>Reported Incident (!)</span>
-					</div>
 				</div>
-				<div class="disclaimer-note">
-					Informational civic planning tool only — not an official 911 or emergency dispatch
-					system. Follow Miami-Dade Emergency Management directives or dial 911 in emergencies.
+				<div class="legend-disclaimer">
+					Civic planning visualization powered by Google Maps Platform. During an active
+					emergency, follow official Miami-Dade Emergency Management directives.
 				</div>
 			</div>
-		</section>
-	</main>
+		</main>
+	</div>
 </div>

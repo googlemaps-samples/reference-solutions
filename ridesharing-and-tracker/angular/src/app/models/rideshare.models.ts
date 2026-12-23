@@ -1,86 +1,86 @@
-export type VehicleEmissionType = 'GASOLINE' | 'HYBRID' | 'ELECTRIC';
+export type EmissionType = 'GASOLINE' | 'HYBRID' | 'ELECTRIC';
 
-export type RouteOptionKind = 'fastest' | 'eco';
+export type RouteOptionType = 'fastest' | 'eco';
 
 export type FareTierId = 'economy' | 'comfort' | 'green';
 
 export type DispatchPhase =
   | 'idle'
-  | 'searching'
   | 'en_route_to_pickup'
-  | 'arriving_pickup'
   | 'in_trip'
-  | 'arrived_dropoff';
+  | 'completed';
 
-export interface LatLngPoint {
-  lat: number;
-  lng: number;
-}
-
-export interface ResolvedPlace {
+export interface PlacePoint {
   id: string;
-  name: string;
+  displayName: string;
   formattedAddress: string;
-  location: LatLngPoint;
+  location: google.maps.LatLngLiteral;
 }
 
-export interface ComputedRouteOption {
-  kind: RouteOptionKind;
-  label: string;
+export interface ComputedRouteInfo {
+  type: RouteOptionType;
+  labels: string[];
   distanceMeters: number;
   durationSeconds: number;
   staticDurationSeconds: number;
-  fuelConsumptionMicroliters: number | null;
-  path: LatLngPoint[];
-  routeLabels: string[];
-  matchesBoth: boolean;
+  trafficDelaySeconds: number;
+  fuelConsumptionMicroliters: number;
+  path: google.maps.LatLngLiteral[];
+  localizedDistance?: string;
+  localizedDuration?: string;
+  isSameAsFastest?: boolean;
 }
 
 export interface EcoSavingsSummary {
   fuelSavedLiters: number;
-  fuelSavedPercent: number;
+  fuelSavedGallons: number;
+  energySavedKwh: number;
   co2SavedGrams: number;
+  percentSaved: number;
   timeDeltaSeconds: number;
-  isSameAsFastest: boolean;
-  emissionType: VehicleEmissionType;
+  routesIdentical: boolean;
 }
 
 export interface FareEstimate {
   id: FareTierId;
   name: string;
-  subtitle: string;
-  badge: string;
+  tagline: string;
+  vehicleBadge: string;
   baseFare: number;
   distanceFare: number;
   timeFare: number;
-  greenDiscount: number;
+  ecoCredit: number;
   totalFare: number;
-  etaOffsetMinutes: number;
-  co2Label: string;
-  seats: number;
+  distanceMiles: number;
+  durationMinutes: number;
+  ecoCallout: string;
 }
 
 export interface CandidateDriver {
   id: string;
   name: string;
   rating: number;
+  tripsCompleted: number;
   vehicleModel: string;
-  licensePlate: string;
-  emissionType: VehicleEmissionType;
-  location: LatLngPoint;
-  matrixDistanceMeters: number | null;
-  matrixDurationSeconds: number | null;
-  isDispatched: boolean;
+  vehicleColor: string;
+  plate: string;
+  emissionType: EmissionType;
+  location: google.maps.LatLngLiteral;
+  etaToPickupSeconds?: number;
+  distanceToPickupMeters?: number;
 }
 
-export interface DriverTelemetry {
-  driver: CandidateDriver | null;
+export interface DispatchSimulationState {
   phase: DispatchPhase;
-  statusLabel: string;
-  position: LatLngPoint | null;
-  heading: number;
-  remainingSeconds: number;
-  remainingMeters: number;
+  isRunning: boolean;
+  assignedDriver: CandidateDriver | null;
+  approachPath: google.maps.LatLngLiteral[];
+  approachDurationSeconds: number;
+  approachDistanceMeters: number;
+  driverPosition: google.maps.LatLngLiteral | null;
+  driverHeading: number;
+  remainingEtaSeconds: number;
+  remainingDistanceMeters: number;
   progressPercent: number;
-  pickupPath: LatLngPoint[];
+  statusLabel: string;
 }

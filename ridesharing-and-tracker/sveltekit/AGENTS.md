@@ -1,28 +1,46 @@
-# AGENTS.md — Google Maps Platform Engineering Guardrails
-
-This SvelteKit application is built with **zero-deprecation, modern Google Maps Platform APIs** and strict security hygiene. Future coding agents modifying this repository MUST follow these rules.
+# AGENTS.md — SvelteKit Ridesharing & Live Driver Tracking
 
 ## Modern Google Maps Platform APIs Used
 
-- **Maps JS Loader (`@googlemaps/js-api-loader` v2):** `setOptions()` + `importLibrary('core' | 'maps' | 'marker' | 'places' | 'routes' | 'geometry')` inside Svelte `onMount`.
-- **Usage Attribution:** `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']` configured on both `setOptions()` and `new google.maps.Map(...)`.
-- **Markers:** `AdvancedMarkerElement` and `PinElement` (`glyphText`, `marker.append(element)`) with `mapId: 'DEMO_MAP_ID'`.
-- **Places:** `PlaceAutocompleteElement` (`gmp-select` event + `event.placePrediction.toPlace()` + `place.fetchFields()`), `Place.searchByText`, and server proxy `places.googleapis.com/v1/places:searchText` with `X-Goog-FieldMask`.
-- **Routes:** `Route.computeRoutes`, `RouteMatrix.computeRouteMatrix`, and server proxies `routes.googleapis.com/directions/v2:computeRoutes` (with `TRAFFIC_AWARE_OPTIMAL`, `FUEL_CONSUMPTION`, `FUEL_EFFICIENT`) and `routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix` with `X-Goog-FieldMask`.
-- **Geometry:** `geometry.encoding.decodePath` and `geometry.spherical.computeDistanceBetween` / `computeHeading`.
+This standalone SvelteKit v3 + Svelte 5 + TypeScript application exclusively uses modern, zero-deprecation Google Maps Platform APIs:
 
-## Strictly Forbidden Deprecated / Legacy APIs & Patterns
+- **Maps JavaScript API Loader v2**: `setOptions()` and `importLibrary()` from `@googlemaps/js-api-loader` (`core`, `maps`, `marker`, `places`, `routes`, `geometry`).
+- **2D Vector Map & Markers**: `google.maps.Map` with `mapId: 'DEMO_MAP_ID'`, `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`, and `google.maps.marker.AdvancedMarkerElement` (built with `document.createElement` / `document.createElementNS`, zero `innerHTML`).
+- **Places API (New)**: Native `PlaceAutocompleteElement` listening to `gmp-select` (`event.placePrediction.toPlace()` + `place.fetchFields()`), `Place.searchByText`, and server-side `https://places.googleapis.com/v1/places:searchText` with `X-Goog-FieldMask`.
+- **Routes API v2**:
+  - `https://routes.googleapis.com/directions/v2:computeRoutes` (`TRAFFIC_AWARE_OPTIMAL`, `FUEL_EFFICIENT`, `FUEL_CONSUMPTION`, `X-Goog-FieldMask`)
+  - `https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix` (`X-Goog-FieldMask`)
+  - `google.maps.routes.Route.computeRoutes` client fallback
+- **Geometry Library**: `encoding.decodePath`, `spherical.computeDistanceBetween`, `spherical.computeHeading`, and `spherical.interpolate`.
 
-NEVER introduce any of the following:
-- `google.maps.Marker` (use `AdvancedMarkerElement`)
-- `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or retired `gmp-placeselect` (use `PlaceAutocompleteElement` + `gmp-select` and `Place`)
-- `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` / Routes API v2)
-- `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`
-- `@googlemaps/js-api-loader` v1 (`new Loader(...).load()`)
-- `PinElement.element` or `PinElement.glyph` (pass `PinElement` directly and use `glyphText` / `glyphSrc`)
-- Third-party Svelte map wrappers (`svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`) or `@googlemaps/extended-component-library` (`<gmpx-*>`)
-- Hardcoded API keys, `innerHTML` / `outerHTML`, or `0.0.0.0` server bindings
-- Client-side `fetch()` directly to `*.googleapis.com` (always use `/api/...` server proxies or official Maps JS SDK libraries)
+## Key Implementation Files
+
+- [`vite.config.ts`](vite.config.ts) — SvelteKit v3 Vite plugin configuration with `@sveltejs/adapter-auto`.
+- [`src/hooks.server.ts`](src/hooks.server.ts) — Server hook injecting `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`.
+- [`src/app.css`](src/app.css) — Viewport-locked split-screen layout and responsive styling (`min-height: 560px` on map canvas).
+- [`src/lib/types.ts`](src/lib/types.ts) — TypeScript models for resolved places, routes, candidate drivers, and fare estimates.
+- [`src/lib/rideshare.ts`](src/lib/rideshare.ts) — Fare formulas, eco fuel/kWh/CO2 calculations, duration formatters, and Los Angeles candidate driver fleet.
+- [`src/lib/map-markers.ts`](src/lib/map-markers.ts) — Safe DOM builders for `AdvancedMarkerElement` pins and rotating active driver markers.
+- [`src/env.ts`](src/env.ts) & [`src/lib/server/gmp.ts`](src/lib/server/gmp.ts) — Dynamic public env var definition (`$app/env/public`) and server coordinate validator.
+- [`src/routes/api/places/search/+server.ts`](src/routes/api/places/search/+server.ts) — Places Text Search (New) BFF endpoint.
+- [`src/routes/api/routes/compute/+server.ts`](src/routes/api/routes/compute/+server.ts) — Routes `computeRoutes` BFF endpoint.
+- [`src/routes/api/routes/matrix/+server.ts`](src/routes/api/routes/matrix/+server.ts) — Routes `computeRouteMatrix` BFF endpoint.
+- [`src/routes/+page.svelte`](src/routes/+page.svelte) — SSR-safe (`onMount`) interactive map, Places Autocomplete widgets, route comparison, fare estimator, and live driver animation.
+
+## Strict Zero-Deprecation Mandate for Future Agents
+
+**NEVER** introduce any deprecated, legacy, or disabled Google Maps Platform APIs or banned wrappers into this project:
+
+- NEVER use `google.maps.Marker` (use `AdvancedMarkerElement`).
+- NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement`, `Place.searchByText`, or `AutocompleteSuggestion`).
+- NEVER listen to retired `gmp-placeselect` (use `gmp-select`).
+- NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use Routes API v2 or `Route.computeRoutes`).
+- NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()` (use `setOptions` + `importLibrary`).
+- NEVER use `PinElement.element` or `PinElement.glyph`.
+- NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
+- NEVER install `@googlemaps/extended-component-library` (`<gmpx-*>`), `svelte-google-maps`, `@beyonk/svelte-google-maps`, or `svelte-map-google`.
+- NEVER call `googleapis.com` REST endpoints directly from browser `fetch()`; route REST calls through `src/routes/api/.../+server.ts`.
+- NEVER hardcode API keys or use `innerHTML` / `outerHTML` / `insertAdjacentHTML`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -41,9 +59,9 @@ NEVER introduce any of the following:
 ### Key Implementation Files
 
 - **Map & Markers:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/maps.ts`](./src/lib/maps.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **Places, Routes & Geo Services:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
 - **Backend API Proxy:** [`src/routes/api/places/search/+server.ts`](./src/routes/api/places/search/+server.ts), [`src/routes/api/routes/compute/+server.ts`](./src/routes/api/routes/compute/+server.ts), [`src/routes/api/routes/matrix/+server.ts`](./src/routes/api/routes/matrix/+server.ts)
-- **App Entry & Config:** [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

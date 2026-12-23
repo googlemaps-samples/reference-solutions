@@ -3,142 +3,150 @@ import {
   Component,
   EventEmitter,
   Input,
-  OnChanges,
   Output,
-  SimpleChanges,
+  computed,
+  signal,
 } from '@angular/core';
-import { ElevationSample, TrailMetrics } from '../../data/tahoe-trail.data';
-
-interface ChartPoint {
-  x: number;
-  y: number;
-  sample: ElevationSample;
-}
+import {
+  ElevationSample,
+  TrailElevationSummary,
+} from '../../services/maps-loader.service';
 
 @Component({
   selector: 'app-elevation-profile',
   standalone: true,
   imports: [CommonModule],
   template: `
-    <section class="panel-section" data-testid="elevation-profile-panel">
-      <div class="section-header">
+    <section class="elevation-panel" data-testid="elevation-profile-panel">
+      <div class="panel-header">
         <div>
-          <span class="eyebrow">Elevation API · Live Path Profile</span>
-          <h2>Rubicon Trail Elevation</h2>
+          <span class="eyebrow">Elevation API Profile</span>
+          <h2>Trail Metrics &amp; Ascent</h2>
         </div>
-        @if (activeSample) {
-          <span class="sample-pill">
-            {{ activeSample.elevationMeters | number: '1.0-0' }} m ·
-            {{ activeSample.distanceKm | number: '1.2-2' }} km
-          </span>
+        @if (summary(); as data) {
+          <span class="sample-pill">{{ data.samples.length }} samples</span>
         }
       </div>
 
       <div class="metrics-grid" data-testid="trail-metrics-summary">
-        <div class="metric-card">
-          <span class="metric-label">Distance</span>
-          <span class="metric-value">
-            {{
-              metrics
-                ? (metrics.totalDistanceKm | number: '1.2-2') + ' km'
-                : '—'
-            }}
-          </span>
-        </div>
-        <div class="metric-card">
-          <span class="metric-label">Peak</span>
-          <span class="metric-value">
-            {{
-              metrics
-                ? (metrics.maxElevationMeters | number: '1.0-0') + ' m'
-                : '—'
-            }}
-          </span>
-        </div>
-        <div class="metric-card">
-          <span class="metric-label">Gain</span>
-          <span class="metric-value gain">
-            {{
-              metrics
-                ? '+' + (metrics.totalAscentMeters | number: '1.0-0') + ' m'
-                : '—'
-            }}
-          </span>
-        </div>
-        <div class="metric-card">
-          <span class="metric-label">Loss</span>
-          <span class="metric-value loss">
-            {{
-              metrics
-                ? '-' + (metrics.totalDescentMeters | number: '1.0-0') + ' m'
-                : '—'
-            }}
-          </span>
-        </div>
+        @if (summary(); as data) {
+          <div class="metric-card">
+            <span class="metric-label">Distance</span>
+            <strong class="metric-value">{{ data.totalDistanceKm.toFixed(2) }} km</strong>
+            <span class="metric-sub">{{ (data.totalDistanceKm * 0.621371).toFixed(2) }} mi</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Peak / Base</span>
+            <strong class="metric-value">{{ Math.round(data.maxElevationM) }} m</strong>
+            <span class="metric-sub">Min {{ Math.round(data.minElevationM) }} m</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Total Climb</span>
+            <strong class="metric-value ascent">+{{ Math.round(data.totalAscentM) }} m</strong>
+            <span class="metric-sub">
+              -{{ Math.round(data.totalDescentM) }} m descent
+            </span>
+          </div>
+        } @else {
+          <div class="metric-card">
+            <span class="metric-label">Distance</span>
+            <strong class="metric-value">-- km</strong>
+            <span class="metric-sub">Awaiting Elevation API</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Peak / Base</span>
+            <strong class="metric-value">-- m</strong>
+            <span class="metric-sub">Min -- m</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Total Climb</span>
+            <strong class="metric-value">-- m</strong>
+            <span class="metric-sub">Descent -- m</span>
+          </div>
+        }
       </div>
 
       <div class="chart-wrapper">
-        @if (loading) {
-          <div class="chart-status">Sampling live Elevation API profile…</div>
-        } @else if (errorMessage) {
-          <div class="chart-status warn">{{ errorMessage }}</div>
+        @if (activeSample(); as active) {
+          <div class="active-readout">
+            <span>KM {{ active.distanceKm.toFixed(2) }}</span>
+            <span>{{ Math.round(active.elevationM) }} m ({{ Math.round(active.elevationM * 3.28084) }} ft)</span>
+          </div>
         }
 
         <svg
-          class="elevation-svg"
           data-testid="elevation-profile-chart"
-          viewBox="0 0 320 116"
-          preserveAspectRatio="none"
+          class="elevation-svg"
+          [attr.viewBox]="'0 0 ' + svgWidth + ' ' + svgHeight"
           role="img"
-          aria-label="Trail elevation profile chart"
-          (mousemove)="onSvgMouseMove($event)"
-          (mouseleave)="onSvgMouseLeave()"
-          (click)="onSvgClick($event)"
+          aria-label="Interactive trail elevation profile chart"
+          (mouseleave)="clearHover()"
         >
           <defs>
             <linearGradient id="tahoeElevFill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color="#ef4444" stop-opacity="0.52" />
-              <stop offset="100%" stop-color="#ef4444" stop-opacity="0.03" />
+              <stop offset="65%" stop-color="#f97316" stop-opacity="0.18" />
+              <stop offset="100%" stop-color="#0f172a" stop-opacity="0.02" />
             </linearGradient>
           </defs>
 
-          <!-- Baseline grid -->
-          <line x1="8" y1="20" x2="312" y2="20" class="grid-line" />
-          <line x1="8" y1="56" x2="312" y2="56" class="grid-line" />
-          <line x1="8" y1="92" x2="312" y2="92" class="grid-line" />
+          <!-- Subtle horizontal grid lines -->
+          <line x1="34" y1="18" [attr.x2]="svgWidth - 8" y2="18" class="grid-line" />
+          <line x1="34" y1="54" [attr.x2]="svgWidth - 8" y2="54" class="grid-line" />
+          <line x1="34" y1="90" [attr.x2]="svgWidth - 8" y2="90" class="grid-line" />
 
-          @if (areaPath) {
-            <path [attr.d]="areaPath" fill="url(#tahoeElevFill)" />
-          }
-          @if (linePath) {
-            <path [attr.d]="linePath" class="profile-line" />
-          }
-
-          @if (hoveredPoint) {
-            <line
-              [attr.x1]="hoveredPoint.x"
-              y1="10"
-              [attr.x2]="hoveredPoint.x"
-              y2="96"
-              class="crosshair-line"
-            />
-            <circle
-              [attr.cx]="hoveredPoint.x"
-              [attr.cy]="hoveredPoint.y"
-              r="4.5"
-              class="crosshair-dot"
-            />
-          }
-
-          @if (chartPoints.length > 0 && metrics) {
-            <text x="10" y="109" class="axis-label">0.0 km</text>
-            <text x="160" y="109" text-anchor="middle" class="axis-label">
-              {{ metrics.minElevationMeters | number: '1.0-0' }}–{{
-                metrics.maxElevationMeters | number: '1.0-0'
-              }} m
+          @if (chartGeometry(); as geom) {
+            <text x="2" y="21" class="axis-label">{{ Math.round(geom.maxElev) }}m</text>
+            <text x="2" y="57" class="axis-label">
+              {{ Math.round((geom.maxElev + geom.minElev) / 2) }}m
             </text>
-            <text x="310" y="109" text-anchor="end" class="axis-label">
-              {{ metrics.totalDistanceKm | number: '1.1-1' }} km
+            <text x="2" y="93" class="axis-label">{{ Math.round(geom.minElev) }}m</text>
+
+            <path [attr.d]="geom.areaPath" fill="url(#tahoeElevFill)" />
+            <path
+              [attr.d]="geom.linePath"
+              fill="none"
+              stroke="#ef4444"
+              stroke-width="2.4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+
+            @if (selectedPointCoords(); as pt) {
+              <line
+                [attr.x1]="pt.x"
+                y1="14"
+                [attr.x2]="pt.x"
+                y2="94"
+                stroke="rgba(248, 250, 252, 0.45)"
+                stroke-dasharray="3 3"
+                stroke-width="1"
+              />
+              <circle
+                [attr.cx]="pt.x"
+                [attr.cy]="pt.y"
+                r="4.5"
+                fill="#f8fafc"
+                stroke="#ef4444"
+                stroke-width="2"
+              />
+            }
+
+            @for (pt of geom.points; track pt.sample.index) {
+              <rect
+                [attr.x]="pt.hitX"
+                y="10"
+                [attr.width]="pt.hitWidth"
+                height="88"
+                fill="transparent"
+                class="sample-hitbox"
+                (mouseenter)="onHoverSample(pt.sample)"
+                (click)="onSelectSample(pt.sample)"
+              />
+            }
+          } @else {
+            <text x="165" y="56" text-anchor="middle" class="empty-label">
+              {{ statusText() }}
             </text>
           }
         </svg>
@@ -147,253 +155,240 @@ interface ChartPoint {
   `,
   styles: [
     `
-      .panel-section {
+      .elevation-panel {
         display: flex;
         flex-direction: column;
-        gap: 9px;
+        gap: 0.75rem;
+        padding: 0.9rem;
+        border-radius: 0.85rem;
+        background: rgba(15, 23, 42, 0.75);
+        border: 1px solid rgba(148, 163, 184, 0.18);
       }
 
-      .section-header {
+      .panel-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
+        gap: 0.5rem;
       }
 
       .eyebrow {
         display: block;
-        font-size: 10px;
-        font-weight: 700;
+        font-size: 0.68rem;
+        font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.08em;
-        color: #38bdf8;
+        color: #f87171;
       }
 
       h2 {
-        margin: 2px 0 0;
-        font-size: 14px;
+        margin: 0.1rem 0 0;
+        font-size: 0.96rem;
         font-weight: 600;
         color: #f8fafc;
       }
 
       .sample-pill {
-        font-size: 11px;
+        font-size: 0.7rem;
         font-weight: 600;
-        color: #fecaca;
-        background: rgba(239, 68, 68, 0.2);
-        border: 1px solid rgba(239, 68, 68, 0.45);
-        border-radius: 999px;
-        padding: 3px 8px;
-        white-space: nowrap;
+        padding: 0.2rem 0.5rem;
+        border-radius: 9999px;
+        background: rgba(239, 68, 68, 0.16);
+        color: #fca5a5;
+        border: 1px solid rgba(239, 68, 68, 0.32);
       }
 
       .metrics-grid {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 6px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.5rem;
       }
 
       .metric-card {
-        background: rgba(15, 23, 42, 0.72);
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        border-radius: 8px;
-        padding: 6px 7px;
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        padding: 0.5rem 0.55rem;
+        border-radius: 0.6rem;
+        background: rgba(30, 41, 59, 0.65);
+        border: 1px solid rgba(148, 163, 184, 0.12);
       }
 
       .metric-label {
-        font-size: 9.5px;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
+        font-size: 0.65rem;
         color: #94a3b8;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
       }
 
       .metric-value {
-        font-size: 12px;
+        font-size: 0.92rem;
         font-weight: 700;
         color: #f8fafc;
+        margin-top: 0.12rem;
       }
 
-      .metric-value.gain {
-        color: #34d399;
+      .metric-value.ascent {
+        color: #4ade80;
       }
 
-      .metric-value.loss {
-        color: #f87171;
+      .metric-sub {
+        font-size: 0.66rem;
+        color: #94a3b8;
+        margin-top: 0.1rem;
       }
 
       .chart-wrapper {
         position: relative;
-        background: rgba(8, 13, 24, 0.86);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        border-radius: 10px;
-        padding: 6px;
+        background: rgba(2, 6, 23, 0.55);
+        border-radius: 0.65rem;
+        padding: 0.45rem 0.45rem 0.3rem;
+        border: 1px solid rgba(148, 163, 184, 0.12);
+      }
+
+      .active-readout {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: #e2e8f0;
+        padding: 0 0.25rem 0.25rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       }
 
       .elevation-svg {
         width: 100%;
         height: 112px;
         display: block;
-        cursor: crosshair;
       }
 
       .grid-line {
-        stroke: rgba(148, 163, 184, 0.14);
-        stroke-dasharray: 3 3;
+        stroke: rgba(148, 163, 184, 0.15);
         stroke-width: 1;
       }
 
-      .profile-line {
-        fill: none;
-        stroke: #ff2b2b;
-        stroke-width: 2.2;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-
-      .crosshair-line {
-        stroke: rgba(56, 189, 248, 0.7);
-        stroke-width: 1.2;
-        stroke-dasharray: 2 2;
-      }
-
-      .crosshair-dot {
-        fill: #38bdf8;
-        stroke: #ffffff;
-        stroke-width: 1.5;
-      }
-
       .axis-label {
-        font-size: 9px;
         fill: #94a3b8;
-        font-weight: 500;
+        font-size: 8.5px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       }
 
-      .chart-status {
-        position: absolute;
-        inset: 6px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-        padding: 8px;
-        font-size: 11.5px;
-        color: #cbd5e1;
-        background: rgba(15, 23, 42, 0.72);
-        border-radius: 8px;
-        pointer-events: none;
+      .empty-label {
+        fill: #94a3b8;
+        font-size: 10px;
       }
 
-      .chart-status.warn {
-        color: #fde68a;
+      .sample-hitbox {
+        cursor: crosshair;
       }
     `,
   ],
 })
-export class ElevationProfileComponent implements OnChanges {
-  @Input() samples: ElevationSample[] = [];
-  @Input() metrics: TrailMetrics | null = null;
-  @Input() loading = false;
-  @Input() errorMessage: string | null = null;
+export class ElevationProfileComponent {
+  readonly Math = Math;
+  readonly svgWidth = 310;
+  readonly svgHeight = 104;
 
-  @Output() hoverSample = new EventEmitter<ElevationSample | null>();
-  @Output() selectSample = new EventEmitter<ElevationSample>();
+  private readonly summarySignal = signal<TrailElevationSummary | null>(null);
+  private readonly loadingSignal = signal<boolean>(false);
+  private readonly errorSignal = signal<string | null>(null);
+  private readonly hoveredSampleSignal = signal<ElevationSample | null>(null);
+  private readonly selectedSampleSignal = signal<ElevationSample | null>(null);
 
-  chartPoints: ChartPoint[] = [];
-  linePath = '';
-  areaPath = '';
-  hoveredPoint: ChartPoint | null = null;
-
-  get activeSample(): ElevationSample | null {
-    if (this.hoveredPoint) {
-      return this.hoveredPoint.sample;
-    }
-    return this.samples.length > 0 ? this.samples[0] : null;
+  @Input()
+  set elevationSummary(value: TrailElevationSummary | null) {
+    this.summarySignal.set(value);
   }
 
-  ngOnChanges(changes: SimpleChanges): void {
-    if (changes['samples'] || changes['metrics']) {
-      this.rebuildSvgPaths();
-    }
+  @Input()
+  set loading(value: boolean) {
+    this.loadingSignal.set(value);
   }
 
-  private rebuildSvgPaths(): void {
-    if (!this.samples.length) {
-      this.chartPoints = [];
-      this.linePath = '';
-      this.areaPath = '';
-      this.hoveredPoint = null;
-      return;
+  @Input()
+  set errorMessage(value: string | null) {
+    this.errorSignal.set(value);
+  }
+
+  @Output() readonly sampleSelected = new EventEmitter<ElevationSample>();
+
+  readonly summary = this.summarySignal.asReadonly();
+
+  readonly statusText = computed(() => {
+    if (this.loadingSignal()) {
+      return 'Sampling Elevation API along trail...';
+    }
+    const err = this.errorSignal();
+    if (err) {
+      return err;
+    }
+    return 'Waiting for Elevation API data';
+  });
+
+  readonly activeSample = computed(
+    () => this.hoveredSampleSignal() ?? this.selectedSampleSignal()
+  );
+
+  readonly chartGeometry = computed(() => {
+    const data = this.summarySignal();
+    if (!data || data.samples.length < 2) {
+      return null;
     }
 
-    const padX = 8;
-    const width = 304;
-    const topY = 14;
-    const bottomY = 92;
-    const height = bottomY - topY;
+    const leftPad = 36;
+    const rightPad = 8;
+    const topPad = 16;
+    const bottomPad = 12;
+    const plotW = this.svgWidth - leftPad - rightPad;
+    const plotH = this.svgHeight - topPad - bottomPad;
+    const minElev = data.minElevationM;
+    const maxElev = data.maxElevationM;
+    const span = Math.max(10, maxElev - minElev);
+    const total = data.samples.length;
+    const hitWidth = plotW / total;
 
-    const minElev =
-      this.metrics?.minElevationMeters ??
-      Math.min(...this.samples.map((s) => s.elevationMeters));
-    const maxElev =
-      this.metrics?.maxElevationMeters ??
-      Math.max(...this.samples.map((s) => s.elevationMeters));
-    const elevSpan = Math.max(maxElev - minElev, 1);
-
-    const points: ChartPoint[] = this.samples.map((sample, i) => {
-      const x =
-        this.samples.length === 1
-          ? padX + width / 2
-          : padX + (i / (this.samples.length - 1)) * width;
-      const ratio = (sample.elevationMeters - minElev) / elevSpan;
-      const y = bottomY - ratio * height;
-      return { x, y, sample };
+    const points = data.samples.map((sample, idx) => {
+      const ratioX = total > 1 ? idx / (total - 1) : 0;
+      const ratioY = (sample.elevationM - minElev) / span;
+      const x = leftPad + ratioX * plotW;
+      const y = topPad + (1 - ratioY) * plotH;
+      return {
+        sample,
+        x,
+        y,
+        hitX: x - hitWidth / 2,
+        hitWidth: Math.max(4, hitWidth),
+      };
     });
 
-    this.chartPoints = points;
-    this.linePath = points
-      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    const linePath = points
+      .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
       .join(' ');
-    this.areaPath = `${this.linePath} L ${points[points.length - 1].x.toFixed(1)} ${bottomY} L ${points[0].x.toFixed(1)} ${bottomY} Z`;
-  }
+    const baseLineY = (topPad + plotH).toFixed(1);
+    const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${baseLineY} L ${points[0].x.toFixed(1)} ${baseLineY} Z`;
 
-  onSvgMouseMove(event: MouseEvent): void {
-    const point = this.findNearestPoint(event);
-    this.hoveredPoint = point;
-    this.hoverSample.emit(point ? point.sample : null);
-  }
+    return { points, linePath, areaPath, minElev, maxElev };
+  });
 
-  onSvgMouseLeave(): void {
-    this.hoveredPoint = null;
-    this.hoverSample.emit(null);
-  }
-
-  onSvgClick(event: MouseEvent): void {
-    const point = this.findNearestPoint(event);
-    if (point) {
-      this.hoveredPoint = point;
-      this.selectSample.emit(point.sample);
+  readonly selectedPointCoords = computed(() => {
+    const geom = this.chartGeometry();
+    const active = this.activeSample();
+    if (!geom || !active) {
+      return null;
     }
+    const match = geom.points.find((p) => p.sample.index === active.index);
+    return match ? { x: match.x, y: match.y } : null;
+  });
+
+  onHoverSample(sample: ElevationSample): void {
+    this.hoveredSampleSignal.set(sample);
   }
 
-  private findNearestPoint(event: MouseEvent): ChartPoint | null {
-    if (!this.chartPoints.length) return null;
-    const svg = event.currentTarget as SVGSVGElement;
-    const rect = svg.getBoundingClientRect();
-    if (!rect.width) return null;
-    const relX = ((event.clientX - rect.left) / rect.width) * 320;
+  clearHover(): void {
+    this.hoveredSampleSignal.set(null);
+  }
 
-    let nearest = this.chartPoints[0];
-    let minDist = Math.abs(nearest.x - relX);
-    for (const pt of this.chartPoints) {
-      const dist = Math.abs(pt.x - relX);
-      if (dist < minDist) {
-        minDist = dist;
-        nearest = pt;
-      }
-    }
-    return nearest;
+  onSelectSample(sample: ElevationSample): void {
+    this.selectedSampleSignal.set(sample);
+    this.sampleSelected.emit(sample);
   }
 }

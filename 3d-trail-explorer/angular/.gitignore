@@ -4,6 +4,7 @@ build/
 .next/
 .svelte-kit/
 .venv/
-.angular/
 .env
 .env.local
+.angular/
+out-tsc/

@@ -1,28 +1,39 @@
-# Coding Agent Guidelines — Google Maps Platform (Angular)
-
-This repository implements the Los Angeles Rideshare Booking, Fare Estimator & Live Driver Tracking sample in **Angular Standalone Components + TypeScript (`@angular/google-maps`)** using exclusively modern, zero-deprecation Google Maps Platform APIs.
+# Agent Guidelines — Rideshare Booking, Fare Estimator & Live Driver Tracking (Angular)
 
 ## Modern Google Maps Platform APIs Used
 
-- **`@googlemaps/js-api-loader` (v2):** `setOptions()` + `importLibrary()` loading `core`, `maps`, `marker`, `places`, `routes`, and `geometry` with `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
-- **`@angular/google-maps`:** `GoogleMap` (`mapId: 'DEMO_MAP_ID'`), `MapAdvancedMarker` (`AdvancedMarkerElement`), `MapPolyline`, and `MapInfoWindow`.
-- **Places API (New):** `PlaceAutocompleteElement` (`<gmp-place-autocomplete>` with `gmp-select` event, `event.placePrediction.toPlace()`, and `place.fetchFields()`) and `Place.searchByText()`.
-- **Routes API:** `Route.computeRoutes()` (`TRAFFIC_AWARE_OPTIMAL`, `FUEL_EFFICIENT`, `FUEL_CONSUMPTION`, `vehicleInfo.emissionType`) and `RouteMatrix.computeRouteMatrix()`.
-- **Geometry Library:** `google.maps.geometry.spherical.interpolate`, `computeHeading`, and `computeDistanceBetween`.
+This standalone Angular 22 application uses **exclusively modern, non-deprecated Google Maps Platform APIs**:
 
-## Strict Prohibitions for Future Edits
+- **Loader:** `@googlemaps/js-api-loader` v2 functional API (`setOptions()` + `importLibrary()`).
+- **2D Vector Map & Markers:** `@angular/google-maps` `<google-map>` (`mapId: 'DEMO_MAP_ID'`) and `<map-advanced-marker>` (`AdvancedMarkerElement`) with safe DOM element builders (`document.createElement` / `document.createElementNS` — never `innerHTML`).
+- **Places API (New):** `PlaceAutocompleteElement` (`gmp-place-autocomplete` mounted imperatively with `CUSTOM_ELEMENTS_SCHEMA`, listening to `gmp-select` + `placePrediction.toPlace()` + `place.fetchFields()`) and `Place.searchByText` / `POST https://places.googleapis.com/v1/places:searchText`.
+- **Routes API v2:** `Route.computeRoutes` / `POST https://routes.googleapis.com/directions/v2:computeRoutes` (`TRAFFIC_AWARE_OPTIMAL`, `FUEL_EFFICIENT`, `FUEL_CONSUMPTION`) and `RouteMatrix.computeRouteMatrix` / `POST https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix`.
+- **Geometry Library:** `google.maps.geometry.encoding.decodePath` and `google.maps.geometry.spherical` (`computeDistanceBetween`, `interpolate`, `computeHeading`).
+- **Usage Attribution:** `gmp_git_agentsamples_v1.0.0` passed via `internalUsageAttributionIds` on `MapOptions`, `PlaceAutocompleteElement`, and `Route.computeRoutes`.
 
-NEVER introduce any deprecated or legacy Google Maps Platform APIs, retired events, or banned wrapper packages:
+## Strict Zero-Deprecation Rules for Future Agents
 
-- NEVER use `google.maps.Marker` or legacy `<map-marker>` — ALWAYS use `MapAdvancedMarker` / `AdvancedMarkerElement` with `mapId: 'DEMO_MAP_ID'`.
-- NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` — ALWAYS use `PlaceAutocompleteElement`, `AutocompleteSuggestion`, or `Place.searchByText` / `Place.searchNearby`.
-- NEVER listen to the retired `gmp-placeselect` event — ALWAYS listen to `gmp-select`.
-- NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` — ALWAYS use `Route.computeRoutes()` and `RouteMatrix.computeRouteMatrix()` (or Routes API v2 REST via backend proxy).
-- NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-- NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()` — ALWAYS use v2 `setOptions()` + `importLibrary()`.
-- NEVER use `PinElement.element` or `PinElement.glyph` — pass `PinElement` directly and use `glyphText` / `glyphSrc`.
-- NEVER install or import `@googlemaps/extended-component-library` (`<gmpx-*>`), `google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, or `@googlemaps/react-wrapper`.
-- NEVER hardcode `GOOGLE_MAPS_API_KEY` in source files or `.env.example`, NEVER use `innerHTML`/`outerHTML`/`document.write`/`insertAdjacentHTML`, and NEVER bind `serve-dist.mjs` to `0.0.0.0` (always bind to `127.0.0.1`).
+NEVER introduce any legacy or deprecated Google Maps Platform APIs or banned wrappers:
+
+- NEVER use `google.maps.Marker` or `<map-marker>` -> ALWAYS use `AdvancedMarkerElement` / `<map-advanced-marker>`.
+- NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` -> ALWAYS use `PlaceAutocompleteElement` (`gmp-select`), `AutocompleteSuggestion`, or `Place.searchByText`.
+- NEVER listen to retired `gmp-placeselect` -> ALWAYS listen to `gmp-select`.
+- NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` -> ALWAYS use `Route.computeRoutes` / Routes API v2.
+- NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()` -> ALWAYS use `setOptions()` + `importLibrary()`.
+- NEVER use `@googlemaps/extended-component-library` (`<gmpx-*>`).
+- NEVER hardcode `GOOGLE_MAPS_API_KEY` in `environment.ts` or any source file; read it at runtime via `/env-config.js` and `serve-dist.mjs` from `.env` / `process.env`.
+- NEVER bind `serve-dist.mjs` to `0.0.0.0` (always bind `127.0.0.1`) or use `innerHTML` / `outerHTML` / `insertAdjacentHTML`.
+
+## Key Implementation Files
+
+- `serve-dist.mjs` — Loopback-bound static server, `/env-config.js` runtime env injector, security headers, and `/api/*` BFF proxy endpoints.
+- `src/app/services/maps-loader.service.ts` — Dynamic `@googlemaps/js-api-loader` v2 bootstrapper.
+- `src/app/services/rideshare-api.service.ts` — Places resolution, dual fastest/eco route computation, candidate driver ranking, and fare math.
+- `src/app/components/place-autocomplete-input.component.ts` — `PlaceAutocompleteElement` wrapper component.
+- `src/app/utils/marker-elements.ts` — Safe DOM element builders for pickup, drop-off, candidate, and live animated driver markers.
+- `src/app/app.component.ts` — Main UI state, map orchestration, and 60fps driver polyline simulation.
+- `src/app/app.component.html` — Viewport-locked split-screen layout with `data-testid` hooks.
+- `src/app/app.component.css` — Responsive split-screen styles and explicit map container sizing (`min-height: 560px`).
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -41,8 +52,8 @@ NEVER introduce any deprecated or legacy Google Maps Platform APIs, retired even
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/app/components/rideshare-map/rideshare-map.component.ts`](./src/app/components/rideshare-map/rideshare-map.component.ts)
-- **Places, Routes & Geo Services:** [`src/app/components/place-autocomplete-input/place-autocomplete-input.component.ts`](./src/app/components/place-autocomplete-input/place-autocomplete-input.component.ts), [`src/app/services/rideshare-routing.service.ts`](./src/app/services/rideshare-routing.service.ts)
+- **Map & Markers:** [`src/app/app.component.html`](./src/app/app.component.html), [`src/app/app.component.ts`](./src/app/app.component.ts)
+- **Places, Routes & Geo Services:** [`src/app/components/place-autocomplete-input.component.ts`](./src/app/components/place-autocomplete-input.component.ts), [`src/app/services/rideshare-api.service.ts`](./src/app/services/rideshare-api.service.ts)
 - **Backend API Proxy:** [`serve-dist.mjs`](./serve-dist.mjs)
 - **App Entry & Config:** [`src/app/app.component.ts`](./src/app/app.component.ts)
 

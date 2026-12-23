@@ -50,9 +50,9 @@ Jump directly to the verified source files for your target stack:
 - **Detected JS Libraries:** `addressValidation`, `core`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Actual `/api/*` Proxy Routes:** `/api/address/validate`, `/api/maps/static-receipt`, `/api/routes/compute`
 - **Map & Markers:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/services/deliveryApi.ts`](./sveltekit/src/lib/services/deliveryApi.ts), [`src/lib/services/mapsLoader.ts`](./sveltekit/src/lib/services/mapsLoader.ts), [`src/lib/types/delivery.ts`](./sveltekit/src/lib/types/delivery.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/components/CheckoutAddressCard.svelte`](./sveltekit/src/lib/components/CheckoutAddressCard.svelte), [`src/lib/components/DeliveryDispatchCard.svelte`](./sveltekit/src/lib/components/DeliveryDispatchCard.svelte), [`src/lib/components/OrderReceiptCard.svelte`](./sveltekit/src/lib/components/OrderReceiptCard.svelte), [`src/lib/delivery.ts`](./sveltekit/src/lib/delivery.ts), [`src/lib/maps.ts`](./sveltekit/src/lib/maps.ts)
 - **Backend API Proxy:** [`src/routes/api/address/validate/+server.ts`](./sveltekit/src/routes/api/address/validate/+server.ts), [`src/routes/api/maps/static-receipt/+server.ts`](./sveltekit/src/routes/api/maps/static-receipt/+server.ts), [`src/routes/api/routes/compute/+server.ts`](./sveltekit/src/routes/api/routes/compute/+server.ts)
-- **App Entry & Config:** [`src/hooks.server.ts`](./sveltekit/src/hooks.server.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`svelte.config.js`](./sveltekit/svelte.config.js), [`vite.config.ts`](./sveltekit/vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./sveltekit/src/hooks.server.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`vite.config.ts`](./sveltekit/vite.config.ts)
 
 ### [`vue-vite`](./vue-vite/) — Vue 3 + Vite + TypeScript (@googlemaps/js-api-loader + Custom Elements)
 - **Transport:** Client JS SDK + Browser CORS REST | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./vue-vite/AGENTS.md) · [`README.md`](./vue-vite/README.md)
@@ -62,13 +62,11 @@ Jump directly to the verified source files for your target stack:
 - **App Entry & Config:** [`index.html`](./vue-vite/index.html), [`src/App.vue`](./vue-vite/src/App.vue), [`vite.config.ts`](./vue-vite/vite.config.ts)
 
 ### [`angular`](./angular/) — Angular Standalone Components + TypeScript (@angular/google-maps)
-- **Transport:** Client + Local Server Proxy (`serve-dist.mjs`) | **Env:** `GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./angular/AGENTS.md) · [`README.md`](./angular/README.md)
+- **Transport:** Client JS SDK + Browser CORS REST | **Env:** `GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./angular/AGENTS.md) · [`README.md`](./angular/README.md)
 - **Detected JS Libraries:** `addressValidation`, `core`, `geometry`, `maps`, `marker`, `places`, `routes`
-- **Actual `/api/*` Proxy Routes:** `/api/address/validate`, `/api/maps/static-receipt`, `/api/routes/compute`
-- **Map & Markers:** [`src/app/app.component.html`](./angular/src/app/app.component.html)
-- **Places, Routes & Geo Services:** [`src/app/app.component.ts`](./angular/src/app/app.component.ts), [`src/app/models/delivery.models.ts`](./angular/src/app/models/delivery.models.ts), [`src/app/services/delivery-tracking.service.ts`](./angular/src/app/services/delivery-tracking.service.ts), [`src/app/services/maps-loader.service.ts`](./angular/src/app/services/maps-loader.service.ts)
-- **Backend API Proxy:** [`serve-dist.mjs`](./angular/serve-dist.mjs)
-- **App Entry & Config:** [`src/app/app.component.ts`](./angular/src/app/app.component.ts)
+- **Map & Markers:** [`src/app/app.html`](./angular/src/app/app.html), [`src/app/app.ts`](./angular/src/app/app.ts)
+- **Places, Routes & Geo Services:** [`src/app/app.ts`](./angular/src/app/app.ts), [`src/app/models/delivery.models.ts`](./angular/src/app/models/delivery.models.ts), [`src/app/services/delivery-tracking.service.ts`](./angular/src/app/services/delivery-tracking.service.ts)
+- **App Entry & Config:** [`serve-dist.mjs`](./angular/serve-dist.mjs)
 
 ### [`python-fastapi`](./python-fastapi/) — Python FastAPI Backend + Interactive Web Frontend
 - **Transport:** Full-Stack Server BFF | **Env:** `GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1000x836) | **Docs:** [`AGENTS.md`](./python-fastapi/AGENTS.md) · [`README.md`](./python-fastapi/README.md)

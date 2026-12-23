@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
+  ElementRef,
   OnDestroy,
   OnInit,
   ViewChild,
@@ -20,32 +21,34 @@ import {
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { GoogleMapsOverlay } from '@deck.gl/google-maps';
 import {
+  ATTRIBUTION_ID,
+  DEFAULT_SHELTER_QUERY,
   FLOOD_HAZARD_ZONES,
   INITIAL_ZOOM,
   MIAMI_CENTER,
-  SEED_HAZARD_INCIDENTS,
-  SEED_SHELTER_QUERY,
-} from './data/miami-hazard-data';
+  SEED_HEATMAP_INCIDENTS,
+} from './data/miami-hazard-seed';
 import {
+  ActiveInfoWindowData,
   EmergencyShelter,
   EvacuationRouteSummary,
-  FloodZonePolygon,
-  HazardIncident,
+  FloodZone,
   HazardType,
+  HeatmapPoint,
   IncidentDraft,
-  LatLngLiteral,
-  WeatherSnapshot,
+  WeatherReadout,
 } from './models/hazard.models';
-import { GoogleMapsLoaderService } from './services/google-maps-loader.service';
-import { HazardIntelligenceService } from './services/hazard-intelligence.service';
+import { GmpLoaderService, LoadedGmpLibraries } from './services/gmp-loader.service';
+import { HazardApiService } from './services/hazard-api.service';
 
-interface InfoWindowState {
-  title: string;
-  subtitle: string;
-  badgeText: string;
-  badgeTone: 'safe' | 'warn' | 'danger' | 'info';
-  details: string[];
-  shelter?: EmergencyShelter;
+interface ShelterMarkerVm {
+  shelter: EmergencyShelter;
+  pin: google.maps.marker.PinElement;
+}
+
+interface LoggedIncidentMarkerVm {
+  point: HeatmapPoint;
+  pin: google.maps.marker.PinElement;
 }
 
 @Component({
@@ -65,558 +68,616 @@ interface InfoWindowState {
   styleUrl: './app.component.css',
 })
 export class AppComponent implements OnInit, OnDestroy {
-  @ViewChild('googleMapRef') googleMapRef?: GoogleMap;
-  @ViewChild('infoWindowRef') infoWindowRef?: MapInfoWindow;
+  private readonly gmpLoader = inject(GmpLoaderService);
+  private readonly hazardApi = inject(HazardApiService);
 
-  readonly mapsLoader = inject(GoogleMapsLoaderService);
-  private readonly hazardService = inject(HazardIntelligenceService);
+  @ViewChild('mapInstance') mapComponent?: GoogleMap;
+  @ViewChild('infoWindow') infoWindowComponent?: MapInfoWindow;
+  @ViewChild('fallbackCanvas') fallbackCanvasRef?: ElementRef<HTMLCanvasElement>;
 
-  readonly miamiCenter = MIAMI_CENTER;
-  readonly initialZoom = INITIAL_ZOOM;
-  readonly floodZones: FloodZonePolygon[] = FLOOD_HAZARD_ZONES;
   readonly hazardTypes: HazardType[] = [
     'Flash Flooding',
     'Storm Surge',
+    'Drainage Overflow',
+    'Road Obstruction',
     'Downed Power Line',
-    'Roadway Obstruction',
-    'King Tide Overflow',
   ];
 
-  // Map & Layer Controls
-  readonly showHeatmap = signal(true);
-  readonly showPolygons = signal(true);
-  readonly avoidFlood = signal(true);
-  readonly mobileDrawerOpen = signal(true);
-  readonly heatmapMode = signal<'deckgl' | 'fallback'>('deckgl');
+  readonly floodZones: FloodZone[] = FLOOD_HAZARD_ZONES;
 
-  // Operational Data
-  readonly incidents = signal<HazardIncident[]>([...SEED_HAZARD_INCIDENTS]);
-  readonly userSubmittedIncidents = computed(() =>
-    this.incidents().filter((inc) => inc.isUserSubmitted)
+  // App readiness & status signals
+  readonly hasApiKey = signal<boolean>(false);
+  readonly mapsReady = signal<boolean>(false);
+  readonly loadError = signal<string | null>(null);
+  readonly mobileSidebarOpen = signal<boolean>(false);
+
+  // Map configuration signals
+  readonly mapCenter = signal<google.maps.LatLngLiteral>(MIAMI_CENTER);
+  readonly mapZoom = signal<number>(INITIAL_ZOOM);
+  readonly mapOptions = signal<google.maps.MapOptions>({
+    mapId: 'DEMO_MAP_ID',
+    internalUsageAttributionIds: [ATTRIBUTION_ID],
+    clickableIcons: false,
+    streetViewControl: false,
+    mapTypeControl: false,
+    fullscreenControl: true,
+    gestureHandling: 'greedy',
+  });
+
+  // Layer toggles
+  readonly showHeatmap = signal<boolean>(true);
+  readonly showPolygons = signal<boolean>(true);
+  readonly webglFallbackActive = signal<boolean>(false);
+
+  // Miami header weather pill
+  readonly headerWeather = signal<WeatherReadout | null>(null);
+
+  // Heatmap points (seed telemetry + user-logged reports)
+  readonly heatmapPoints = signal<HeatmapPoint[]>([...SEED_HEATMAP_INCIDENTS]);
+  readonly userSubmittedCount = computed(
+    () => this.heatmapPoints().filter((p) => p.isUserReported).length
   );
-  readonly headerWeather = signal<WeatherSnapshot | null>(null);
-  readonly incidentDraft = signal<IncidentDraft | null>(null);
-  readonly selectedHazardType = signal<HazardType>('Flash Flooding');
-  readonly incidentNotes = signal('');
-  readonly reportStatusMessage = signal<string | null>(null);
 
-  // Shelters & Evacuation Route
-  readonly shelterSearchQuery = signal(SEED_SHELTER_QUERY);
-  readonly shelters = signal<EmergencyShelter[]>([]);
-  readonly isSearchingShelters = signal(false);
+  // Incident reporter draft
+  readonly incidentDraft = signal<IncidentDraft>({
+    lat: MIAMI_CENTER.lat,
+    lng: MIAMI_CENTER.lng,
+    address: 'Click anywhere on the map to enrich street address...',
+    elevationMeters: null,
+    weather: null,
+    hazardType: 'Flash Flooding',
+    notes: '',
+    enriching: false,
+  });
+  readonly reportSubmittedNotice = signal<string | null>(null);
+
+  // Emergency shelters & search
+  readonly shelterQuery = signal<string>(DEFAULT_SHELTER_QUERY);
+  readonly sheltersLoading = signal<boolean>(false);
   readonly shelterError = signal<string | null>(null);
+  readonly shelters = signal<EmergencyShelter[]>([]);
   readonly selectedShelterId = signal<string | null>(null);
-  readonly isComputingRoute = signal(false);
+
+  // Evacuation routing
+  readonly avoidFlood = signal<boolean>(true);
+  readonly routeLoading = signal<boolean>(false);
   readonly routeError = signal<string | null>(null);
   readonly activeRoute = signal<EvacuationRouteSummary | null>(null);
-  readonly showRouteSteps = signal(false);
 
-  // InfoWindow
-  readonly infoState = signal<InfoWindowState | null>(null);
-  readonly infoPosition = signal<LatLngLiteral>(MIAMI_CENTER);
+  // InfoWindow state
+  readonly infoWindowData = signal<ActiveInfoWindowData | null>(null);
 
-  readonly mapOptions: google.maps.MapOptions = {
-    center: MIAMI_CENTER,
-    zoom: INITIAL_ZOOM,
-    mapId: 'DEMO_MAP_ID',
-    mapTypeControl: false,
-    streetViewControl: false,
-    fullscreenControl: true,
-    clickableIcons: false,
-    internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
-  } as google.maps.MapOptions;
+  // Markers with dedicated PinElement instances
+  readonly shelterMarkers = signal<ShelterMarkerVm[]>([]);
+  readonly loggedIncidentMarkers = signal<LoggedIncidentMarkerVm[]>([]);
+  readonly activeIncidentPin = signal<google.maps.marker.PinElement | null>(null);
+  readonly bypassWaypointPin = signal<google.maps.marker.PinElement | null>(null);
 
-  readonly routePolylineOptions = computed<google.maps.PolylineOptions>(() => {
+  // Polyline styling options
+  readonly routeHaloOptions: google.maps.PolylineOptions = {
+    strokeColor: '#0f172a',
+    strokeOpacity: 0.45,
+    strokeWeight: 9,
+    zIndex: 40,
+  };
+
+  readonly routeStrokeOptions = computed<google.maps.PolylineOptions>(() => {
     const route = this.activeRoute();
-    const crosses = route?.crossesFloodZone ?? false;
+    const isWarning = route?.intersectsFloodZone ?? false;
     return {
-      strokeColor: crosses ? '#f59e0b' : '#38bdf8',
-      strokeOpacity: 0.95,
-      strokeWeight: 6,
-      geodesic: true,
-      zIndex: 40,
+      strokeColor: isWarning ? '#f59e0b' : '#06b6d4',
+      strokeOpacity: 0.98,
+      strokeWeight: 5,
+      zIndex: 45,
     };
   });
 
-  private mapInstance: google.maps.Map | null = null;
+  private loadedLibs: LoadedGmpLibraries | null = null;
+  private googleMap: google.maps.Map | null = null;
   private deckOverlay: GoogleMapsOverlay | null = null;
-  private fallbackCircles: google.maps.Circle[] = [];
-  private draftPinElement: google.maps.marker.PinElement | null = null;
-  private readonly shelterPins = new Map<string, google.maps.marker.PinElement>();
-  private readonly incidentPins = new Map<string, google.maps.marker.PinElement>();
+  private boundsListener: google.maps.MapsEventListener | null = null;
+  private resizeObserver: ResizeObserver | null = null;
 
-  async ngOnInit(): Promise<void> {
-    try {
-      const libs = await this.mapsLoader.ensureLoaded();
-      if (!libs) {
-        return;
-      }
-
-      // Parallel initial load: Miami header weather + emergency shelters
-      await Promise.all([
-        this.loadHeaderWeather(),
-        this.searchShelters(this.shelterSearchQuery(), false),
-      ]);
-    } catch {
-      // Load errors are captured gracefully by GoogleMapsLoaderService signals
-    }
+  ngOnInit(): void {
+    void this.bootstrapMaps();
   }
 
   ngOnDestroy(): void {
-    this.teardownHeatmapOverlay();
+    this.boundsListener?.remove();
+    this.resizeObserver?.disconnect();
+    if (this.deckOverlay) {
+      try {
+        this.deckOverlay.setMap(null);
+        this.deckOverlay.finalize();
+      } catch {
+        // Ignore cleanup errors during teardown
+      }
+      this.deckOverlay = null;
+    }
+  }
+
+  async bootstrapMaps(): Promise<void> {
+    if (!this.gmpLoader.hasValidApiKey()) {
+      this.hasApiKey.set(false);
+      this.mapsReady.set(false);
+      return;
+    }
+
+    this.hasApiKey.set(true);
+    try {
+      const libs = await this.gmpLoader.loadAllLibraries();
+      this.loadedLibs = libs;
+      this.activeIncidentPin.set(
+        new libs.marker.PinElement({
+          background: '#dc2626',
+          borderColor: '#7f1d1d',
+          glyphColor: '#ffffff',
+          glyphText: '!',
+          scale: 1.12,
+        })
+      );
+      this.bypassWaypointPin.set(
+        new libs.marker.PinElement({
+          background: '#0891b2',
+          borderColor: '#164e63',
+          glyphColor: '#ffffff',
+          glyphText: 'VIA',
+          scale: 0.9,
+        })
+      );
+      this.mapsReady.set(true);
+
+      // Load header weather, initial location enrichment, and emergency shelters in parallel
+      void this.loadHeaderWeather();
+      void this.enrichDraftAt(MIAMI_CENTER.lat, MIAMI_CENTER.lng);
+      void this.findSafeShelters(true);
+    } catch (err) {
+      this.loadError.set(
+        err instanceof Error ? err.message : 'Unable to initialize Google Maps Platform libraries.'
+      );
+    }
   }
 
   onMapInitialized(map: google.maps.Map): void {
-    this.mapInstance = map;
-    this.initHeatmapOverlay(map);
+    this.googleMap = map;
+    this.initializeHeatmapOverlay(map);
+
+    this.boundsListener?.remove();
+    this.boundsListener = map.addListener('bounds_changed', () => {
+      if (this.webglFallbackActive()) {
+        this.drawFallbackHeatmap();
+      }
+    });
+
+    if (typeof ResizeObserver !== 'undefined' && this.fallbackCanvasRef?.nativeElement) {
+      const parent = this.fallbackCanvasRef.nativeElement.parentElement;
+      if (parent) {
+        this.resizeObserver?.disconnect();
+        this.resizeObserver = new ResizeObserver(() => {
+          if (this.webglFallbackActive()) {
+            this.drawFallbackHeatmap();
+          }
+        });
+        this.resizeObserver.observe(parent);
+      }
+    }
   }
 
-  async onMapClick(
-    event: google.maps.MapMouseEvent | google.maps.IconMouseEvent
-  ): Promise<void> {
-    if (!event.latLng) return;
+  onMapClick(event: google.maps.MapMouseEvent | google.maps.IconMouseEvent): void {
+    if (!event.latLng) {
+      return;
+    }
+    const lat = Number(event.latLng.lat().toFixed(6));
+    const lng = Number(event.latLng.lng().toFixed(6));
+    this.reportSubmittedNotice.set(null);
+    void this.enrichDraftAt(lat, lng);
+  }
 
-    const location: LatLngLiteral = {
-      lat: Math.round(event.latLng.lat() * 1e6) / 1e6,
-      lng: Math.round(event.latLng.lng() * 1e6) / 1e6,
+  async enrichDraftAt(lat: number, lng: number): Promise<void> {
+    this.incidentDraft.update((prev) => ({
+      ...prev,
+      lat,
+      lng,
+      address: 'Resolving street address, elevation & weather...',
+      enriching: true,
+    }));
+
+    try {
+      const enrichment = await this.hazardApi.enrichLocation(lat, lng);
+      this.incidentDraft.update((prev) => ({
+        ...prev,
+        lat,
+        lng,
+        address: enrichment.address,
+        elevationMeters: enrichment.elevationMeters,
+        weather: enrichment.weather,
+        enriching: false,
+      }));
+    } catch {
+      this.incidentDraft.update((prev) => ({
+        ...prev,
+        address: `${lat.toFixed(5)}, ${lng.toFixed(5)} (Miami, FL)`,
+        enriching: false,
+      }));
+    }
+  }
+
+  updateDraftHazardType(hazardType: HazardType): void {
+    this.incidentDraft.update((prev) => ({ ...prev, hazardType }));
+  }
+
+  updateDraftNotes(notes: string): void {
+    this.incidentDraft.update((prev) => ({ ...prev, notes }));
+  }
+
+  submitHazardReport(): void {
+    const draft = this.incidentDraft();
+    const weightByType: Record<HazardType, number> = {
+      'Storm Surge': 1.0,
+      'Flash Flooding': 0.95,
+      'Drainage Overflow': 0.85,
+      'Road Obstruction': 0.8,
+      'Downed Power Line': 0.85,
     };
 
-    this.reportStatusMessage.set(null);
-    this.incidentDraft.set({
-      location,
-      address: 'Resolving street address...',
-      elevationMeters: null,
-      weather: null,
-      isLoadingEnrichment: true,
-    });
-
-    const [address, elevationMeters, weather] = await Promise.all([
-      this.hazardService.reverseGeocode(location),
-      this.hazardService.fetchElevation(location),
-      this.hazardService.fetchCurrentWeather(location),
-    ]);
-
-    this.incidentDraft.set({
-      location,
-      address,
-      elevationMeters,
-      weather,
-      isLoadingEnrichment: false,
-    });
-  }
-
-  submitIncidentReport(): void {
-    const draft = this.incidentDraft();
-    if (!draft) return;
-
-    const weather = draft.weather;
-    const windSummary =
-      weather && weather.windSpeedKmh !== null
-        ? `${weather.windSpeedKmh} km/h ${weather.windDirection}`
-        : 'Wind N/A';
-    const precipitationSummary =
-      weather && weather.precipQpfMm !== null
-        ? `${weather.precipQpfMm} mm/hr (${weather.precipProbability ?? 0}%)`
-        : 'Precip N/A';
-
-    const newIncident: HazardIncident = {
-      id: `user-inc-${Date.now()}`,
-      lat: draft.location.lat,
-      lng: draft.location.lng,
-      weight: 10,
-      type: this.selectedHazardType(),
+    const newPoint: HeatmapPoint = {
+      id: `user-${Date.now()}`,
+      lat: draft.lat,
+      lng: draft.lng,
+      weight: weightByType[draft.hazardType] ?? 0.9,
+      type: draft.hazardType,
       address: draft.address,
       elevationMeters: draft.elevationMeters,
-      windSummary,
-      precipitationSummary,
-      reportedAt: new Date().toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      notes: this.incidentNotes().trim() || undefined,
-      isUserSubmitted: true,
+      notes: draft.notes.trim() || undefined,
+      timestamp: new Date().toISOString(),
+      isUserReported: true,
     };
 
-    this.incidents.update((prev) => [newIncident, ...prev]);
-    this.incidentNotes.set('');
-    this.reportStatusMessage.set(
-      `Logged ${newIncident.type} report at ${newIncident.address}. Heatmap updated.`
+    this.heatmapPoints.update((pts) => [...pts, newPoint]);
+
+    if (this.loadedLibs) {
+      const pin = new this.loadedLibs.marker.PinElement({
+        background: '#f97316',
+        borderColor: '#9a3412',
+        glyphColor: '#ffffff',
+        glyphText: 'R',
+        scale: 0.95,
+      });
+      this.loggedIncidentMarkers.update((list) => [...list, { point: newPoint, pin }]);
+    }
+
+    this.incidentDraft.update((prev) => ({ ...prev, notes: '' }));
+    this.reportSubmittedNotice.set(
+      `Logged ${newPoint.type} at ${draft.address.split(',')[0]} and updated heatmap.`
     );
-    this.syncHeatmapOverlay();
+    this.syncHeatmapLayer();
   }
 
   toggleHeatmapLayer(): void {
     this.showHeatmap.update((v) => !v);
-    this.syncHeatmapOverlay();
+    this.syncHeatmapLayer();
   }
 
-  toggleFloodPolygons(): void {
+  togglePolygonLayer(): void {
     this.showPolygons.update((v) => !v);
   }
 
-  async toggleAvoidFlood(): Promise<void> {
+  toggleAvoidFlood(): void {
     this.avoidFlood.update((v) => !v);
-    const current = this.activeRoute();
-    if (current) {
-      await this.routeToShelter(current.destination);
+    const currentRoute = this.activeRoute();
+    if (currentRoute) {
+      void this.routeToShelter(currentRoute.shelter);
     }
   }
 
-  async onFindSafeShelter(): Promise<void> {
-    this.mobileDrawerOpen.set(true);
-    let list = this.shelters();
-    if (list.length === 0) {
-      await this.searchShelters(this.shelterSearchQuery(), false);
-      list = this.shelters();
+  async findSafeShelters(autoRouteFirst = false): Promise<void> {
+    if (!this.mapsReady()) {
+      return;
     }
-    if (list.length > 0) {
-      await this.routeToShelter(list[0]);
-    }
-  }
-
-  async searchShelters(query?: string, routeFirst = false): Promise<void> {
-    const searchStr = (query ?? this.shelterSearchQuery()).trim();
-    if (!searchStr) return;
-
-    this.isSearchingShelters.set(true);
+    this.sheltersLoading.set(true);
     this.shelterError.set(null);
 
-    const origin = this.incidentDraft()?.location ?? MIAMI_CENTER;
     try {
-      const results = await this.hazardService.searchEmergencyShelters(
-        searchStr,
-        origin
-      );
+      const draft = this.incidentDraft();
+      const center = { lat: draft.lat, lng: draft.lng };
+      const results = await this.hazardApi.searchEmergencyShelters(this.shelterQuery(), center);
       this.shelters.set(results);
+
+      if (this.loadedLibs) {
+        const markers: ShelterMarkerVm[] = results.map((shelter) => ({
+          shelter,
+          pin: new this.loadedLibs!.marker.PinElement({
+            background: shelter.category === 'hospital' ? '#059669' : '#0284c7',
+            borderColor: shelter.category === 'hospital' ? '#064e3b' : '#0c4a6e',
+            glyphColor: '#ffffff',
+            glyphText: shelter.category === 'hospital' ? 'H' : 'C',
+            scale: 1.0,
+          }),
+        }));
+        this.shelterMarkers.set(markers);
+      }
+
       if (results.length === 0) {
-        this.shelterError.set('No shelters matched that search near Miami.');
-      } else if (routeFirst) {
+        this.shelterError.set('No shelters matched that query in Miami. Try a broader term.');
+      } else if (autoRouteFirst) {
         await this.routeToShelter(results[0]);
       }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Failed to search emergency shelters.';
-      this.shelterError.set(msg);
+    } catch (err) {
+      this.shelterError.set(
+        err instanceof Error ? err.message : 'Unable to search shelters via Places API (New).'
+      );
     } finally {
-      this.isSearchingShelters.set(false);
+      this.sheltersLoading.set(false);
     }
   }
 
   async routeToShelter(shelter: EmergencyShelter): Promise<void> {
+    if (!this.mapsReady()) {
+      return;
+    }
+
     this.selectedShelterId.set(shelter.id);
-    this.isComputingRoute.set(true);
+    this.routeLoading.set(true);
     this.routeError.set(null);
 
     const draft = this.incidentDraft();
-    const origin = draft?.location ?? MIAMI_CENTER;
-    const originLabel = draft ? draft.address : 'Downtown Miami Civic Center';
+    const origin = { lat: draft.lat, lng: draft.lng };
+    const originLabel = draft.address.startsWith('Resolving')
+      ? `${draft.lat.toFixed(4)}, ${draft.lng.toFixed(4)}`
+      : draft.address.split(',')[0];
 
     try {
-      const route = await this.hazardService.computeEvacuationRoute(
+      const summary = await this.hazardApi.computeEvacuationRoute(
         origin,
         originLabel,
         shelter,
         this.floodZones,
         this.avoidFlood()
       );
-
-      if (!route) {
-        this.routeError.set('No drivable evacuation route was returned.');
-        return;
-      }
-
-      this.activeRoute.set(route);
-      this.fitMapToRoute(route);
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Failed to compute evacuation route.';
-      this.routeError.set(msg);
+      this.activeRoute.set(summary);
+      this.fitRouteBounds(summary);
+    } catch (err) {
+      this.routeError.set(
+        err instanceof Error ? err.message : 'Failed to compute evacuation route.'
+      );
     } finally {
-      this.isComputingRoute.set(false);
+      this.routeLoading.set(false);
     }
   }
 
-  getPolygonOptions(zone: FloodZonePolygon): google.maps.PolygonOptions {
+  openShelterInfo(shelter: EmergencyShelter, markerRef: MapAdvancedMarker): void {
+    const lines: string[] = [shelter.address];
+    if (shelter.rating !== null) {
+      const count = shelter.userRatingCount ? ` (${shelter.userRatingCount} reviews)` : '';
+      lines.push(`Rating: ${shelter.rating.toFixed(1)} / 5${count}`);
+    }
+    if (shelter.businessStatus) {
+      lines.push(`Status: ${shelter.businessStatus.replace(/_/g, ' ')}`);
+    }
+
+    this.infoWindowData.set({
+      title: shelter.name,
+      subtitle: shelter.category === 'hospital' ? 'Emergency Hospital' : 'Community Shelter',
+      detailLines: lines,
+      badge: shelter.category === 'hospital' ? 'HOSPITAL' : 'SHELTER',
+    });
+    this.infoWindowComponent?.open(markerRef);
+  }
+
+  openIncidentInfo(point: HeatmapPoint, markerRef: MapAdvancedMarker): void {
+    const lines: string[] = [
+      point.address ?? `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`,
+    ];
+    if (point.elevationMeters !== undefined && point.elevationMeters !== null) {
+      lines.push(`Elevation: ${point.elevationMeters} m above MSL`);
+    }
+    if (point.notes) {
+      lines.push(`Notes: ${point.notes}`);
+    }
+
+    this.infoWindowData.set({
+      title: point.type,
+      subtitle: 'Citizen Hazard Report',
+      detailLines: lines,
+      badge: 'REPORTED',
+    });
+    this.infoWindowComponent?.open(markerRef);
+  }
+
+  openActiveDraftInfo(markerRef: MapAdvancedMarker): void {
+    const draft = this.incidentDraft();
+    const lines: string[] = [draft.address];
+    if (draft.elevationMeters !== null) {
+      lines.push(`Terrain Elevation: ${draft.elevationMeters} m`);
+    }
+    if (draft.weather?.source === 'live') {
+      lines.push(
+        `Weather: ${draft.weather.conditionText}, Wind ${draft.weather.windSpeedMph ?? '--'} mph`
+      );
+    }
+    this.infoWindowData.set({
+      title: 'Selected Incident Origin',
+      subtitle: `${draft.lat.toFixed(5)}, ${draft.lng.toFixed(5)}`,
+      detailLines: lines,
+      badge: 'ACTIVE POINT',
+    });
+    this.infoWindowComponent?.open(markerRef);
+  }
+
+  getPolygonOptions(zone: FloodZone): google.maps.PolygonOptions {
     return {
+      fillColor: zone.fillColor,
+      fillOpacity: zone.severity === 'critical' ? 0.28 : 0.22,
       strokeColor: zone.strokeColor,
-      strokeOpacity: 0.9,
+      strokeOpacity: 0.85,
       strokeWeight: 2,
-      fillColor: zone.strokeColor,
-      fillOpacity: zone.severity === 'HIGH' ? 0.28 : 0.22,
-      clickable: true,
+      clickable: false,
       zIndex: 10,
     };
   }
 
-  getDraftPin(): google.maps.marker.PinElement | null {
-    const libs = this.mapsLoader.getLibrariesSync();
-    if (!libs) return null;
-    if (!this.draftPinElement) {
-      this.draftPinElement = new libs.marker.PinElement({
-        background: '#38bdf8',
-        borderColor: '#0f172a',
-        glyphColor: '#0f172a',
-        glyphText: '!',
-        scale: 1.15,
-      });
-    }
-    return this.draftPinElement;
-  }
-
-  getShelterPin(shelter: EmergencyShelter): google.maps.marker.PinElement | null {
-    const libs = this.mapsLoader.getLibrariesSync();
-    if (!libs) return null;
-
-    const isSelected = this.selectedShelterId() === shelter.id;
-    const cacheKey = `${shelter.id}-${isSelected ? 'sel' : 'base'}`;
-    let pin = this.shelterPins.get(cacheKey);
-    if (!pin) {
-      const isHospital = shelter.types.some((t) =>
-        t.toLowerCase().includes('hospital')
-      );
-      pin = new libs.marker.PinElement({
-        background: isSelected ? '#10b981' : '#059669',
-        borderColor: '#ecfdf5',
-        glyphColor: '#ffffff',
-        glyphText: isHospital ? 'H' : 'S',
-        scale: isSelected ? 1.25 : 1.0,
-      });
-      this.shelterPins.set(cacheKey, pin);
-    }
-    return pin;
-  }
-
-  getIncidentPin(incident: HazardIncident): google.maps.marker.PinElement | null {
-    const libs = this.mapsLoader.getLibrariesSync();
-    if (!libs) return null;
-
-    let pin = this.incidentPins.get(incident.id);
-    if (!pin) {
-      pin = new libs.marker.PinElement({
-        background: '#ef4444',
-        borderColor: '#fef2f2',
-        glyphColor: '#ffffff',
-        glyphText: '▲',
-        scale: 0.95,
-      });
-      this.incidentPins.set(incident.id, pin);
-    }
-    return pin;
-  }
-
-  openShelterInfo(
-    shelter: EmergencyShelter,
-    markerRef: MapAdvancedMarker
-  ): void {
-    const ratingLine =
-      shelter.rating !== undefined
-        ? `Rating: ${shelter.rating.toFixed(1)} (${shelter.userRatingCount ?? 0} reviews)`
-        : 'Emergency Shelter / Medical Facility';
-    const distanceLine =
-      shelter.distanceMeters !== undefined
-        ? `Straight-line distance: ${(shelter.distanceMeters / 1000).toFixed(2)} km`
-        : '';
-
-    this.infoState.set({
-      title: shelter.name,
-      subtitle: shelter.address,
-      badgeText: shelter.businessStatus === 'OPERATIONAL' ? 'OPERATIONAL' : 'SHELTER',
-      badgeTone: 'safe',
-      details: [ratingLine, distanceLine].filter(Boolean),
-      shelter,
-    });
-    this.infoPosition.set(shelter.location);
-    this.infoWindowRef?.open(markerRef);
-  }
-
-  openIncidentInfo(
-    incident: HazardIncident,
-    markerRef: MapAdvancedMarker
-  ): void {
-    this.infoState.set({
-      title: incident.type,
-      subtitle: incident.address,
-      badgeText: `REPORTED ${incident.reportedAt}`,
-      badgeTone: 'danger',
-      details: [
-        incident.elevationMeters !== null
-          ? `Elevation: ${incident.elevationMeters.toFixed(1)} m`
-          : 'Elevation: N/A',
-        `Conditions: ${incident.windSummary} • ${incident.precipitationSummary}`,
-        incident.notes ? `Notes: ${incident.notes}` : '',
-      ].filter(Boolean),
-    });
-    this.infoPosition.set({ lat: incident.lat, lng: incident.lng });
-    this.infoWindowRef?.open(markerRef);
-  }
-
-  openFloodZoneInfo(
-    zone: FloodZonePolygon,
-    event: google.maps.PolyMouseEvent
-  ): void {
-    const clickPos: LatLngLiteral = event.latLng
-      ? { lat: event.latLng.lat(), lng: event.latLng.lng() }
-      : zone.paths[0];
-
-    this.infoState.set({
-      title: zone.name,
-      subtitle: 'Active Flood-Hazard Polygon',
-      badgeText: `${zone.severity} RISK`,
-      badgeTone: zone.severity === 'HIGH' ? 'danger' : 'warn',
-      details: [zone.advisory],
-    });
-    this.infoPosition.set(clickPos);
-    this.infoWindowRef?.open();
-  }
-
-  formatDistanceKm(meters?: number): string {
-    if (meters === undefined) return '';
-    return `${(meters / 1000).toFixed(1)} km`;
+  formatCoordinate(value: number): string {
+    return value.toFixed(5);
   }
 
   private async loadHeaderWeather(): Promise<void> {
-    const weather = await this.hazardService.fetchCurrentWeather(MIAMI_CENTER);
-    this.headerWeather.set(weather);
+    const readout = await this.hazardApi.fetchCurrentWeather(MIAMI_CENTER.lat, MIAMI_CENTER.lng);
+    this.headerWeather.set(readout);
   }
 
-  private fitMapToRoute(route: EvacuationRouteSummary): void {
-    const libs = this.mapsLoader.getLibrariesSync();
-    if (!libs || !this.mapInstance) return;
-
-    const bounds = new libs.core.LatLngBounds();
-    bounds.extend(route.origin);
-    bounds.extend(route.destination.location);
-    for (const pt of route.path) {
+  private fitRouteBounds(summary: EvacuationRouteSummary): void {
+    if (!this.googleMap || !this.loadedLibs || summary.path.length === 0) {
+      return;
+    }
+    const bounds = new this.loadedLibs.core.LatLngBounds();
+    bounds.extend(summary.origin);
+    bounds.extend(summary.shelter.location);
+    for (const pt of summary.path) {
       bounds.extend(pt);
     }
-    this.mapInstance.fitBounds(bounds, { top: 64, right: 64, bottom: 64, left: 64 });
+    this.googleMap.fitBounds(bounds, { top: 48, right: 48, bottom: 84, left: 48 });
   }
 
-  private detectWebGL2Support(): boolean {
+  private checkWebGL2Support(): boolean {
     try {
       const canvas = document.createElement('canvas');
-      const gl = canvas.getContext('webgl2', {
-        failIfMajorPerformanceCaveat: false,
-      });
-      return Boolean(gl);
+      return Boolean(canvas.getContext('webgl2'));
     } catch {
       return false;
     }
   }
 
-  private createHeatmapLayer(): HeatmapLayer<HazardIncident> {
-    return new HeatmapLayer<HazardIncident>({
-      id: 'miami-hazard-heatmap',
-      data: this.incidents(),
-      getPosition: (d) => [d.lng, d.lat],
-      getWeight: (d) => d.weight,
-      radiusPixels: 42,
-      intensity: 1.35,
-      threshold: 0.05,
-      visible: this.showHeatmap(),
-      colorRange: [
-        [254, 240, 138, 120],
-        [253, 186, 116, 170],
-        [249, 115, 22, 200],
-        [239, 68, 68, 225],
-        [185, 28, 28, 245],
-      ],
-    });
-  }
-
-  private initHeatmapOverlay(map: google.maps.Map): void {
-    if (!this.detectWebGL2Support()) {
-      this.activateFallbackHeatmap();
+  private initializeHeatmapOverlay(map: google.maps.Map): void {
+    if (!this.checkWebGL2Support()) {
+      this.webglFallbackActive.set(true);
+      this.drawFallbackHeatmap();
       return;
     }
 
     try {
       this.deckOverlay = new GoogleMapsOverlay({
         interleaved: false,
-        layers: [this.createHeatmapLayer()],
+        layers: this.showHeatmap() ? [this.createDeckHeatmapLayer()] : [],
         onError: () => {
-          this.activateFallbackHeatmap();
+          this.activateCanvasFallback();
         },
       });
       this.deckOverlay.setMap(map);
-      this.heatmapMode.set('deckgl');
+      this.webglFallbackActive.set(false);
     } catch {
-      this.activateFallbackHeatmap();
+      this.activateCanvasFallback();
     }
   }
 
-  private syncHeatmapOverlay(): void {
-    if (this.heatmapMode() === 'deckgl' && this.deckOverlay) {
+  private activateCanvasFallback(): void {
+    if (this.deckOverlay) {
+      try {
+        this.deckOverlay.setMap(null);
+        this.deckOverlay.finalize();
+      } catch {
+        // Ignore cleanup failures when WebGL context is unavailable
+      }
+      this.deckOverlay = null;
+    }
+    this.webglFallbackActive.set(true);
+    this.drawFallbackHeatmap();
+  }
+
+  private createDeckHeatmapLayer(): HeatmapLayer<HeatmapPoint> {
+    return new HeatmapLayer<HeatmapPoint>({
+      id: 'miami-flood-heatmap',
+      data: this.heatmapPoints(),
+      getPosition: (d) => [d.lng, d.lat],
+      getWeight: (d) => d.weight,
+      radiusPixels: 42,
+      intensity: 1.35,
+      threshold: 0.06,
+      aggregation: 'SUM',
+      colorRange: [
+        [255, 255, 178, 170],
+        [254, 217, 118, 195],
+        [254, 178, 76, 210],
+        [253, 141, 60, 225],
+        [240, 59, 32, 235],
+        [189, 0, 38, 245],
+      ],
+    });
+  }
+
+  private syncHeatmapLayer(): void {
+    if (this.webglFallbackActive()) {
+      this.drawFallbackHeatmap();
+      return;
+    }
+    if (this.deckOverlay) {
       try {
         this.deckOverlay.setProps({
-          layers: [this.createHeatmapLayer()],
+          layers: this.showHeatmap() ? [this.createDeckHeatmapLayer()] : [],
         });
       } catch {
-        this.activateFallbackHeatmap();
+        this.activateCanvasFallback();
       }
+    }
+  }
+
+  private drawFallbackHeatmap(): void {
+    const canvasEl = this.fallbackCanvasRef?.nativeElement;
+    const map = this.googleMap;
+    if (!canvasEl || !map) {
       return;
     }
 
-    this.renderFallbackCircles();
-  }
-
-  private activateFallbackHeatmap(): void {
-    if (this.deckOverlay) {
-      try {
-        this.deckOverlay.setMap(null);
-        this.deckOverlay.finalize();
-      } catch {
-        // Ignore teardown errors
-      }
-      this.deckOverlay = null;
+    const parent = canvasEl.parentElement;
+    const width = parent?.clientWidth ?? 800;
+    const height = parent?.clientHeight ?? 600;
+    if (canvasEl.width !== width || canvasEl.height !== height) {
+      canvasEl.width = width;
+      canvasEl.height = height;
     }
-    this.heatmapMode.set('fallback');
-    this.renderFallbackCircles();
-  }
 
-  private renderFallbackCircles(): void {
-    for (const circle of this.fallbackCircles) {
-      circle.setMap(null);
+    const ctx = canvasEl.getContext('2d');
+    if (!ctx) {
+      return;
     }
-    this.fallbackCircles = [];
+    ctx.clearRect(0, 0, width, height);
 
-    const libs = this.mapsLoader.getLibrariesSync();
-    if (!libs || !this.mapInstance || !this.showHeatmap()) {
+    if (!this.showHeatmap()) {
       return;
     }
 
-    for (const inc of this.incidents()) {
-      const circle = new libs.maps.Circle({
-        map: this.mapInstance,
-        center: { lat: inc.lat, lng: inc.lng },
-        radius: 140 + inc.weight * 25,
-        strokeWeight: 0,
-        fillColor: inc.weight >= 8 ? '#ef4444' : '#f97316',
-        fillOpacity: 0.24,
-        clickable: false,
-        zIndex: 5,
-      });
-      this.fallbackCircles.push(circle);
+    const center = map.getCenter();
+    const zoom = map.getZoom();
+    if (!center || zoom === undefined) {
+      return;
     }
-  }
 
-  private teardownHeatmapOverlay(): void {
-    if (this.deckOverlay) {
-      try {
-        this.deckOverlay.setMap(null);
-        this.deckOverlay.finalize();
-      } catch {
-        // Ignore teardown errors
+    const scale = 256 * Math.pow(2, zoom);
+    const project = (lat: number, lng: number): { x: number; y: number } => {
+      const siny = Math.min(Math.max(Math.sin((lat * Math.PI) / 180), -0.9999), 0.9999);
+      const x = ((lng + 180) / 360) * scale;
+      const y = (0.5 - Math.log((1 + siny) / (1 - siny)) / (4 * Math.PI)) * scale;
+      return { x, y };
+    };
+
+    const centerPx = project(center.lat(), center.lng());
+    const radius = Math.max(22, Math.min(54, zoom * 3.1));
+
+    for (const pt of this.heatmapPoints()) {
+      const ptPx = project(pt.lat, pt.lng);
+      const x = width / 2 + (ptPx.x - centerPx.x);
+      const y = height / 2 + (ptPx.y - centerPx.y);
+      if (x < -radius || y < -radius || x > width + radius || y > height + radius) {
+        continue;
       }
-      this.deckOverlay = null;
+      const alpha = Math.min(0.62, 0.25 + pt.weight * 0.35);
+      const grad = ctx.createRadialGradient(x, y, 2, x, y, radius);
+      grad.addColorStop(0, `rgba(189, 0, 38, ${alpha})`);
+      grad.addColorStop(0.45, `rgba(253, 141, 60, ${alpha * 0.72})`);
+      grad.addColorStop(1, 'rgba(255, 255, 178, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
     }
-    for (const circle of this.fallbackCircles) {
-      circle.setMap(null);
-    }
-    this.fallbackCircles = [];
   }
 }

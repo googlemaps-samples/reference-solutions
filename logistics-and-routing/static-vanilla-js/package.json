@@ -11,6 +11,6 @@
     "build": "node --check app.js && node --check server.mjs && node -e \"import('node:fs').then(fs => { const req = ['index.html','app.js','styles.css','server.mjs','.env.example','README.md','AGENTS.md']; for (const f of req) { if (!fs.existsSync(f)) throw new Error('Missing required file: ' + f); } console.log('Build check passed: all static assets and syntax verified.'); })\""
   },
   "dependencies": {
-    "@googlemaps/js-api-loader": "^2.0.2"
+    "@googlemaps/js-api-loader": "^2.1.3"
   }
 }

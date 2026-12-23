@@ -1,32 +1,41 @@
-# AGENTS.md — Google Maps Platform Guardrails for `sveltekit`
+# Coding Agent Guidelines (`sveltekit` Real Estate Sample)
 
-This standalone SvelteKit + TypeScript application enforces the **Zero-Legacy Google Maps Platform Mandate** and secure SvelteKit BFF patterns. Future coding agents modifying this repository MUST adhere to all rules below.
+This project is a standalone **SvelteKit 3 + Svelte 5 + TypeScript** implementation of the **Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer** in San Francisco.
 
 ## Modern Google Maps Platform APIs Used
 
-- **Maps Loader:** `@googlemaps/js-api-loader` v2 functional API (`setOptions` + `importLibrary`) — NEVER use `new Loader(...).load()`.
-- **Map Initialization:** `google.maps.Map` with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
-- **Markers & Clustering:** `google.maps.marker.AdvancedMarkerElement` (attaching custom HTML pills via `marker.append(el)`) + `@googlemaps/markerclusterer` (`MarkerClusterer` with an `AdvancedMarkerElement` custom cluster renderer).
-- **Places API (New):**
-  - `google.maps.places.PlaceAutocompleteElement` listening to `gmp-select` (and calling `event.placePrediction.toPlace().fetchFields(...)`).
-  - `Place.searchNearby` / `Place.searchByText` and server BFF endpoints `/api/places/nearby` (`places.googleapis.com/v1/places:searchNearby`) and `/api/places/search-text` (`places.googleapis.com/v1/places:searchText`) with explicit `X-Goog-FieldMask` headers.
-- **Routes API v2:**
-  - `RouteMatrix.computeRouteMatrix` / `Route.computeRoutes` and server BFF endpoints `/api/routes/matrix` (`routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix`) and `/api/routes/compute` (`routes.googleapis.com/directions/v2:computeRoutes`) with explicit `X-Goog-FieldMask` headers.
-- **Parcel & Spatial Filtering:** `google.maps.Polygon`, `google.maps.Polyline`, `google.maps.geometry.poly.containsLocation`, and **Terra Draw** (`terra-draw` + `terra-draw-google-maps-adapter`).
-- **Street View & Geocoding:** `google.maps.StreetViewPanorama`, `google.maps.StreetViewService`, and `google.maps.Geocoder`.
+- **Maps JS API Loader v2:** `@googlemaps/js-api-loader` functional `setOptions()` + parallel `importLibrary()` calls (`maps`, `core`, `marker`, `places`, `routes`, `streetView`, `geometry`, `geocoding`).
+- **Vector Map & Attribution:** `google.maps.Map` initialized with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
+- **Markers & Clustering:** `google.maps.marker.AdvancedMarkerElement` with DOM-constructed price-pill elements (`document.createElement` + `textContent`) and `@googlemaps/markerclusterer` (`MarkerClusterer`).
+- **Places API (New):** `PlaceAutocompleteElement` listening to `'gmp-select'` (`event.placePrediction.toPlace().fetchFields(...)`), `AutocompleteSuggestion.fetchAutocompleteSuggestions` with `AutocompleteSessionToken`, `Place.searchByText`, and `Place.searchNearby`.
+- **Routes API:** `RouteMatrix.computeRouteMatrix` for `DRIVING` (`TRAFFIC_AWARE`) and `TRANSIT`, with `Route.computeRoutes` fallback and route polyline rendering.
+- **Street View & Geometry:** `StreetViewPanorama`, `google.maps.Polygon` for cadastral parcel outlines, and `google.maps.geometry.poly.containsLocation` + `spherical.computeDistanceBetween`.
+- **Drawing:** `terra-draw` + `terra-draw-google-maps-adapter` (`TerraDrawGoogleMapsAdapter`).
 
-## Forbidden Legacy APIs & Wrapper Packages (NEVER Introduce)
+## Key Implementation Files
 
-1. NEVER use `google.maps.Marker` — always use `AdvancedMarkerElement`.
-2. NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`, or the retired `gmp-placeselect` event.
-3. NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService`.
-4. NEVER use `google.maps.drawing` or `google.maps.visualization.HeatmapLayer`.
-5. NEVER use `PinElement.element` or `PinElement.glyph` — use `PinElement` directly with `glyphText` / `glyphSrc`.
-6. NEVER install or import third-party Svelte Google Maps wrappers (`svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`) or `@googlemaps/extended-component-library` (`<gmpx-*>`).
-7. NEVER hardcode API keys in source files or `.env.example`. Always read `PUBLIC_GOOGLE_MAPS_API_KEY` via `$env/dynamic/public` (`env.PUBLIC_GOOGLE_MAPS_API_KEY`).
-8. NEVER touch `window`, `document`, or Google Maps JS SDK globals during SSR — keep all browser map initialization strictly inside `onMount` (or guarded by `browser`).
-9. NEVER call `places.googleapis.com` or `routes.googleapis.com` directly from browser `fetch()` — route through SvelteKit `+server.ts` endpoints or use the Maps JS SDK libraries.
-10. NEVER bind servers to `0.0.0.0` — keep `127.0.0.1`, and preserve `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN` on all `/api/*` endpoints.
+- [package.json](package.json) — Dependencies (`@sveltejs/kit@^3`, `svelte@^5`, `vite@^8`, `@googlemaps/js-api-loader@^2`, `@googlemaps/markerclusterer`, `terra-draw`, `terra-draw-google-maps-adapter`) and `#lib/*` subpath imports.
+- [vite.config.ts](vite.config.ts) — SvelteKit 3 Vite plugin configuration (`adapter-auto`, `vitePreprocess`, `127.0.0.1` binding).
+- [tsconfig.json](tsconfig.json) — Extends `$app/tsconfig` with `@sveltejs/ts-content-mapper` and `google.maps` types.
+- [src/env.ts](src/env.ts) — Dynamic public `PUBLIC_GOOGLE_MAPS_API_KEY` definition (`$app/env/public`).
+- [src/hooks.server.ts](src/hooks.server.ts) — Enforces `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`.
+- [src/lib/maps/gmpLoader.ts](src/lib/maps/gmpLoader.ts) — Client-only Maps JS library loader singleton.
+- [src/lib/maps/placesAndRoutes.ts](src/lib/maps/placesAndRoutes.ts) — Places API (New) nearby/text search and Routes API commute matrix/route computation.
+- [src/lib/data/sfProperties.ts](src/lib/data/sfProperties.ts) — Curated San Francisco property catalog with parcel metadata and `parcelBoundary` polygons.
+- [src/lib/components/TopFilterBar.svelte](src/lib/components/TopFilterBar.svelte) — `PlaceAutocompleteElement` search and listing filters.
+- [src/lib/components/PropertyMap.svelte](src/lib/components/PropertyMap.svelte) — Synchronized map, clustered price-pill markers, cadastral lot polygons, and Terra Draw search-area filtering.
+- [src/lib/components/ListingDetailPanel.svelte](src/lib/components/ListingDetailPanel.svelte) — Parcel metadata, `StreetViewPanorama`, 5 km nearby amenities, and workplace commute calculator.
+- [src/routes/+page.svelte](src/routes/+page.svelte) — Viewport-locked (`height: 100vh; overflow: hidden;`) split-screen application shell.
+
+## Strict Zero-Deprecation & Security Rules
+
+Future coding agents modifying this repository **MUST NEVER**:
+1. Introduce deprecated/disabled GMP APIs: `google.maps.Marker`, `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, `DirectionsService`, `DirectionsRenderer`, `DistanceMatrixService`, `google.maps.visualization.HeatmapLayer`, `google.maps.drawing`, `@googlemaps/js-api-loader` v1 `new Loader()`, `PinElement.element`, `PinElement.glyph`, or retired `gmp-placeselect`.
+2. Install banned wrapper packages (`@googlemaps/extended-component-library`, `<gmpx-*>`, `svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`).
+3. Call `places.googleapis.com` or `routes.googleapis.com` directly from browser `fetch()` (always use Maps JS SDK libraries).
+4. Use `innerHTML`, `outerHTML`, `document.write`, `insertAdjacentHTML`, or `{@html ...}` with dynamic data.
+5. Hardcode API keys or bind servers to `0.0.0.0`.
+6. Restore `svelte.config.js` or legacy `$lib` imports (SvelteKit 3 configures options in `vite.config.ts` and uses `#lib/*` subpath imports).
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -35,19 +44,17 @@ This standalone SvelteKit + TypeScript application enforces the **Zero-Legacy Go
 
 - **Solution:** `real-estate` — Split-Screen Real Estate Search, Parcel Polygon & Commute Explorer (Real Estate & Property Mapping)
 - **Framework:** `sveltekit` (SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components))
-- **Transport Mode:** Full-Stack Server BFF
+- **Transport Mode:** Client JS SDK
 - **API Key Tier:** Maps Demo Key supported (prototyping only)
 - **Environment Variable:** `PUBLIC_GOOGLE_MAPS_API_KEY` in `.env`
-- **Detected JS Libraries:** `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`, `streetView`
 - **Geo Libraries:** `@googlemaps/markerclusterer`, `terra-draw`
-- **Server `/api/*` Proxy Routes:** `/api/places/nearby`, `/api/places/search-text`, `/api/routes/compute`, `/api/routes/matrix`
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/lib/components/ListingDetailPanel.svelte`](./src/lib/components/ListingDetailPanel.svelte), [`src/lib/components/RealEstateMap.svelte`](./src/lib/components/RealEstateMap.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/components/TopFilterBar.svelte`](./src/lib/components/TopFilterBar.svelte), [`src/lib/maps/services.ts`](./src/lib/maps/services.ts)
-- **Backend API Proxy:** [`src/routes/api/places/nearby/+server.ts`](./src/routes/api/places/nearby/+server.ts), [`src/routes/api/places/search-text/+server.ts`](./src/routes/api/places/search-text/+server.ts), [`src/routes/api/routes/compute/+server.ts`](./src/routes/api/routes/compute/+server.ts), [`src/routes/api/routes/matrix/+server.ts`](./src/routes/api/routes/matrix/+server.ts)
-- **App Entry & Config:** [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **Map & Markers:** [`src/lib/components/ListingDetailPanel.svelte`](./src/lib/components/ListingDetailPanel.svelte), [`src/lib/components/PropertyMap.svelte`](./src/lib/components/PropertyMap.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/components/TopFilterBar.svelte`](./src/lib/components/TopFilterBar.svelte), [`src/lib/maps/placesAndRoutes.ts`](./src/lib/maps/placesAndRoutes.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

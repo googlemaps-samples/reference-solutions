@@ -1,26 +1,33 @@
-:root {
-  --bg-page: #f4f7fb;
-  --bg-surface: #ffffff;
-  --bg-subtle: #eef3f9;
-  --border-color: #dbe3ee;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --ev-accent: #0f9d58;
-  --ev-bg: #e6f6ed;
-  --repair-accent: #d97706;
-  --repair-bg: #fef3c7;
-  --brand-primary: #1a73e8;
-  --brand-primary-dark: #1557b0;
-  --danger: #dc2626;
-  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
-  --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.12);
-}
-
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+:root {
+  --bg-page: #f4f7fb;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --brand-primary: #1a73e8;
+  --brand-primary-dark: #1557b0;
+  --ev-emerald: #059669;
+  --ev-emerald-bg: #ecfdf5;
+  --ev-emerald-border: #a7f3d0;
+  --repair-amber: #d97706;
+  --repair-amber-bg: #fffbeb;
+  --repair-amber-border: #fde68a;
+  --danger-rose: #e11d48;
+  --danger-rose-bg: #fff1f2;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.08);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-pill: 999px;
 }
 
 html,
@@ -28,17 +35,29 @@ body {
   margin: 0;
   padding: 0;
   height: 100%;
-  width: 100%;
-  font-family:
-    'Inter',
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
-    Helvetica,
-    Arial,
-    sans-serif;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   color: var(--text-primary);
-  background-color: var(--bg-page);
+  background: var(--bg-page);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Style PlaceAutocompleteElement cleanly inside header */
+gmp-place-autocomplete {
+  width: 100%;
+  min-width: 240px;
+  min-height: 40px;
+  display: block;
+  --gmp-mat-color-surface: #ffffff;
+  --gmp-mat-color-on-surface: #0f172a;
+  color-scheme: light;
+}
+
+@media (max-width: 900px) {
+  html,
+  body {
+    height: auto;
+    min-height: 100%;
+    overflow: auto;
+  }
 }

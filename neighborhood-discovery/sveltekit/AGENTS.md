@@ -1,33 +1,43 @@
-# Agent Guidelines — Google Maps Platform (SvelteKit)
+# AGENTS.md — Coding Agent Guidelines (SvelteKit)
 
-This repository implements the **Hyperlocal Neighborhood Directory & Spot Mapper** using **SvelteKit + TypeScript** and modern **Google Maps Platform** SDKs.
+This project implements the **Hyperlocal Neighborhood Directory & Spot Mapper** in **SvelteKit 3 + Svelte 5 + TypeScript**.
 
 ## Modern Google Maps Platform APIs Used
 
-- **`@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`)** — Loaded strictly inside `onMount` in the browser.
-- **`google.maps.Map`** — 2D vector map configured with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
-- **`google.maps.marker.AdvancedMarkerElement` & `PinElement`** — Uses `PinElement` directly (`glyphText`, `background`, `borderColor`, `glyphColor`) with `marker.append(pin)` and standard `'click'` listeners (weekly-channel safe).
-- **`google.maps.places.PlaceAutocompleteElement`** — Listens to `gmp-select` and calls `event.placePrediction.toPlace().fetchFields(...)`.
-- **`google.maps.places.Place`** — Uses `Place.searchNearby`, `Place.searchByText`, and `place.fetchFields` with `regularOpeningHours.weekdayDescriptions`.
-- **`google.maps.Geocoder`** — Forward address geocoding and map-click reverse geocoding.
-- **Dynamic Env Config** — Reads `PUBLIC_GOOGLE_MAPS_API_KEY` from `$env/dynamic/public`.
+- `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) — NEVER use deprecated `new Loader().load()`.
+- `google.maps.Map` with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
+- `google.maps.marker.AdvancedMarkerElement` and `google.maps.marker.PinElement` (`glyphText`, `marker.append(pin)`, standard `'click'` event listener on the `weekly` channel).
+- `google.maps.places.PlaceAutocompleteElement` listening to `gmp-select` and calling `event.placePrediction.toPlace().fetchFields(...)`.
+- `google.maps.places.Place` (`Place.searchNearby`, `Place.searchByText`, `place.fetchFields`). Opening hours inspect `regularOpeningHours.weekdayDescriptions` (never beta-only `place.isOpen()` on the `weekly` channel).
+- `google.maps.Geocoder` for forward and reverse geocoding.
+- `google.maps.Circle` and `google.maps.InfoWindow`.
 
-## Hard Rules for Future Coding Agents
+## Key Implementation Files
 
-1. **NEVER** introduce deprecated or disabled Google Maps APIs:
-   - Do NOT use `google.maps.Marker` (use `AdvancedMarkerElement`).
-   - Do NOT use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement`, `Place.searchNearby`, `Place.searchByText`, `Place.fetchFields`).
-   - Do NOT listen to retired `gmp-placeselect` (always use `gmp-select`).
-   - Do NOT use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` or Routes API v2).
-   - Do NOT use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-   - Do NOT use `@googlemaps/js-api-loader` v1 `new Loader(...).load()`.
-   - Do NOT use deprecated `PinElement.element` or `PinElement.glyph`.
-   - Do NOT call beta-only `Place.prototype.isOpen()` when using `v: 'weekly'`.
-2. **NEVER** install banned third-party or legacy wrappers (`@googlemaps/extended-component-library` / `<gmpx-*>`, `svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`).
-3. **NEVER** make raw browser `fetch()` calls to `places.googleapis.com`, `routes.googleapis.com`, or `maps.googleapis.com/maps/api/geocode` (CORS-blocked). Always use Maps JS `importLibrary()` classes on client-only apps.
-4. **NEVER** hardcode API keys or use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`.
-5. **NEVER** hardcode fake/LLM-generated place ratings, reviews, or opening hours; all place data must come from live Google Maps Platform API responses.
-6. **ALWAYS** keep `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']` and guard browser-only Google Maps code inside `onMount`.
+- [`package.json`](package.json) — Dependencies (`@sveltejs/kit`, `svelte`, `vite`, `@googlemaps/js-api-loader`, `@types/google.maps`) and scripts (`check`, `build`, `preview`).
+- [`vite.config.ts`](vite.config.ts) — SvelteKit 3 Vite plugin configuration (`sveltekit({ adapter: adapter() })`) and `127.0.0.1` server binding.
+- [`src/env.ts`](src/env.ts) — SvelteKit 3 dynamic public environment variable definition (`PUBLIC_GOOGLE_MAPS_API_KEY` via `$app/env/public`).
+- [`src/routes/+page.svelte`](src/routes/+page.svelte) — Client-hydrated map orchestration guarded in `onMount`, reading `PUBLIC_GOOGLE_MAPS_API_KEY` via `$app/env/public`.
+- [`src/lib/maps-service.ts`](src/lib/maps-service.ts) — Maps JS API v2 loader, Places API (New), Geocoder, and `AdvancedMarkerElement` helpers.
+- [`src/lib/types.ts`](src/lib/types.ts) — Domain types, Central London presets, category palette, and formatting helpers.
+- [`src/lib/components/HeaderBar.svelte`](src/lib/components/HeaderBar.svelte) — Search (`PlaceAutocompleteElement`), Geocode button, neighborhood presets, 5 km circle toggle, comparison button.
+- [`src/lib/components/DirectorySidebar.svelte`](src/lib/components/DirectorySidebar.svelte) — Category filters, scrollable venue list, and session Community Spots.
+- [`src/lib/components/PlaceDetailsDrawer.svelte`](src/lib/components/PlaceDetailsDrawer.svelte) — Live Place details/reviews drawer and map-click Reverse Geocode / Community Spot form.
+- [`src/lib/components/ComparisonPanel.svelte`](src/lib/components/ComparisonPanel.svelte) — Side-by-side comparison panel for up to 3 places.
+
+## Mandatory Guardrails for Future Agents
+
+- **NEVER** introduce deprecated or disabled Google Maps Platform APIs:
+  - No `google.maps.Marker`
+  - No `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`
+  - No `gmp-placeselect` event (always use `gmp-select`)
+  - No `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes`)
+  - No `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`
+  - No `PinElement.element`, `PinElement.glyph`, or `AdvancedMarkerElement.content`
+  - No `@googlemaps/extended-component-library` (`<gmpx-*>`) or third-party Svelte map wrappers (`svelte-google-maps`, `@beyonk/svelte-google-maps`)
+- **NEVER** hardcode API keys or bypass `$app/env/public`.
+- **NEVER** use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`.
+- **NEVER** call `googleapis.com` REST endpoints directly from browser `fetch()`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -44,9 +54,9 @@ This repository implements the **Hyperlocal Neighborhood Directory & Spot Mapper
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/maps.ts`](./src/lib/maps.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **Map & Markers:** [`src/lib/maps-service.ts`](./src/lib/maps-service.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/maps-service.ts`](./src/lib/maps-service.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **App Entry & Config:** [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

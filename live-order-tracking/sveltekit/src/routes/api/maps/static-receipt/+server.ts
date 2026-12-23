@@ -1,69 +1,63 @@
-import { env } from '$env/dynamic/public';
+import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { getServerGoogleMapsApiKey } from '#lib/server/apiKey';
 
-const STATIC_MAP_URL = 'https://maps.googleapis.com/maps/api/staticmap';
-
-function parseCoord(raw: string | null, min: number, max: number): number | null {
-	if (!raw) return null;
-	const val = Number(raw);
-	if (!Number.isFinite(val) || val < min || val > max) return null;
-	return val;
-}
-
-export const GET: RequestHandler = async ({ url, request }) => {
-	const apiKey = env.PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
-	if (!apiKey || apiKey === 'your_google_maps_api_key_here') {
-		return new Response('PUBLIC_GOOGLE_MAPS_API_KEY is not configured.', { status: 503 });
+export const GET: RequestHandler = async ({ url }) => {
+	const apiKey = getServerGoogleMapsApiKey();
+	if (!apiKey) {
+		return json({ error: 'Google Maps API key is not configured on the server.' }, { status: 503 });
 	}
 
-	const kitchenLat = parseCoord(url.searchParams.get('kitchenLat'), -90, 90);
-	const kitchenLng = parseCoord(url.searchParams.get('kitchenLng'), -180, 180);
-	const destLat = parseCoord(url.searchParams.get('destLat'), -90, 90);
-	const destLng = parseCoord(url.searchParams.get('destLng'), -180, 180);
-	const encoded = url.searchParams.get('enc')?.trim() ?? '';
+	const originLat = Number(url.searchParams.get('originLat'));
+	const originLng = Number(url.searchParams.get('originLng'));
+	const destLat = Number(url.searchParams.get('destLat'));
+	const destLng = Number(url.searchParams.get('destLng'));
+	const enc = url.searchParams.get('enc')?.trim() ?? '';
 
-	if (kitchenLat === null || kitchenLng === null || destLat === null || destLng === null) {
-		return new Response('Invalid kitchen or destination coordinates.', { status: 400 });
+	if (
+		!Number.isFinite(originLat) ||
+		!Number.isFinite(originLng) ||
+		!Number.isFinite(destLat) ||
+		!Number.isFinite(destLng)
+	) {
+		return json({ error: 'Valid origin and destination coordinates are required.' }, { status: 400 });
 	}
 
-	const params = new URLSearchParams();
-	params.set('size', '600x280');
-	params.set('scale', '2');
-	params.set('maptype', 'roadmap');
-	params.append('markers', `color:0x0f766e|label:K|${kitchenLat},${kitchenLng}`);
-	params.append('markers', `color:0xe11d48|label:D|${destLat},${destLng}`);
+	const params = new URLSearchParams({
+		size: '600x260',
+		scale: '2',
+		maptype: 'roadmap',
+		format: 'png',
+		key: apiKey
+	});
 
-	if (encoded && encoded.length <= 1600) {
-		params.append('path', `color:0x2563ebff|weight:5|enc:${encoded}`);
+	params.append('markers', `size:mid|color:0x0F766E|label:K|${originLat},${originLng}`);
+	params.append('markers', `size:mid|color:0xEA580C|label:D|${destLat},${destLng}`);
+
+	if (enc) {
+		params.append('path', `weight:4|color:0x0F766Eff|enc:${enc}`);
 	} else {
-		params.append(
-			'path',
-			`color:0x2563ebff|weight:4|${kitchenLat},${kitchenLng}|${destLat},${destLng}`
+		params.append('path', `weight:4|color:0x0F766Eff|${originLat},${originLng}|${destLat},${destLng}`);
+	}
+
+	const staticMapUrl = `https://maps.googleapis.com/maps/api/staticmap?${params.toString()}`;
+	const upstream = await fetch(staticMapUrl);
+
+	if (!upstream.ok) {
+		return json(
+			{ error: `Maps Static API returned status ${upstream.status}.` },
+			{ status: upstream.status || 502 }
 		);
 	}
 
-	params.set('key', apiKey);
-
-	const headers: Record<string, string> = {};
-	const referer = request.headers.get('referer');
-	if (referer) {
-		headers['Referer'] = referer;
-	}
-
-	const upstreamRes = await fetch(`${STATIC_MAP_URL}?${params.toString()}`, { headers });
-	if (!upstreamRes.ok) {
-		return new Response('Maps Static API request failed.', { status: upstreamRes.status });
-	}
-
-	const bytes = await upstreamRes.arrayBuffer();
-	const contentType = upstreamRes.headers.get('content-type') ?? 'image/png';
-
-	return new Response(bytes, {
+	const imageBytes = await upstream.arrayBuffer();
+	return new Response(imageBytes, {
 		status: 200,
 		headers: {
-			'Content-Type': contentType,
+			'Content-Type': upstream.headers.get('content-type') ?? 'image/png',
 			'Cache-Control': 'private, max-age=300',
-			'X-Content-Type-Options': 'nosniff'
+			'X-Content-Type-Options': 'nosniff',
+			'X-Frame-Options': 'SAMEORIGIN'
 		}
 	});
 };

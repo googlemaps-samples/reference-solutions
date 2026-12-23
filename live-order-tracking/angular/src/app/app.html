@@ -1,0 +1,490 @@
+<div class="app-shell">
+  <!-- Top 64px Header Bar -->
+  <header class="top-bar">
+    <div class="brand-group">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+          <path d="M2 17l10 5 10-5"></path>
+          <path d="M2 12l10 5 10-5"></path>
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">Fulton Dispatch</h1>
+        <p class="brand-subtitle">Chicago Kitchen &amp; Grocery Checkout · Live Tracker</p>
+      </div>
+    </div>
+
+    <div class="top-badges">
+      <div class="hub-badge">
+        <span class="hub-dot"></span>
+        <span>{{ kitchenHub.name }} · {{ kitchenHub.address }}</span>
+      </div>
+      <div
+        class="status-pill"
+        [class.status-eligible]="eligibility().eligible && !loadingError()"
+        [class.status-warning]="!eligibility().eligible && !isEvaluating() && !loadingError()"
+        [class.status-error]="!!loadingError()"
+      >
+        {{ topStatusText() }}
+      </div>
+    </div>
+  </header>
+
+  @if (loadingError()) {
+    <div class="api-error-banner" role="alert">
+      <strong>Maps Configuration Required:</strong> {{ loadingError() }}
+    </div>
+  }
+
+  <!-- Split-Screen Workspace -->
+  <main class="split-workspace">
+    <!-- Left 440px Scrollable Checkout & Tracking Sidebar -->
+    <aside class="sidebar-panel">
+      <!-- Card 1: Checkout Address Autocomplete & Address Validation -->
+      <section class="panel-card">
+        <div class="card-header">
+          <span class="step-badge">1</span>
+          <div>
+            <h2 class="card-title">Checkout Address &amp; Zone Check</h2>
+            <p class="card-caption">Places API (New) · Address Validation API · Polygon Geofence</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="checkout-address-autocomplete">
+            Search Delivery Address (Chicago)
+          </label>
+          @if (mapsReady()) {
+            <gmp-place-autocomplete
+              #placeAutocomplete
+              id="checkout-address-autocomplete"
+              class="place-autocomplete-widget"
+              placeholder="Search Chicago street address..."
+              (gmp-select)="onPlaceSelected($event)"
+            ></gmp-place-autocomplete>
+          } @else {
+            <div class="autocomplete-skeleton">Loading Places Autocomplete...</div>
+          }
+        </div>
+
+        <div class="preset-row">
+          <button
+            id="preset-address-in-zone-btn"
+            type="button"
+            class="btn btn-chip"
+            [class.btn-chip-active]="addressInput().includes('401 N Michigan')"
+            [disabled]="!mapsReady() || isEvaluating()"
+            (click)="selectPreset(presetInZoneAddress)"
+          >
+            In-Zone: 401 N Michigan Ave
+          </button>
+          <button
+            id="preset-address-out-of-zone-btn"
+            type="button"
+            class="btn btn-chip"
+            [class.btn-chip-active]="addressInput().includes('53rd St')"
+            [disabled]="!mapsReady() || isEvaluating()"
+            (click)="selectPreset(presetOutOfZoneAddress)"
+          >
+            Out-of-Zone: 1411 E 53rd St
+          </button>
+        </div>
+
+        <div class="address-actions-grid">
+          <div class="field-group compact">
+            <label class="field-label" for="checkout-unit-input">Apt / Suite (Optional)</label>
+            <input
+              id="checkout-unit-input"
+              type="text"
+              class="text-input"
+              placeholder="e.g. Suite 1200"
+              [ngModel]="unitInput()"
+              (ngModelChange)="unitInput.set($event)"
+            />
+          </div>
+          <button
+            id="validate-address-btn"
+            type="button"
+            class="btn btn-primary"
+            [disabled]="!mapsReady() || isEvaluating()"
+            (click)="onValidateClicked()"
+          >
+            {{ isEvaluating() ? 'Validating...' : 'Validate Address' }}
+          </button>
+        </div>
+
+        @if (evaluationError()) {
+          <div class="inline-alert inline-alert-error" role="alert">
+            {{ evaluationError() }}
+          </div>
+        }
+
+        <!-- Address Validation API Results -->
+        @if (validationResult(); as verdict) {
+          <div id="validation-status-panel" class="validation-box">
+            <div class="validation-box-header">
+              <span class="validation-title">Address Validation Verdict</span>
+              <span
+                class="mini-pill"
+                [class.pill-ok]="verdict.isDeliverableGranularity"
+                [class.pill-warn]="!verdict.isDeliverableGranularity"
+              >
+                {{ verdict.validationGranularity }}
+              </span>
+            </div>
+
+            <p class="standardized-address">{{ verdict.formattedAddress }}</p>
+
+            <div class="verdict-grid">
+              <div class="verdict-item">
+                <span class="verdict-k">Complete</span>
+                <span class="verdict-v">{{ verdict.addressComplete ? 'Yes' : 'Needs Review' }}</span>
+              </div>
+              <div class="verdict-item">
+                <span class="verdict-k">Geocode</span>
+                <span class="verdict-v">{{ verdict.geocodeGranularity }}</span>
+              </div>
+              <div class="verdict-item">
+                <span class="verdict-k">Property</span>
+                <span class="verdict-v">{{ verdict.propertyType }}</span>
+              </div>
+              <div class="verdict-item">
+                <span class="verdict-k">USPS DPV</span>
+                <span class="verdict-v">
+                  {{ verdict.uspsDpvConfirmation ? 'Code ' + verdict.uspsDpvConfirmation : 'N/A' }}
+                  @if (verdict.uspsCarrierRoute) {
+                    · {{ verdict.uspsCarrierRoute }}
+                  }
+                </span>
+              </div>
+            </div>
+
+            <div class="verdict-flags">
+              <span class="flag-tag" [class.flag-warn]="verdict.hasUnconfirmedComponents">
+                Unconfirmed: {{ verdict.hasUnconfirmedComponents ? 'Yes' : 'No' }}
+              </span>
+              <span class="flag-tag">
+                Inferred: {{ verdict.hasInferredComponents ? 'Yes' : 'No' }}
+              </span>
+              <span class="flag-tag">
+                Replaced: {{ verdict.hasReplacedComponents ? 'Yes' : 'No' }}
+              </span>
+            </div>
+
+            @if (verdict.plusCode || verdict.placeId) {
+              <div class="meta-line">
+                @if (verdict.plusCode) {
+                  <span>Plus Code: <code>{{ verdict.plusCode }}</code></span>
+                }
+              </div>
+            }
+          </div>
+        }
+
+        <!-- Zone & 8km Eligibility Badge -->
+        <div
+          id="zone-eligibility-badge"
+          class="eligibility-banner"
+          [class.eligibility-pass]="eligibility().eligible"
+          [class.eligibility-fail]="!eligibility().eligible && validationResult() !== null"
+        >
+          <div class="eligibility-row">
+            <strong>
+              {{
+                eligibility().eligible
+                  ? 'Deliverable Zone Verified'
+                  : validationResult()
+                    ? 'Ineligible for Local Dispatch'
+                    : 'Awaiting Address Verification'
+              }}
+            </strong>
+            @if (routeResult(); as route) {
+              <span class="mono-stat">{{ route.distanceKm.toFixed(2) }} / {{ maxDistanceKm.toFixed(1) }} km</span>
+            }
+          </div>
+          <p class="eligibility-reason">{{ eligibility().reason }}</p>
+          @if (validationResult()) {
+            <div class="check-pills">
+              <span class="check-pill" [class.pass]="eligibility().addressDeliverable">
+                {{ eligibility().addressDeliverable ? '✓' : '✕' }} Address Granularity
+              </span>
+              <span class="check-pill" [class.pass]="eligibility().insidePolygon">
+                {{ eligibility().insidePolygon ? '✓' : '✕' }} Inside Polygon Zone
+              </span>
+              <span class="check-pill" [class.pass]="eligibility().withinDistanceLimit">
+                {{ eligibility().withinDistanceLimit ? '✓' : '✕' }} ≤ {{ maxDistanceKm }} km Road Cap
+              </span>
+            </div>
+          }
+        </div>
+      </section>
+
+      <!-- Card 2: Tiered Delivery Fee, ETA & Live Courier Dispatch -->
+      <section class="panel-card">
+        <div class="card-header">
+          <span class="step-badge">2</span>
+          <div>
+            <h2 class="card-title">Delivery Pricing, ETA &amp; Live Dispatch</h2>
+            <p class="card-caption">Routes API Traffic-Aware ETA · Tiered Distance Pricing</p>
+          </div>
+        </div>
+
+        <div id="delivery-fee-eta-summary" class="metrics-strip">
+          <div class="metric-tile">
+            <span class="metric-label">Delivery Fee</span>
+            <span class="metric-value">
+              @if (feeTier().fee !== null) {
+                {{ feeTier().fee | currency }}
+              } @else {
+                N/A
+              }
+            </span>
+            <span class="metric-sub">{{ feeTier().label }}</span>
+          </div>
+
+          <div class="metric-tile">
+            <span class="metric-label">Traffic-Aware ETA</span>
+            <span class="metric-value">
+              @if (routeResult(); as route) {
+                {{ route.etaMinutes }} min
+              } @else {
+                —
+              }
+            </span>
+            <span class="metric-sub">
+              @if (routeResult(); as route) {
+                {{ route.localizedDistance }} · {{ route.stepsCount }} steps
+              } @else {
+                Awaiting route
+              }
+            </span>
+          </div>
+        </div>
+
+        <div class="tier-legend">
+          <span [class.tier-active]="feeTier().tierCode === 'tier-1'">≤ 3.0 km: $2.99</span>
+          <span [class.tier-active]="feeTier().tierCode === 'tier-2'">≤ 5.5 km: $4.99</span>
+          <span [class.tier-active]="feeTier().tierCode === 'tier-3'">≤ 8.0 km: $6.99</span>
+        </div>
+
+        <div class="dispatch-actions">
+          <button
+            id="place-order-btn"
+            type="button"
+            class="btn btn-accent"
+            [disabled]="!eligibility().eligible || isEvaluating()"
+            (click)="placeOrder()"
+          >
+            {{ orderReceipt() ? 'Re-Dispatch Live Order' : 'Place Order & Track Courier' }}
+          </button>
+          <button
+            id="courier-simulation-toggle-btn"
+            type="button"
+            class="btn btn-outline"
+            [disabled]="!eligibility().eligible || !courierState().active"
+            (click)="toggleCourierSimulation()"
+          >
+            {{ courierState().paused ? 'Resume Courier' : 'Pause Courier' }}
+          </button>
+        </div>
+
+        <div id="courier-progress-panel" class="courier-panel">
+          <div class="courier-panel-top">
+            <span class="courier-stage">{{ courierState().stage }}</span>
+            <span class="mono-stat">{{ (courierState().progress * 100) | number: '1.0-0' }}%</span>
+          </div>
+          <div class="progress-track" role="progressbar" [attr.aria-valuenow]="(courierState().progress * 100) | number: '1.0-0'" aria-valuemin="0" aria-valuemax="100">
+            <div
+              class="progress-fill"
+              [style.width.%]="courierState().progress * 100"
+            ></div>
+          </div>
+          <div class="courier-panel-bottom">
+            <span>Remaining: {{ courierState().remainingKm.toFixed(2) }} km</span>
+            <span>ETA: {{ courierState().remainingMinutes }} min</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 3: Itemized Order Receipt & Maps Static API Preview -->
+      <section id="order-receipt-card" class="panel-card">
+        <div class="card-header">
+          <span class="step-badge">3</span>
+          <div>
+            <h2 class="card-title">Order Receipt &amp; Route Summary</h2>
+            <p class="card-caption">Maps Static API Encoded Polyline Preview</p>
+          </div>
+        </div>
+
+        @if (orderReceipt(); as receipt) {
+          <div class="receipt-meta">
+            <div>
+              <span class="receipt-id">{{ receipt.orderId }}</span>
+              <span class="receipt-time">Placed at {{ receipt.placedAt }}</span>
+            </div>
+            <span class="mini-pill pill-ok">Confirmed</span>
+          </div>
+
+          <p class="receipt-route-line">
+            <strong>From:</strong> {{ kitchenHub.name }}<br />
+            <strong>To:</strong> {{ receipt.destinationAddress }}
+          </p>
+
+          <ul class="receipt-items">
+            @for (item of receipt.items; track item.id) {
+              <li>
+                <span>{{ item.quantity }}× {{ item.name }}</span>
+                <span>{{ item.quantity * item.unitPrice | currency }}</span>
+              </li>
+            }
+            <li class="receipt-subtotal">
+              <span>Basket Subtotal</span>
+              <span>{{ receipt.subtotal | currency }}</span>
+            </li>
+            <li>
+              <span>Delivery Fee ({{ receipt.distanceKm.toFixed(2) }} km)</span>
+              <span>{{ receipt.deliveryFee | currency }}</span>
+            </li>
+            <li class="receipt-total">
+              <span>Total</span>
+              <span>{{ receipt.total | currency }}</span>
+            </li>
+          </ul>
+
+          <div class="static-map-frame">
+            @if (receipt.staticMapUrl && !staticMapFailed()) {
+              <img
+                id="static-receipt-map-img"
+                [src]="receipt.staticMapUrl"
+                alt="Static route summary map from Fulton Market Kitchen Hub to delivery address"
+                (error)="onStaticMapError()"
+              />
+            } @else {
+              <div class="static-map-fallback">
+                Maps Static API preview unavailable for the current API key.
+              </div>
+            }
+            <span class="static-map-caption">
+              Static Route Snapshot · {{ receipt.distanceKm.toFixed(2) }} km · {{ receipt.etaMinutes }} min
+            </span>
+          </div>
+        } @else {
+          <div class="empty-receipt">
+            Select an eligible Chicago address inside the delivery zone and click
+            <strong>Place Order &amp; Track Courier</strong> to generate your itemized receipt and
+            Maps Static API route summary.
+          </div>
+        }
+      </section>
+    </aside>
+
+    <!-- Right Interactive Live Tracking Map -->
+    <section id="live-tracking-map" class="map-panel" aria-label="Live delivery tracking map">
+      @if (mapsReady()) {
+        <google-map
+          #trackingMap
+          height="100%"
+          width="100%"
+          [mapId]="mapId"
+          [options]="mapOptions"
+        >
+          <map-polygon
+            [paths]="deliveryZonePath"
+            [options]="polygonOptions"
+          ></map-polygon>
+
+          @if (routeResult(); as route) {
+            <map-polyline
+              [path]="route.path"
+              [options]="routePolylineOptions"
+            ></map-polyline>
+          }
+
+          @if (traversedPath().length >= 2) {
+            <map-polyline
+              [path]="traversedPath()"
+              [options]="traversedPolylineOptions"
+            ></map-polyline>
+          }
+
+          @if (kitchenMarkerContent) {
+            <map-advanced-marker
+              [position]="kitchenHub.location"
+              [title]="kitchenHub.name"
+              [content]="kitchenMarkerContent"
+              [zIndex]="10"
+            ></map-advanced-marker>
+          }
+
+          @if (customerLocation(); as dropoff) {
+            @if (customerMarkerContent) {
+              <map-advanced-marker
+                [position]="dropoff"
+                [title]="addressInput()"
+                [content]="customerMarkerContent"
+                [zIndex]="15"
+              ></map-advanced-marker>
+            }
+          }
+
+          @if (courierMarkerContent && eligibility().eligible) {
+            <map-advanced-marker
+              [position]="courierState().position"
+              title="Live Delivery Courier"
+              [content]="courierMarkerContent"
+              [zIndex]="25"
+              (markerInitialized)="onCourierMarkerInit($event)"
+            ></map-advanced-marker>
+          }
+        </google-map>
+      } @else {
+        <div class="map-placeholder">
+          @if (loadingError()) {
+            <p>{{ loadingError() }}</p>
+          } @else {
+            <p>Initializing Google Maps JavaScript API &amp; Chicago Delivery Zone...</p>
+          }
+        </div>
+      }
+
+      <!-- Floating Map Legend & Live ETA Overlay -->
+      <div class="map-overlay-legend" aria-label="Map legend">
+        <div class="legend-item">
+          <span class="swatch swatch-zone"></span>
+          <span>Chicago Delivery Zone (≤ 8 km)</span>
+        </div>
+        <div class="legend-item">
+          <span class="swatch swatch-route"></span>
+          <span>Routes API Path</span>
+        </div>
+        <div class="legend-item">
+          <span class="swatch swatch-courier"></span>
+          <span>Live Courier Progress</span>
+        </div>
+      </div>
+
+      @if (routeResult(); as route) {
+        <div class="map-overlay-eta">
+          <div class="eta-primary">
+            <span class="eta-label">LIVE ETA</span>
+            <strong>
+              {{ courierState().active ? courierState().remainingMinutes : route.etaMinutes }} min
+            </strong>
+          </div>
+          <div class="eta-divider"></div>
+          <div class="eta-secondary">
+            <span>{{ route.distanceKm.toFixed(2) }} km road</span>
+            <strong>
+              @if (feeTier().fee !== null) {
+                {{ feeTier().fee | currency }} fee
+              } @else {
+                Out of range
+              }
+            </strong>
+          </div>
+        </div>
+      }
+    </section>
+  </main>
+</div>

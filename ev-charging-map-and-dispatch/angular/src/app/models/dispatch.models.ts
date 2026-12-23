@@ -1,48 +1,68 @@
-export type ProviderCategory = 'ev' | 'repair';
+export type ProviderCategory = 'ev_charging' | 'auto_repair';
 export type CategoryFilter = 'all' | ProviderCategory;
 export type RadiusKm = 5 | 10 | 15;
 
-export interface EvConnectorSummary {
-  typeLabel: string;
-  count: number;
-  availableCount: number | null;
-  maxChargeRateKw: number;
+export interface LatLngPoint {
+  lat: number;
+  lng: number;
 }
 
-export interface ServiceProviderItem {
+export interface EvConnectorBadge {
+  totalConnectors: number;
+  availableConnectors: number | null;
+  maxChargeRateKw: number | null;
+  connectorTypes: string[];
+  summaryLabel: string;
+}
+
+export interface HoursStatus {
+  isOpenNow: boolean | null;
+  statusLabel: string;
+  todayHoursText: string | null;
+}
+
+export interface ServiceProvider {
   id: string;
   name: string;
-  address: string;
   category: ProviderCategory;
-  location: google.maps.LatLngLiteral;
+  address: string;
+  location: LatLngPoint;
   rating: number | null;
   userRatingCount: number | null;
-  primaryType: string | null;
   phoneNumber: string | null;
   googleMapsUri: string | null;
-  availabilityLabel: string;
-  isAvailableBadgePositive: boolean;
-  evConnectorCount: number | null;
-  evMaxKw: number | null;
-  evConnectors: EvConnectorSummary[];
+  evInfo: EvConnectorBadge | null;
+  hoursStatus: HoursStatus;
   distanceMeters: number | null;
-  distanceText: string;
   durationMillis: number | null;
-  etaText: string;
-  straightLineMeters: number;
+  distanceLabel: string;
+  etaLabel: string;
+  pinContent: google.maps.marker.PinElement;
 }
 
-export interface RouteStepItem {
+export interface RouteStepInfo {
   index: number;
-  instruction: string;
-  maneuver: string;
-  distanceText: string;
-  durationText: string;
+  instructions: string;
+  maneuver: string | null;
+  distanceLabel: string;
+  durationLabel: string;
 }
 
-export interface ActiveDispatchRoute {
-  provider: ServiceProviderItem;
-  distanceText: string;
-  durationText: string;
-  steps: RouteStepItem[];
+export interface ActiveRouteInfo {
+  providerId: string;
+  providerName: string;
+  category: ProviderCategory;
+  distanceLabel: string;
+  etaLabel: string;
+  path: google.maps.LatLngLiteral[];
+  viewport: google.maps.LatLngBounds | null;
+  steps: RouteStepInfo[];
+}
+
+declare global {
+  interface Window {
+    __ENV__?: {
+      GOOGLE_MAPS_API_KEY?: string;
+    };
+  }
 }

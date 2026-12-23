@@ -1,60 +1,57 @@
 export type ProviderCategory = 'ev_charging' | 'auto_repair';
 export type CategoryFilter = 'all' | ProviderCategory;
-export type RadiusKm = 5 | 10 | 15;
+export type RadiusOption = 5000 | 10000 | 15000;
 
-export interface LatLngLiteral {
+export interface LatLngPoint {
 	lat: number;
 	lng: number;
 }
 
 export interface EvConnectorSummary {
-	typeLabel: string;
-	maxKw: number;
-	count: number;
+	connectorCount: number;
 	availableCount: number | null;
-	outOfServiceCount: number | null;
+	maxKw: number | null;
+	connectorTypes: string[];
 }
 
-export interface OpenStatusInfo {
+export interface HoursStatus {
 	label: string;
-	isOpen: boolean | null;
-	todayHours: string | null;
+	isOpenNow: boolean | null;
+	todaySummary: string | null;
 }
 
-export interface ServiceProvider {
+export interface DispatchProvider {
 	id: string;
 	name: string;
-	category: ProviderCategory;
 	address: string;
-	location: LatLngLiteral;
+	location: LatLngPoint;
+	category: ProviderCategory;
 	rating: number | null;
 	userRatingCount: number | null;
-	phoneNumber: string | null;
+	phone: string | null;
 	googleMapsUri: string | null;
-	openStatus: OpenStatusInfo;
-	evConnectorCount: number | null;
-	evMaxKw: number | null;
-	evAvailableCount: number | null;
-	evConnectors: EvConnectorSummary[];
+	evSummary: EvConnectorSummary | null;
+	hoursStatus: HoursStatus;
 	distanceMeters: number | null;
 	durationMillis: number | null;
-	distanceText: string;
-	etaText: string;
-	etaSource: 'routes_matrix' | 'estimate';
+	etaEstimated: boolean;
+	placeRef?: google.maps.places.Place;
 }
 
-export interface RouteStep {
-	index: number;
+export interface RouteStepItem {
 	instruction: string;
-	maneuver: string | null;
+	maneuver: string;
 	distanceText: string;
 	durationText: string;
 }
 
-export interface ActiveRouteDetails {
-	provider: ServiceProvider;
+export interface ActiveRouteInfo {
+	providerId: string;
+	providerName: string;
+	providerCategory: ProviderCategory;
+	providerAddress: string;
 	distanceText: string;
 	durationText: string;
-	steps: RouteStep[];
-	route: google.maps.routes.Route;
+	steps: RouteStepItem[];
+	googleMapsUri: string | null;
 }

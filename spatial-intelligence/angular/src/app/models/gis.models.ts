@@ -1,64 +1,50 @@
 export type BasemapType = 'roadmap' | 'satellite' | 'hybrid' | 'terrain';
 
-export type DeckGlLayerMode = 'scatterplot' | 'hexagon';
+export type DeckGlMode = 'scatterplot' | 'hexagon';
 
-export type ZoneScope = 'citywide' | 'district' | 'custom';
+export type TerraDrawMode = 'static' | 'polygon' | 'select';
 
-export type TerraDrawToolMode = 'static' | 'polygon' | 'select';
-
-export interface DistrictFeatureProperties {
-  id: string;
-  code: string;
-  name: string;
-  borough: string;
-  capacityPct: number;
-  capacityMw: number;
-}
-
-export interface DistrictGeoJsonFeature {
-  type: 'Feature';
-  id: string;
-  properties: DistrictFeatureProperties;
-  geometry: {
-    type: 'Polygon';
-    coordinates: [number, number][][];
-  };
-}
-
-export interface DistrictGeoJsonCollection {
-  type: 'FeatureCollection';
-  features: DistrictGeoJsonFeature[];
-}
-
-export interface DistrictSummary extends DistrictFeatureProperties {
-  ring: [number, number][];
-  centroid: google.maps.LatLngLiteral;
-  areaKm2: number;
-  sensorCount: number;
-  avgLoadPct: number;
-  peakLoadPct: number;
+export interface LatLngLiteral {
+  lat: number;
+  lng: number;
 }
 
 export interface SensorPoint {
   id: string;
-  position: [number, number];
   lat: number;
   lng: number;
-  loadPct: number;
-  capacityKw: number;
-  districtId: string;
+  capacityLoad: number; // percentage 0-100
+  voltageKv: number;
   status: 'nominal' | 'elevated' | 'critical';
+  districtId: string;
+}
+
+export interface DistrictProperties {
+  id: string;
+  code: string;
+  name: string;
+  borough: string;
+  capacityUtilization: number;
+  nominalCapacityMw: number;
+  peakLoadMw: number;
+  activeSubstations: number;
+  center: LatLngLiteral;
+}
+
+export interface DistrictFeature extends GeoJSON.Feature<GeoJSON.Polygon, DistrictProperties> {}
+
+export interface DistrictCollection extends GeoJSON.FeatureCollection<GeoJSON.Polygon, DistrictProperties> {
+  features: DistrictFeature[];
 }
 
 export interface ZoneAnalyticsSummary {
-  scope: ZoneScope;
+  scopeType: 'citywide' | 'district' | 'custom';
   scopeLabel: string;
   sensorCount: number;
   avgLoadPct: number;
   peakLoadPct: number;
-  totalCapacityMw: number;
+  criticalCount: number;
   areaKm2: number;
-  activeRing: [number, number][] | null;
 }
 
 export interface ElevationSamplePoint {
@@ -66,22 +52,30 @@ export interface ElevationSamplePoint {
   lng: number;
   elevation: number;
   resolution: number;
+  label: string;
 }
 
 export interface ElevationProfileSummary {
-  minM: number;
-  meanM: number;
-  maxM: number;
-  resolutionM: number;
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  minMeters: number;
+  meanMeters: number;
+  maxMeters: number;
+  resolutionMeters: number;
   sampleCount: number;
-  sourceLabel: string;
   samples: ElevationSamplePoint[];
+  errorMessage?: string;
 }
 
-export interface CivicHubPlace {
+export interface CivicPlaceHub {
   id: string;
   displayName: string;
   formattedAddress: string;
-  location: google.maps.LatLngLiteral;
+  location: LatLngLiteral;
   types: string[];
+}
+
+export interface SelectedSearchPlace {
+  displayName: string;
+  formattedAddress: string;
+  location: LatLngLiteral;
 }

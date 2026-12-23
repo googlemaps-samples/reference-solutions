@@ -1,964 +1,461 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { env } from '$env/dynamic/public';
-	import { DAY_META, DESTINATION_PRESETS } from '$lib/destinations';
+	import { PUBLIC_GOOGLE_MAPS_API_KEY } from '$app/env/public';
+	import DiscoveryPanel from '#lib/components/DiscoveryPanel.svelte';
+	import HeaderBar from '#lib/components/HeaderBar.svelte';
+	import ItineraryPanel from '#lib/components/ItineraryPanel.svelte';
+	import MapWorkspace from '#lib/components/MapWorkspace.svelte';
 	import {
-		GMP_ATTRIBUTION_ID,
-		buildInfoWindowContent,
-		computeItineraryRoute,
-		ensureMapsLoader,
+		computeDayRoute,
 		fetchDestinationTimeZone,
-		formatDestinationLocalTime,
-		formatDistance,
-		formatDuration,
-		loadGmpLibraries,
-		normalizePlace,
-		searchDestinationPlaces
-	} from '$lib/maps';
-	import type {
-		DayId,
-		DestinationPreset,
-		DiscoveredPlace,
-		DiscoveryCategory,
-		ItineraryStop,
-		LatLngPoint,
-		RouteSummary,
-		TimeZoneInfo,
-		TravelModeChoice
-	} from '$lib/types';
+		hasValidApiKey,
+		loadGoogleMapsLibraries,
+		searchDestinationPlaces,
+		type LoadedMapsLibraries
+	} from '#lib/maps.ts';
+	import {
+		DESTINATION_PRESETS,
+		type DayId,
+		type DestinationPreset,
+		type DiscoveryCategory,
+		type LatLngPoint,
+		type PlaceItem,
+		type RouteSummary,
+		type TimeZoneInfo,
+		type TravelModeChoice
+	} from '#lib/types.ts';
 
-	// Core UI State
-	let selectedPresetId = $state<string>('tokyo');
-	let destinationName = $state<string>('Tokyo, Japan');
-	let destinationCenter = $state<LatLngPoint>({ lat: 35.6812, lng: 139.7671 });
+	const initialPreset = DESTINATION_PRESETS[0]; // Tokyo
 
-	let activeDay = $state<DayId>('day1');
-	let activeCategory = $state<DiscoveryCategory>('attractions');
-	let travelMode = $state<TravelModeChoice>('DRIVING');
+	let libs = $state<LoadedMapsLibraries | null>(null);
+	let apiKeyMissing = $state(false);
+	let initError = $state<string | null>(null);
 
-	let dayStops = $state<Record<DayId, ItineraryStop[]>>({
-		day1: [],
-		day2: []
-	});
-
-	let discoveryResults = $state<DiscoveredPlace[]>([]);
-	let discoveryLoading = $state<boolean>(false);
-	let routeLoading = $state<boolean>(false);
-	let optimizingRoute = $state<boolean>(false);
-
-	let routeSummary = $state<RouteSummary>({
-		distanceMeters: 0,
-		durationMillis: 0,
-		legs: []
-	});
+	let activeDestinationName = $state(initialPreset.name);
+	let selectedPresetId = $state(initialPreset.id);
+	let destinationCenter = $state<LatLngPoint>({ ...initialPreset.center });
+	let destinationZoom = $state(initialPreset.zoom);
 
 	let timeZoneInfo = $state<TimeZoneInfo>({
 		timeZoneId: 'Asia/Tokyo',
 		timeZoneName: 'Japan Standard Time',
-		rawOffsetSeconds: 32400,
+		rawOffsetSeconds: 9 * 3600,
 		dstOffsetSeconds: 0,
-		totalOffsetSeconds: 32400,
-		source: 'places-fallback'
+		totalOffsetMinutes: 540,
+		source: 'local-fallback'
 	});
-	let nowMs = $state<number>(Date.now());
 
-	let selectedPlaceId = $state<string | null>(null);
-	let streetViewTargetName = $state<string>('Tokyo Station');
-	let streetViewStatus = $state<string>('Initializing Street View...');
-	let streetViewAvailable = $state<boolean>(true);
-	let apiStatusNotice = $state<string | null>(null);
+	let activeDay = $state<DayId>('day1');
+	let travelMode = $state<TravelModeChoice>('DRIVE');
+	let day1Stops = $state<PlaceItem[]>([]);
+	let day2Stops = $state<PlaceItem[]>([]);
 
-	// Derived values
-	let activeStops = $derived(dayStops[activeDay]);
-	let activeDayMeta = $derived(DAY_META[activeDay]);
-	let formattedClock = $derived(formatDestinationLocalTime(timeZoneInfo, nowMs));
+	let routeSummary = $state<RouteSummary | null>(null);
+	let isComputingRoute = $state(false);
 
-	// DOM element refs
-	let mapEl: HTMLDivElement | undefined = $state();
-	let streetViewEl: HTMLDivElement | undefined = $state();
-	let autocompleteHostEl: HTMLDivElement | undefined = $state();
+	let activeCategory = $state<DiscoveryCategory>('attractions');
+	let discoveryCache = $state<Record<DiscoveryCategory, PlaceItem[]>>({
+		attractions: [],
+		restaurants: [],
+		hotels: []
+	});
+	let isLoadingDiscovery = $state(false);
+	let discoveryError = $state<string | null>(null);
 
-	// Google Maps runtime handles (populated only in onMount in browser)
-	let gmpReady = $state<boolean>(false);
-	let mapInstance: google.maps.Map | null = null;
-	let infoWindowInstance: google.maps.InfoWindow | null = null;
-	let svPanorama: google.maps.StreetViewPanorama | null = null;
-	let svService: google.maps.StreetViewService | null = null;
-	let libs: Awaited<ReturnType<typeof loadGmpLibraries>> | null = null;
+	let inspectedPlace = $state<PlaceItem | null>(null);
 
-	let activeMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
-	let activePolylines: google.maps.Polyline[] = [];
-	let discoveryMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
+	let destinationLoadSeq = 0;
+	let routeLoadSeq = 0;
 
-	function makeStopUid(placeId: string): string {
-		return `${placeId}-${Math.random().toString(36).slice(2, 7)}`;
-	}
+	const activeStops = $derived(activeDay === 'day1' ? day1Stops : day2Stops);
+	const currentCategoryPlaces = $derived(discoveryCache[activeCategory]);
+	const day1Ids = $derived(new Set(day1Stops.map((s) => s.id)));
+	const day2Ids = $derived(new Set(day2Stops.map((s) => s.id)));
 
-	function clearMapOverlays(): void {
-		for (const marker of activeMarkers) {
-			marker.map = null;
-		}
-		activeMarkers = [];
-
-		for (const marker of discoveryMarkers) {
-			marker.map = null;
-		}
-		discoveryMarkers = [];
-
-		for (const line of activePolylines) {
-			line.setMap(null);
-		}
-		activePolylines = [];
-	}
-
-	async function inspectInStreetView(place: Pick<DiscoveredPlace, 'id' | 'name' | 'location'>): Promise<void> {
-		selectedPlaceId = place.id;
-		streetViewTargetName = place.name;
-
-		if (!svService || !svPanorama || !libs) return;
-		streetViewStatus = 'Loading panorama...';
-
-		const { StreetViewPreference } = libs.streetViewLib;
-		try {
-			const res = await svService.getPanorama({
-				location: place.location,
-				radius: 250,
-				preference: StreetViewPreference.BEST
-			});
-			applyPanorama(res.data);
-			return;
-		} catch {
-			// Retry with wider 1000m radius for large parks/shrines/waterfront landmarks
-		}
-
-		try {
-			const res = await svService.getPanorama({
-				location: place.location,
-				radius: 1000,
-				preference: StreetViewPreference.NEAREST
-			});
-			applyPanorama(res.data);
-		} catch {
-			streetViewAvailable = false;
-			streetViewStatus = 'No nearby Street View imagery found for this location.';
-		}
-	}
-
-	function applyPanorama(data: google.maps.StreetViewPanoramaData): void {
-		if (!svPanorama || !data.location?.pano) {
-			streetViewAvailable = false;
-			streetViewStatus = 'Panorama unavailable at this coordinate.';
-			return;
-		}
-		streetViewAvailable = true;
-		svPanorama.setPano(data.location.pano);
-		svPanorama.setPov({ heading: 165, pitch: 4 });
-		svPanorama.setVisible(true);
-		streetViewStatus = data.location.description || data.location.shortDescription || '360° Interactive Street View';
-	}
-
-	function focusPlaceOnMap(place: DiscoveredPlace, stopNumber: number | null = null): void {
-		if (!mapInstance || !infoWindowInstance) return;
-		mapInstance.panTo(place.location);
-		if ((mapInstance.getZoom() ?? 12) < 13) {
-			mapInstance.setZoom(14);
-		}
-
-		const meta = DAY_META[activeDay];
-		infoWindowInstance.setContent(
-			buildInfoWindowContent(
-				place,
-				stopNumber,
-				stopNumber !== null ? meta.label : null,
-				meta.color
-			)
-		);
-		infoWindowInstance.setPosition(place.location);
-		infoWindowInstance.open({ map: mapInstance });
-		void inspectInStreetView(place);
-	}
-
-	async function syncMapAndRoute(optimizeOrder = false): Promise<void> {
-		if (!mapInstance || !libs) return;
-
-		clearMapOverlays();
-		const stops = dayStops[activeDay];
-		const meta = DAY_META[activeDay];
-		const { AdvancedMarkerElement, PinElement } = libs.markerLib;
-		const { LatLngBounds } = libs.coreLib;
-
-		const bounds = new LatLngBounds();
-
-		// Render numbered day-colored AdvancedMarkerElement pins for active day stops
-		stops.forEach((stop, index) => {
-			const pin = new PinElement({
-				glyphText: String(index + 1),
-				glyphColor: '#ffffff',
-				background: meta.color,
-				borderColor: meta.borderColor,
-				scale: 1.12
-			});
-
-			const marker = new AdvancedMarkerElement({
-				map: mapInstance!,
-				position: stop.location,
-				title: `${meta.label} #${index + 1}: ${stop.name}`,
-				content: pin,
-				zIndex: 100 + index
-			});
-
-			marker.addListener('click', () => {
-				if (infoWindowInstance && mapInstance) {
-					infoWindowInstance.setContent(
-						buildInfoWindowContent(stop, index + 1, meta.label, meta.color)
-					);
-					infoWindowInstance.open({ anchor: marker, map: mapInstance });
-				}
-				void inspectInStreetView(stop);
-			});
-
-			activeMarkers.push(marker);
-			bounds.extend(stop.location);
-		});
-
-		// Render subtle pins for discovery places not already in the active day
-		const stopIds = new Set(stops.map((s) => s.id));
-		for (const candidate of discoveryResults) {
-			if (stopIds.has(candidate.id)) continue;
-			const pin = new PinElement({
-				glyphColor: '#475569',
-				background: '#ffffff',
-				borderColor: '#64748b',
-				scale: 0.78
-			});
-			const marker = new AdvancedMarkerElement({
-				map: mapInstance!,
-				position: candidate.location,
-				title: candidate.name,
-				content: pin,
-				zIndex: 10
-			});
-			marker.addListener('click', () => {
-				if (infoWindowInstance && mapInstance) {
-					infoWindowInstance.setContent(
-						buildInfoWindowContent(candidate, null, null, meta.color)
-					);
-					infoWindowInstance.open({ anchor: marker, map: mapInstance });
-				}
-				void inspectInStreetView(candidate);
-			});
-			discoveryMarkers.push(marker);
-		}
+	async function refreshRoute(
+		day: DayId,
+		stops: PlaceItem[],
+		mode: TravelModeChoice,
+		optimize = false
+	): Promise<void> {
+		if (!libs) return;
+		const seq = ++routeLoadSeq;
 
 		if (stops.length < 2) {
-			routeSummary = { distanceMeters: 0, durationMillis: 0, legs: [] };
-			if (stops.length === 1) {
-				mapInstance.panTo(stops[0].location);
-				mapInstance.setZoom(14);
-			} else {
-				mapInstance.panTo(destinationCenter);
-				mapInstance.setZoom(12);
-			}
+			routeSummary = null;
+			isComputingRoute = false;
 			return;
 		}
 
-		routeLoading = true;
+		isComputingRoute = true;
 		try {
-			const computed = await computeItineraryRoute(
-				stops,
-				travelMode,
-				optimizeOrder,
-				libs.routesLib,
-				libs.mapsLib,
-				mapInstance,
-				meta.color
-			);
+			const summary = await computeDayRoute(libs.routes, day, stops, mode, optimize);
+			if (seq !== routeLoadSeq) return;
 
 			if (
-				optimizeOrder &&
-				computed.optimizedIndices &&
-				computed.optimizedIndices.length > 0 &&
-				stops.length >= 3
+				optimize &&
+				summary?.optimizedOrderApplied &&
+				summary.optimizedIntermediateIndices.length === stops.length - 2
 			) {
-				const first = stops[0];
-				const last = stops[stops.length - 1];
-				const middle = stops.slice(1, -1);
-				const reorderedMiddle = computed.optimizedIndices.map((idx) => middle[idx]).filter(Boolean);
-				if (reorderedMiddle.length === middle.length) {
-					dayStops = {
-						...dayStops,
-						[activeDay]: [first, ...reorderedMiddle, last]
-					};
-					// Re-render markers in updated numbered sequence
-					routeLoading = false;
-					await syncMapAndRoute(false);
-					return;
+				const reorderedIntermediates = summary.optimizedIntermediateIndices.map(
+					(idx) => stops[1 + idx]
+				);
+				const nextStops = [stops[0], ...reorderedIntermediates, stops[stops.length - 1]];
+				if (day === 'day1') {
+					day1Stops = nextStops;
+				} else {
+					day2Stops = nextStops;
 				}
 			}
 
-			activePolylines = computed.polylines;
-			routeSummary = computed.summary;
-
-			if (computed.viewport) {
-				mapInstance.fitBounds(computed.viewport, 48);
-			} else if (!bounds.isEmpty()) {
-				mapInstance.fitBounds(bounds, 48);
-			}
-		} finally {
-			routeLoading = false;
-		}
-	}
-
-	async function loadDiscoveryCategory(category: DiscoveryCategory, cityLabel = destinationName, center = destinationCenter): Promise<void> {
-		activeCategory = category;
-		if (!libs) return;
-
-		discoveryLoading = true;
-		try {
-			const results = await searchDestinationPlaces(cityLabel, center, category, libs.placesLib);
-			discoveryResults = results;
-			await syncMapAndRoute(false);
+			routeSummary = summary;
 		} catch (err) {
-			apiStatusNotice =
-				err instanceof Error
-					? `Unable to load Places results: ${err.message}`
-					: 'Unable to load Places results.';
+			if (seq !== routeLoadSeq) return;
+			routeSummary = {
+				day,
+				travelMode: mode,
+				distanceMeters: 0,
+				durationMillis: 0,
+				path: [],
+				legs: [],
+				optimizedOrderApplied: false,
+				optimizedIntermediateIndices: [],
+				notice: err instanceof Error ? err.message : 'Unable to compute route.'
+			};
 		} finally {
-			discoveryLoading = false;
+			if (seq === routeLoadSeq) {
+				isComputingRoute = false;
+			}
 		}
 	}
 
-	async function activateDestination(
-		name: string,
-		center: LatLngPoint,
-		seedItinerary: boolean,
-		fallbackUtcOffsetMinutes: number | null = null,
-		fallbackTimeZoneId: string | null = null,
-		featuredPlace: DiscoveredPlace | null = null
-	): Promise<void> {
-		destinationName = name;
-		destinationCenter = center;
-		apiStatusNotice = null;
+	function seedItineraryFromLivePlaces(
+		attractions: PlaceItem[],
+		restaurants: PlaceItem[],
+		hotels: PlaceItem[]
+	): void {
+		const usedDay1 = new Set<string>();
+		const d1: PlaceItem[] = [];
 
-		if (mapInstance) {
-			mapInstance.panTo(center);
-			mapInstance.setZoom(12);
+		for (const item of attractions.slice(0, 3)) {
+			if (!usedDay1.has(item.id)) {
+				usedDay1.add(item.id);
+				d1.push(item);
+			}
+		}
+		if (restaurants[0] && !usedDay1.has(restaurants[0].id)) {
+			usedDay1.add(restaurants[0].id);
+			d1.push(restaurants[0]);
 		}
 
-		// Update Time Zone Hub via Time Zone API endpoint (with graceful Places utcOffsetMinutes fallback)
-		void fetchDestinationTimeZone(center, fallbackUtcOffsetMinutes, fallbackTimeZoneId).then((tz) => {
+		const usedDay2 = new Set<string>();
+		const d2: PlaceItem[] = [];
+
+		if (hotels[0]) {
+			usedDay2.add(hotels[0].id);
+			d2.push(hotels[0]);
+		}
+		for (const item of attractions.slice(3, 5)) {
+			if (!usedDay2.has(item.id)) {
+				usedDay2.add(item.id);
+				d2.push(item);
+			}
+		}
+		if (restaurants[1] && !usedDay2.has(restaurants[1].id)) {
+			usedDay2.add(restaurants[1].id);
+			d2.push(restaurants[1]);
+		} else if (attractions[5] && !usedDay2.has(attractions[5].id)) {
+			usedDay2.add(attractions[5].id);
+			d2.push(attractions[5]);
+		}
+
+		day1Stops = d1;
+		day2Stops = d2;
+		inspectedPlace = d1[0] ?? hotels[0] ?? attractions[0] ?? null;
+	}
+
+	async function loadDestination(options: {
+		name: string;
+		center: LatLngPoint;
+		zoom: number;
+		presetId: string;
+		utcOffsetMinutes?: number | null;
+	}): Promise<void> {
+		if (!libs) return;
+		const seq = ++destinationLoadSeq;
+
+		activeDestinationName = options.name;
+		selectedPresetId = options.presetId;
+		destinationCenter = { ...options.center };
+		destinationZoom = options.zoom;
+		isLoadingDiscovery = true;
+		discoveryError = null;
+		routeSummary = null;
+
+		try {
+			const [attractions, restaurants, hotels] = await Promise.all([
+				searchDestinationPlaces(libs.places, options.name, options.center, 'attractions'),
+				searchDestinationPlaces(libs.places, options.name, options.center, 'restaurants'),
+				searchDestinationPlaces(libs.places, options.name, options.center, 'hotels')
+			]);
+
+			if (seq !== destinationLoadSeq) return;
+
+			discoveryCache = {
+				attractions,
+				restaurants,
+				hotels
+			};
+
+			const inferredOffset =
+				options.utcOffsetMinutes ??
+				attractions[0]?.utcOffsetMinutes ??
+				hotels[0]?.utcOffsetMinutes ??
+				restaurants[0]?.utcOffsetMinutes ??
+				null;
+
+			const tz = await fetchDestinationTimeZone(options.center, inferredOffset);
+			if (seq !== destinationLoadSeq) return;
 			timeZoneInfo = tz;
-		});
 
-		if (!libs) return;
-
-		discoveryLoading = true;
-		try {
-			const attractions = await searchDestinationPlaces(name, center, 'attractions', libs.placesLib);
-			let initialResults = attractions;
-
-			if (featuredPlace) {
-				initialResults = [
-					featuredPlace,
-					...attractions.filter((item) => item.id !== featuredPlace.id)
-				];
-			}
-
-			if (activeCategory !== 'attractions') {
-				const catResults = await searchDestinationPlaces(name, center, activeCategory, libs.placesLib);
-				discoveryResults = featuredPlace
-					? [featuredPlace, ...catResults.filter((item) => item.id !== featuredPlace.id)]
-					: catResults;
-			} else {
-				discoveryResults = initialResults;
-			}
-
-			if (seedItinerary && initialResults.length > 0) {
-				const day1Seeds = initialResults.slice(0, 3).map((p) => ({ ...p, uid: makeStopUid(p.id) }));
-				const day2Seeds = initialResults.slice(3, 6).map((p) => ({ ...p, uid: makeStopUid(p.id) }));
-
-				// If fewer than 6 attractions returned, supplement Day 2 with top restaurants or hotels
-				if (day2Seeds.length < 2) {
-					try {
-						const hotels = await searchDestinationPlaces(name, center, 'hotels', libs.placesLib);
-						for (const h of hotels.slice(0, 3 - day2Seeds.length)) {
-							day2Seeds.push({ ...h, uid: makeStopUid(h.id) });
-						}
-					} catch {
-						// Ignore supplementary fetch failure
-					}
-				}
-
-				dayStops = {
-					day1: day1Seeds,
-					day2: day2Seeds
-				};
-				activeDay = 'day1';
-			}
-
-			await syncMapAndRoute(false);
-
-			const firstInspect = featuredPlace ?? dayStops[activeDay][0] ?? discoveryResults[0];
-			if (firstInspect) {
-				void inspectInStreetView(firstInspect);
-			}
+			seedItineraryFromLivePlaces(attractions, restaurants, hotels);
+			const initialActive = activeDay === 'day1' ? day1Stops : day2Stops;
+			await refreshRoute(activeDay, initialActive, travelMode, false);
 		} catch (err) {
-			apiStatusNotice =
+			if (seq !== destinationLoadSeq) return;
+			discoveryError =
 				err instanceof Error
-					? `Google Maps Places request issue: ${err.message}`
-					: 'Google Maps Places request failed.';
+					? err.message
+					: 'Failed to load Places API (New) results for this destination.';
 		} finally {
-			discoveryLoading = false;
+			if (seq === destinationLoadSeq) {
+				isLoadingDiscovery = false;
+			}
 		}
-	}
-
-	function handleQuickSelectChange(event: Event): void {
-		const id = (event.target as HTMLSelectElement).value;
-		const preset: DestinationPreset | undefined = DESTINATION_PRESETS.find((p) => p.id === id);
-		if (!preset) return;
-		selectedPresetId = preset.id;
-		void activateDestination(`${preset.name}, ${preset.country}`, preset.center, true);
-	}
-
-	function switchDay(day: DayId): void {
-		if (activeDay === day) return;
-		activeDay = day;
-		void syncMapAndRoute(false);
-		const first = dayStops[day][0];
-		if (first) {
-			void inspectInStreetView(first);
-		}
-	}
-
-	function handleTravelModeChange(event: Event): void {
-		travelMode = (event.target as HTMLSelectElement).value as TravelModeChoice;
-		void syncMapAndRoute(false);
-	}
-
-	async function handleOptimizeRoute(): Promise<void> {
-		if (dayStops[activeDay].length < 3) return;
-		optimizingRoute = true;
-		try {
-			await syncMapAndRoute(true);
-		} finally {
-			optimizingRoute = false;
-		}
-	}
-
-	function addToDay(place: DiscoveredPlace, targetDay: DayId): void {
-		const existing = dayStops[targetDay];
-		if (existing.some((s) => s.id === place.id)) {
-			activeDay = targetDay;
-			void syncMapAndRoute(false);
-			return;
-		}
-		dayStops = {
-			...dayStops,
-			[targetDay]: [...existing, { ...place, uid: makeStopUid(place.id) }]
-		};
-		activeDay = targetDay;
-		void syncMapAndRoute(false);
-		void inspectInStreetView(place);
-	}
-
-	function removeStop(uid: string): void {
-		dayStops = {
-			...dayStops,
-			[activeDay]: dayStops[activeDay].filter((s) => s.uid !== uid)
-		};
-		void syncMapAndRoute(false);
-	}
-
-	function moveStop(index: number, direction: -1 | 1): void {
-		const list = [...dayStops[activeDay]];
-		const target = index + direction;
-		if (target < 0 || target >= list.length) return;
-		const [item] = list.splice(index, 1);
-		list.splice(target, 0, item);
-		dayStops = {
-			...dayStops,
-			[activeDay]: list
-		};
-		void syncMapAndRoute(false);
 	}
 
 	onMount(() => {
-		const clockTimer = window.setInterval(() => {
-			nowMs = Date.now();
-		}, 1000);
+		const apiKey = PUBLIC_GOOGLE_MAPS_API_KEY;
+		if (!hasValidApiKey(apiKey)) {
+			apiKeyMissing = true;
+			return;
+		}
 
-		void (async () => {
-			const apiKey = env.PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ?? '';
-			if (!apiKey || apiKey === 'your_google_maps_api_key_here') {
-				apiStatusNotice =
-					'Set PUBLIC_GOOGLE_MAPS_API_KEY in .env to enable live Google Maps, Places, Routes, Time Zone, and Street View data.';
-				return;
-			}
-
-			try {
-				ensureMapsLoader(apiKey);
-				libs = await loadGmpLibraries();
-
-				if (mapEl) {
-					mapInstance = new libs.mapsLib.Map(mapEl, {
-						center: destinationCenter,
-						zoom: 12,
-						mapId: 'DEMO_MAP_ID',
-						internalUsageAttributionIds: [GMP_ATTRIBUTION_ID],
-						mapTypeControl: false,
-						streetViewControl: true,
-						fullscreenControl: true
-					});
-					infoWindowInstance = new libs.mapsLib.InfoWindow();
-				}
-
-				if (streetViewEl) {
-					svService = new libs.streetViewLib.StreetViewService();
-					svPanorama = new libs.streetViewLib.StreetViewPanorama(streetViewEl, {
-						position: destinationCenter,
-						pov: { heading: 165, pitch: 4 },
-						zoom: 1,
-						addressControl: false,
-						fullscreenControl: false
-					});
-				}
-
-				if (autocompleteHostEl) {
-					const autocomplete = new libs.placesLib.PlaceAutocompleteElement({
-						internalUsageAttributionIds: [GMP_ATTRIBUTION_ID]
-					});
-					autocomplete.placeholder = 'Search destination city or landmark...';
-					autocomplete.setAttribute('aria-label', 'Search destination city or landmark');
-					autocompleteHostEl.replaceChildren(autocomplete);
-
-					autocomplete.addEventListener('gmp-select', async (event: Event) => {
-						const selectEvent = event as google.maps.places.PlacePredictionSelectEvent;
-						const place = selectEvent.placePrediction?.toPlace();
-						if (!place) return;
-						await place.fetchFields({
-							fields: [
-								'id',
-								'displayName',
-								'formattedAddress',
-								'location',
-								'viewport',
-								'rating',
-								'userRatingCount',
-								'regularOpeningHours',
-								'photos',
-								'primaryTypeDisplayName',
-								'priceLevel',
-								'googleMapsURI',
-								'utcOffsetMinutes',
-								'timeZone'
-							]
-						});
-
-						const normalized = normalizePlace(place, 'Destination');
-						if (!normalized) return;
-
-						if (mapInstance && place.viewport) {
-							mapInstance.fitBounds(place.viewport);
-						}
-
-						selectedPresetId = 'custom';
-						await activateDestination(
-							normalized.name,
-							normalized.location,
-							true,
-							normalized.utcOffsetMinutes,
-							normalized.timeZoneId,
-							normalized
-						);
-					});
-				}
-
-				gmpReady = true;
-				const tokyo = DESTINATION_PRESETS[0];
-				await activateDestination(`${tokyo.name}, ${tokyo.country}`, tokyo.center, true, 540, 'Asia/Tokyo');
-			} catch (err) {
-				apiStatusNotice =
-					err instanceof Error
-						? `Google Maps initialization notice: ${err.message}`
-						: 'Unable to initialize Google Maps JavaScript API.';
-			}
-		})();
-
-		return () => {
-			window.clearInterval(clockTimer);
-			clearMapOverlays();
-		};
+		void loadGoogleMapsLibraries(apiKey!)
+			.then((loaded) => {
+				libs = loaded;
+				return loadDestination({
+					name: initialPreset.name,
+					center: initialPreset.center,
+					zoom: initialPreset.zoom,
+					presetId: initialPreset.id
+				});
+			})
+			.catch((err) => {
+				initError =
+					err instanceof Error ? err.message : 'Unable to initialize Google Maps Platform SDK.';
+			});
 	});
+
+	function handleSelectPreset(preset: DestinationPreset) {
+		void loadDestination({
+			name: preset.name,
+			center: preset.center,
+			zoom: preset.zoom,
+			presetId: preset.id
+		});
+	}
+
+	function handleSelectAutocompletePlace(payload: {
+		name: string;
+		center: LatLngPoint;
+		utcOffsetMinutes: number | null;
+		viewport: google.maps.LatLngBounds | null;
+	}) {
+		const matchedPreset = DESTINATION_PRESETS.find(
+			(p) => p.name.toLowerCase() === payload.name.toLowerCase()
+		);
+		void loadDestination({
+			name: payload.name,
+			center: payload.center,
+			zoom: matchedPreset?.zoom ?? 13,
+			presetId: matchedPreset?.id ?? 'custom',
+			utcOffsetMinutes: payload.utcOffsetMinutes
+		});
+	}
+
+	function handleSelectDay(day: DayId) {
+		if (activeDay === day) return;
+		activeDay = day;
+		const nextStops = day === 'day1' ? day1Stops : day2Stops;
+		if (nextStops[0]) {
+			inspectedPlace = nextStops[0];
+		}
+		void refreshRoute(day, nextStops, travelMode, false);
+	}
+
+	function handleChangeTravelMode(mode: TravelModeChoice) {
+		travelMode = mode;
+		void refreshRoute(activeDay, activeStops, mode, false);
+	}
+
+	function handleOptimizeRoute() {
+		void refreshRoute(activeDay, activeStops, travelMode, true);
+	}
+
+	function handleAddToDay(place: PlaceItem, day: DayId) {
+		const current = day === 'day1' ? day1Stops : day2Stops;
+		if (current.some((item) => item.id === place.id)) {
+			inspectedPlace = place;
+			if (activeDay !== day) {
+				activeDay = day;
+				void refreshRoute(day, current, travelMode, false);
+			}
+			return;
+		}
+
+		const updated = [...current, place];
+		if (day === 'day1') {
+			day1Stops = updated;
+		} else {
+			day2Stops = updated;
+		}
+		activeDay = day;
+		inspectedPlace = place;
+		void refreshRoute(day, updated, travelMode, false);
+	}
+
+	function handleRemoveStop(placeId: string) {
+		const updated = activeStops.filter((s) => s.id !== placeId);
+		if (activeDay === 'day1') {
+			day1Stops = updated;
+		} else {
+			day2Stops = updated;
+		}
+		if (inspectedPlace?.id === placeId) {
+			inspectedPlace = updated[0] ?? null;
+		}
+		void refreshRoute(activeDay, updated, travelMode, false);
+	}
+
+	function handleMoveStop(index: number, direction: -1 | 1) {
+		const targetIndex = index + direction;
+		if (targetIndex < 0 || targetIndex >= activeStops.length) return;
+		const copy = [...activeStops];
+		const [moved] = copy.splice(index, 1);
+		copy.splice(targetIndex, 0, moved);
+		if (activeDay === 'day1') {
+			day1Stops = copy;
+		} else {
+			day2Stops = copy;
+		}
+		void refreshRoute(activeDay, copy, travelMode, false);
+	}
+
+	function handleInspectPlace(place: PlaceItem) {
+		inspectedPlace = place;
+	}
 </script>
 
 <div class="app-shell">
-	<header class="top-header">
-		<div class="brand-group">
-			<div class="brand-mark" aria-hidden="true">TP</div>
-			<div>
-				<h1 class="brand-title">Trip Itinerary Planner</h1>
-				<p class="brand-subtitle">Places, Routes, Time Zone &amp; Street View Hub</p>
-			</div>
-		</div>
+	<HeaderBar
+		placesLib={libs?.places ?? null}
+		{activeDestinationName}
+		{selectedPresetId}
+		{timeZoneInfo}
+		onSelectPreset={handleSelectPreset}
+		onSelectAutocompletePlace={handleSelectAutocompletePlace}
+	/>
 
-		<div class="header-controls">
-			<div
-				class="autocomplete-host"
-				data-testid="destination-search-input"
-				bind:this={autocompleteHostEl}
-			>
-				{#if !gmpReady}
-					<input
-						class="autocomplete-fallback"
-						type="text"
-						readonly
-						value={destinationName}
-						aria-label="Destination search"
-					/>
-				{/if}
-			</div>
+	<main class="split-workspace">
+		<aside class="left-sidebar" aria-label="Itinerary and place discovery">
+			<ItineraryPanel
+				{activeDay}
+				{day1Stops}
+				{day2Stops}
+				{travelMode}
+				{routeSummary}
+				{isComputingRoute}
+				selectedPlaceId={inspectedPlace?.id ?? null}
+				onSelectDay={handleSelectDay}
+				onChangeTravelMode={handleChangeTravelMode}
+				onOptimizeRoute={handleOptimizeRoute}
+				onMoveStop={handleMoveStop}
+				onRemoveStop={handleRemoveStop}
+				onInspectStop={handleInspectPlace}
+			/>
 
-			<select
-				class="quick-select"
-				data-testid="destination-quick-select"
-				aria-label="Quick destination selector"
-				value={selectedPresetId}
-				onchange={handleQuickSelectChange}
-			>
-				{#if selectedPresetId === 'custom'}
-					<option value="custom">{destinationName}</option>
-				{/if}
-				{#each DESTINATION_PRESETS as preset (preset.id)}
-					<option value={preset.id}>{preset.name}, {preset.country}</option>
-				{/each}
-			</select>
-		</div>
-
-		<div class="timezone-hub" data-testid="timezone-hub" aria-live="polite">
-			<span class="tz-clock">{formattedClock.timeStr}</span>
-			<div class="tz-meta">
-				<span class="tz-name" title={timeZoneInfo.timeZoneId}>
-					{timeZoneInfo.timeZoneName}
-				</span>
-				<span class="tz-offset">
-					{formattedClock.utcLabel} · {formattedClock.dateStr}
-				</span>
-			</div>
-		</div>
-	</header>
-
-	{#if apiStatusNotice}
-		<div class="banner-notice" role="status">{apiStatusNotice}</div>
-	{/if}
-
-	<main class="workspace-grid">
-		<aside class="left-sidebar">
-			<!-- Itinerary Section -->
-			<section class="sidebar-section" aria-label="Multi-day itinerary">
-				<div class="section-header">
-					<h2 class="section-title">Multi-Day Itinerary</h2>
-					<span class="destination-pill">{destinationName}</span>
-				</div>
-
-				<div class="day-tabs" data-testid="itinerary-day-tabs" role="tablist">
-					<button
-						type="button"
-						role="tab"
-						aria-selected={activeDay === 'day1'}
-						class="day-tab-btn day1"
-						class:active={activeDay === 'day1'}
-						onclick={() => switchDay('day1')}
-					>
-						<span class="day-badge">
-							<span class="day-dot" style="background: {DAY_META.day1.color}"></span>
-							Day 1
-						</span>
-						<span class="stop-count">{dayStops.day1.length} stops</span>
-					</button>
-
-					<button
-						type="button"
-						role="tab"
-						aria-selected={activeDay === 'day2'}
-						class="day-tab-btn day2"
-						class:active={activeDay === 'day2'}
-						onclick={() => switchDay('day2')}
-					>
-						<span class="day-badge">
-							<span class="day-dot" style="background: {DAY_META.day2.color}"></span>
-							Day 2
-						</span>
-						<span class="stop-count">{dayStops.day2.length} stops</span>
-					</button>
-				</div>
-
-				<div class="route-controls">
-					<select
-						class="mode-select"
-						data-testid="travel-mode-select"
-						aria-label="Travel mode"
-						value={travelMode}
-						onchange={handleTravelModeChange}
-					>
-						<option value="DRIVING">Drive (Routes API)</option>
-						<option value="WALKING">Walk</option>
-						<option value="TRANSIT">Transit</option>
-					</select>
-
-					<button
-						type="button"
-						class="optimize-btn"
-						data-testid="optimize-route-btn"
-						disabled={activeStops.length < 3 || optimizingRoute}
-						onclick={handleOptimizeRoute}
-					>
-						{optimizingRoute ? 'Optimizing...' : 'Optimize Order'}
-					</button>
-				</div>
-
-				<div class="route-summary-bar" data-testid="route-summary-bar">
-					<span>
-						<strong class="summary-metric">{activeStops.length}</strong> stops ·
-						<strong class="summary-metric">{formatDistance(routeSummary.distanceMeters)}</strong>
-					</span>
-					<span>
-						{#if routeLoading}
-							Calculating route...
-						{:else}
-							Est. <strong class="summary-metric">{formatDuration(routeSummary.durationMillis)}</strong>
-							{#if routeSummary.isFallback} (direct){/if}
-						{/if}
-					</span>
-				</div>
-
-				<div class="stops-list" data-testid="itinerary-stops-list">
-					{#if activeStops.length === 0}
-						<div class="empty-state">
-							No stops in {activeDayMeta.label} yet. Add attractions, restaurants, or hotels from Discovery below.
-						</div>
-					{:else}
-						{#each activeStops as stop, index (stop.uid)}
-							<div
-								class="stop-card"
-								class:selected={selectedPlaceId === stop.id}
-							>
-								<div class="stop-row">
-									<div
-										class="stop-num"
-										style="background: {activeDayMeta.color}"
-									>
-										{index + 1}
-									</div>
-									<div class="stop-info">
-										<p class="stop-name">{stop.name}</p>
-										<div class="stop-meta">
-											{stop.primaryType}{#if stop.rating !== null} · ★ {stop.rating.toFixed(1)}{/if}
-										</div>
-									</div>
-								</div>
-
-								<div class="stop-actions">
-									<button
-										type="button"
-										class="mini-btn"
-										onclick={() => focusPlaceOnMap(stop, index + 1)}
-									>
-										Street View
-									</button>
-									<button
-										type="button"
-										class="mini-btn"
-										disabled={index === 0}
-										onclick={() => moveStop(index, -1)}
-										aria-label="Move stop up"
-									>
-										↑
-									</button>
-									<button
-										type="button"
-										class="mini-btn"
-										disabled={index === activeStops.length - 1}
-										onclick={() => moveStop(index, 1)}
-										aria-label="Move stop down"
-									>
-										↓
-									</button>
-									<button
-										type="button"
-										class="mini-btn danger"
-										onclick={() => removeStop(stop.uid)}
-									>
-										Remove
-									</button>
-								</div>
-
-								{#if routeSummary.legs[index]}
-									<div class="leg-pill">
-										↳ Next leg: {formatDistance(routeSummary.legs[index].distanceMeters)} · {formatDuration(routeSummary.legs[index].durationMillis)}
-									</div>
-								{/if}
-							</div>
-						{/each}
-					{/if}
-				</div>
-			</section>
-
-			<!-- Place Discovery Section -->
-			<section class="sidebar-section" aria-label="Place discovery">
-				<div class="section-header">
-					<h2 class="section-title">Discover Places</h2>
-					<span class="destination-pill">Places API (New)</span>
-				</div>
-
-				<div class="category-tabs" data-testid="discovery-category-tabs" role="tablist">
-					<button
-						type="button"
-						role="tab"
-						aria-selected={activeCategory === 'attractions'}
-						class="category-tab"
-						class:active={activeCategory === 'attractions'}
-						onclick={() => loadDiscoveryCategory('attractions')}
-					>
-						Attractions
-					</button>
-					<button
-						type="button"
-						role="tab"
-						aria-selected={activeCategory === 'restaurants'}
-						class="category-tab"
-						class:active={activeCategory === 'restaurants'}
-						onclick={() => loadDiscoveryCategory('restaurants')}
-					>
-						Restaurants
-					</button>
-					<button
-						type="button"
-						role="tab"
-						aria-selected={activeCategory === 'hotels'}
-						class="category-tab"
-						class:active={activeCategory === 'hotels'}
-						onclick={() => loadDiscoveryCategory('hotels')}
-					>
-						Hotels
-					</button>
-				</div>
-
-				<div class="discovery-list" data-testid="discovery-results-list">
-					{#if discoveryLoading}
-						<div class="empty-state">Loading live Places API (New) results for {destinationName}...</div>
-					{:else if discoveryResults.length === 0}
-						<div class="empty-state">
-							No places loaded yet. Search a destination or verify your API key configuration.
-						</div>
-					{:else}
-						{#each discoveryResults as place (place.id)}
-							<article class="place-card">
-								<div class="place-card-top">
-									{#if place.photoUrl}
-										<img
-											class="place-thumb"
-											src={place.photoUrl}
-											alt={place.name}
-											loading="lazy"
-										/>
-									{:else}
-										<div class="place-thumb-placeholder">{place.primaryType}</div>
-									{/if}
-
-									<div class="place-details">
-										<div class="place-type">{place.primaryType}</div>
-										<h3 class="place-name">{place.name}</h3>
-										{#if place.rating !== null}
-											<div class="place-rating">
-												<span class="star" aria-hidden="true">★</span>
-												{place.rating.toFixed(1)}
-												{#if place.userRatingCount !== null}
-													({place.userRatingCount.toLocaleString()})
-												{/if}
-											</div>
-										{/if}
-										{#if place.formattedAddress}
-											<div class="place-address">{place.formattedAddress}</div>
-										{/if}
-									</div>
-								</div>
-
-								{#if place.weekdayDescriptions.length > 0}
-									<div class="place-hours">
-										<strong>Hours:</strong> {place.weekdayDescriptions[0]}
-									</div>
-								{/if}
-
-								<div class="place-card-actions">
-									<button
-										type="button"
-										class="action-btn day1"
-										onclick={() => addToDay(place, 'day1')}
-									>
-										+ Day 1
-									</button>
-									<button
-										type="button"
-										class="action-btn day2"
-										onclick={() => addToDay(place, 'day2')}
-									>
-										+ Day 2
-									</button>
-									<button
-										type="button"
-										class="action-btn sv"
-										onclick={() => focusPlaceOnMap(place)}
-									>
-										Street View
-									</button>
-									{#if place.googleMapsUri}
-										<a
-											class="action-btn"
-											href={place.googleMapsUri}
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											Maps ↗
-										</a>
-									{/if}
-								</div>
-							</article>
-						{/each}
-					{/if}
-				</div>
-			</section>
+			<DiscoveryPanel
+				{activeCategory}
+				places={currentCategoryPlaces}
+				isLoading={isLoadingDiscovery}
+				errorMessage={discoveryError}
+				{day1Ids}
+				{day2Ids}
+				selectedPlaceId={inspectedPlace?.id ?? null}
+				onSelectCategory={(cat) => (activeCategory = cat)}
+				onAddToDay={handleAddToDay}
+				onInspectStreetView={handleInspectPlace}
+			/>
 		</aside>
 
-		<section class="right-workspace" aria-label="Interactive map and Street View workspace">
-			<div class="map-wrapper">
-				<div
-					class="map-container"
-					data-testid="map-container"
-					bind:this={mapEl}
-				></div>
-
-				<div class="map-legend-chip">
-					<span class="day-badge">
-						<span class="day-dot" style="background: {activeDayMeta.color}"></span>
-						{activeDayMeta.label} Route
-					</span>
-					<span>·</span>
-					<span>{activeStops.length} pins</span>
-				</div>
-			</div>
-
-			<div class="street-view-panel" data-testid="street-view-panel">
-				<div class="sv-header">
-					<span class="sv-title">Street View Preview · {streetViewTargetName}</span>
-					<span class="sv-status">{streetViewStatus}</span>
-				</div>
-				<div class="sv-canvas-wrap">
-					<div class="sv-canvas" bind:this={streetViewEl}></div>
-					{#if !streetViewAvailable}
-						<div class="sv-empty">{streetViewStatus}</div>
-					{/if}
-				</div>
-			</div>
-		</section>
+		<MapWorkspace
+			{libs}
+			{activeDay}
+			{activeStops}
+			discoveryPlaces={currentCategoryPlaces}
+			{routeSummary}
+			{destinationCenter}
+			{destinationZoom}
+			{inspectedPlace}
+			{apiKeyMissing}
+			{initError}
+			onSelectPlace={handleInspectPlace}
+		/>
 	</main>
 </div>
+
+<style>
+	.app-shell {
+		height: 100vh;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		background: #f8fafc;
+	}
+
+	.split-workspace {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		overflow: hidden;
+	}
+
+	.left-sidebar {
+		width: 420px;
+		flex-shrink: 0;
+		min-height: 0;
+		overflow-y: auto;
+		border-right: 1px solid #e2e8f0;
+		background: #ffffff;
+	}
+
+	@media (max-width: 960px) {
+		.app-shell {
+			height: auto;
+			overflow: visible;
+		}
+
+		.split-workspace {
+			flex-direction: column;
+			overflow: visible;
+		}
+
+		.left-sidebar {
+			width: 100%;
+			border-right: none;
+			border-bottom: 1px solid #e2e8f0;
+			overflow-y: visible;
+		}
+	}
+</style>

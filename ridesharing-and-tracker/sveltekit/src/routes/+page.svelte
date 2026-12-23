@@ -1,195 +1,431 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { env } from '$env/dynamic/public';
+	import { PUBLIC_GOOGLE_MAPS_API_KEY } from '$app/env/public';
+	import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
 	import {
 		CANDIDATE_DRIVERS,
-		buildPathMetrics,
-		interpolateAlongPath,
-		type PathMetrics
-	} from '$lib/drivers';
-	import {
+		LA_CENTER,
+		LA_INITIAL_ZOOM,
+		SEED_DROPOFF_QUERY,
+		SEED_PICKUP_QUERY,
+		calculateEcoMetrics,
 		calculateFareEstimates,
-		computeEcoSavings,
 		formatDistanceMiles,
 		formatDuration
-	} from '$lib/fare';
+	} from '#lib/rideshare';
 	import {
-		computeDriverMatrix,
-		computeSingleApproachRoute,
-		computeTripRoutes,
-		loadMapsLibraries,
-		searchPlaceByText,
-		type LoadedMapsLibraries
-	} from '$lib/maps';
+		createActiveDriverElement,
+		createCandidateVehicleElement,
+		createWaypointMarkerElement
+	} from '#lib/map-markers';
 	import type {
 		CandidateDriver,
-		ComputedRouteSummary,
+		ComputedRoute,
 		DispatchPhase,
 		EmissionType,
+		FareTierKey,
 		LatLngLiteral,
-		PlaceSelection,
-		RideTierId,
-		RoutePreferenceKind
-	} from '$lib/types';
+		ResolvedPlace,
+		RouteOptionKey
+	} from '#lib/types';
 
-	const INITIAL_CENTER: LatLngLiteral = { lat: 34.0328, lng: -118.3669 };
-	const INITIAL_ZOOM = 12;
-	const DEFAULT_PICKUP_QUERY = 'Union Station, Los Angeles, CA';
-	const DEFAULT_DROPOFF_QUERY = 'Santa Monica Pier, Santa Monica, CA';
+	const USAGE_ATTRIBUTION_ID = 'gmp_git_agentsamples_v1.0.0';
 
-	type PlaceAutocompleteEl = google.maps.places.PlaceAutocompleteElement & {
-		value?: string;
-	};
+	// Reactive UI state
+	let mapEl: HTMLDivElement | undefined = $state();
+	let pickupContainerEl: HTMLDivElement | undefined = $state();
+	let dropoffContainerEl: HTMLDivElement | undefined = $state();
 
-	const apiKey = env.PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ?? '';
-
-	let mapContainer: HTMLDivElement | null = null;
-	let pickupContainer: HTMLDivElement | null = null;
-	let dropoffContainer: HTMLDivElement | null = null;
-
-	let libs: LoadedMapsLibraries | null = null;
-	let map: google.maps.Map | null = null;
-
-	let pickupAutocomplete: PlaceAutocompleteEl | null = null;
-	let dropoffAutocomplete: PlaceAutocompleteEl | null = null;
-
-	let pickupPlace = $state<PlaceSelection | null>(null);
-	let dropoffPlace = $state<PlaceSelection | null>(null);
-
-	let emissionType = $state<EmissionType>('HYBRID');
-	let selectedRouteKind = $state<RoutePreferenceKind>('fastest');
-	let selectedTier = $state<RideTierId>('green');
-
-	let fastestRoute = $state<ComputedRouteSummary | null>(null);
-	let ecoRoute = $state<ComputedRouteSummary | null>(null);
-
-	let candidates = $state<CandidateDriver[]>([...CANDIDATE_DRIVERS]);
-	let assignedDriver = $state<CandidateDriver | null>(null);
-	let approachRoute = $state<ComputedRouteSummary | null>(null);
-
-	let dispatchPhase = $state<DispatchPhase>('idle');
-	let simulationRunning = $state(false);
-	let remainingEtaSeconds = $state(0);
-	let remainingDistanceMeters = $state(0);
-	let tripProgressPercent = $state(0);
-
-	let loadingTrip = $state(false);
+	let apiKeyMissing = $state(false);
 	let errorMessage = $state<string | null>(null);
-	let mapReady = $state(false);
+	let isInitializing = $state(true);
+	let isComputingRoutes = $state(false);
 
-	// Imperative Google Maps overlays
+	let pickupPlace = $state<ResolvedPlace | null>(null);
+	let dropoffPlace = $state<ResolvedPlace | null>(null);
+
+	let emissionType = $state<EmissionType>('GASOLINE');
+	let fastestRoute = $state<ComputedRoute | null>(null);
+	let ecoRoute = $state<ComputedRoute | null>(null);
+	let selectedRouteKey = $state<RouteOptionKey>('fastest');
+	let selectedTier = $state<FareTierKey>('economy');
+
+	let candidateDrivers = $state<CandidateDriver[]>(CANDIDATE_DRIVERS);
+	let dispatchedDriver = $state<CandidateDriver | null>(null);
+	let approachRoute = $state<ComputedRoute | null>(null);
+
+	let dispatchPhase = $state<DispatchPhase>('IDLE');
+	let simulationRunning = $state(false);
+	let legProgress = $state(0);
+	let liveEtaSeconds = $state(0);
+	let liveRemainingMeters = $state(0);
+
+	// Derived calculations
+	let activeTripRoute = $derived(
+		selectedRouteKey === 'eco' && ecoRoute ? ecoRoute : fastestRoute
+	);
+
+	let ecoMetrics = $derived(calculateEcoMetrics(fastestRoute, ecoRoute, emissionType));
+
+	let fareEstimates = $derived(calculateFareEstimates(activeTripRoute, ecoMetrics));
+
+	let dispatchStatusLabel = $derived.by(() => {
+		switch (dispatchPhase) {
+			case 'DISPATCHING':
+				return 'Matching closest LA driver…';
+			case 'EN_ROUTE_TO_PICKUP':
+				return 'En route to pickup';
+			case 'ARRIVED_AT_PICKUP':
+				return 'Driver arrived at pickup';
+			case 'IN_TRANSIT_TO_DROPOFF':
+				return 'Trip in progress to drop-off';
+			case 'COMPLETED':
+				return 'Arrived at destination';
+			default:
+				return 'Ready to dispatch';
+		}
+	});
+
+	// Non-reactive imperative Google Maps objects
+	let map: google.maps.Map | null = null;
+	let AdvancedMarkerCtor: typeof google.maps.marker.AdvancedMarkerElement | null = null;
+	let PolylineCtor: typeof google.maps.Polyline | null = null;
+	let LatLngBoundsCtor: typeof google.maps.LatLngBounds | null = null;
+	let CircleCtor: typeof google.maps.Circle | null = null;
+	let PlaceCtor: typeof google.maps.places.Place | null = null;
+	let RouteCtor: typeof google.maps.routes.Route | null = null;
+	let geometryEncoding: typeof google.maps.geometry.encoding | null = null;
+	let geometrySpherical: typeof google.maps.geometry.spherical | null = null;
+
+	let pickupAutocompleteEl: google.maps.places.PlaceAutocompleteElement | null = null;
+	let dropoffAutocompleteEl: google.maps.places.PlaceAutocompleteElement | null = null;
+
 	let pickupMarker: google.maps.marker.AdvancedMarkerElement | null = null;
 	let dropoffMarker: google.maps.marker.AdvancedMarkerElement | null = null;
 	let candidateMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
 	let activeDriverMarker: google.maps.marker.AdvancedMarkerElement | null = null;
-	let driverArrowEl: HTMLDivElement | null = null;
+	let activeDriverRotor: HTMLDivElement | null = null;
 
 	let fastestPolyline: google.maps.Polyline | null = null;
 	let ecoPolyline: google.maps.Polyline | null = null;
 	let approachPolyline: google.maps.Polyline | null = null;
 
 	// Animation state
-	let animFrameId: number | null = null;
-	let lastFrameTime = 0;
-	let currentSubPhase: 'approach' | 'trip' = 'approach';
-	let subPhaseProgress = 0;
-	let approachMetrics: PathMetrics | null = null;
-	let tripMetrics: PathMetrics | null = null;
-
-	const activeRoute = $derived<ComputedRouteSummary | null>(
-		selectedRouteKind === 'eco' ? (ecoRoute ?? fastestRoute) : fastestRoute
-	);
-
-	const ecoSavings = $derived(computeEcoSavings(fastestRoute, ecoRoute, emissionType));
-
-	const fareEstimates = $derived(
-		calculateFareEstimates(
-			activeRoute,
-			ecoSavings,
-			assignedDriver?.approachEtaSeconds ?? null
-		)
-	);
-
-	const headerStatusLabel = $derived.by(() => {
-		switch (dispatchPhase) {
-			case 'searching':
-				return 'Matching closest driver...';
-			case 'approaching':
-				return `Driver en route • ${formatDuration(remainingEtaSeconds)}`;
-			case 'in_trip':
-				return `On trip to drop-off • ${formatDuration(remainingEtaSeconds)}`;
-			case 'arrived':
-				return 'Arrived at destination';
-			default:
-				return apiKey ? 'Ready to dispatch in LA' : 'API key required';
-		}
-	});
-
-	function createSvgCarElement(color: string, labelText?: string): HTMLDivElement {
-		const wrapper = document.createElement('div');
-		wrapper.className = 'driver-marker-shell';
-
-		const badge = document.createElement('div');
-		badge.className = 'driver-marker-puck';
-		badge.style.backgroundColor = color;
-
-		const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-		svg.setAttribute('viewBox', '0 0 24 24');
-		svg.setAttribute('width', '18');
-		svg.setAttribute('height', '18');
-		svg.setAttribute('fill', '#ffffff');
-		svg.setAttribute('aria-hidden', 'true');
-
-		// Navigation arrow / vehicle pointer pointing North (0 deg) so heading rotation aligns cleanly
-		const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-		path.setAttribute('d', 'M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z');
-		svg.appendChild(path);
-
-		badge.appendChild(svg);
-		wrapper.appendChild(badge);
-
-		if (labelText) {
-			const tag = document.createElement('span');
-			tag.className = 'driver-marker-tag';
-			tag.textContent = labelText;
-			wrapper.appendChild(tag);
-		}
-
-		return wrapper;
+	interface DecodedLeg {
+		points: google.maps.LatLng[];
+		cumDistances: number[];
+		totalMeters: number;
+		durationSeconds: number;
 	}
 
-	function createCandidateChip(driver: CandidateDriver, isAssigned: boolean): HTMLDivElement {
-		const el = document.createElement('div');
-		el.className = isAssigned ? 'candidate-chip assigned' : 'candidate-chip';
+	let approachLeg: DecodedLeg | null = null;
+	let tripLeg: DecodedLeg | null = null;
+	let rafId: number | null = null;
+	let lastFrameTime = 0;
+	let lastUiSyncTime = 0;
+	let currentLegProgress = 0;
+	let arrivalDwellRemainingMs = 0;
+	let activeTripRequestId = 0;
 
-		const dot = document.createElement('span');
-		dot.className = 'candidate-dot';
-		dot.style.backgroundColor =
-			driver.emissionType === 'ELECTRIC'
-				? '#0f9d58'
-				: driver.emissionType === 'HYBRID'
-					? '#0284c7'
-					: '#475569';
+	// Speed up simulated driving so live movement & ETA countdown are clearly visible in real time
+	const APPROACH_ANIM_DURATION_SEC = 14;
+	const TRIP_ANIM_DURATION_SEC = 34;
 
-		const text = document.createElement('span');
-		text.textContent = driver.approachEtaSeconds
-			? `${Math.max(1, Math.round(driver.approachEtaSeconds / 60))}m`
-			: driver.name.split(' ')[0];
+	function buildDecodedLeg(encodedPolyline: string, durationSeconds: number, fallbackStart?: LatLngLiteral, fallbackEnd?: LatLngLiteral): DecodedLeg | null {
+		if (!geometryEncoding || !geometrySpherical) return null;
+		let points: google.maps.LatLng[] = [];
 
-		el.appendChild(dot);
-		el.appendChild(text);
-		return el;
+		if (encodedPolyline) {
+			points = geometryEncoding.decodePath(encodedPolyline);
+		} else if (fallbackStart && fallbackEnd) {
+			points = [
+				new google.maps.LatLng(fallbackStart.lat, fallbackStart.lng),
+				new google.maps.LatLng(fallbackEnd.lat, fallbackEnd.lng)
+			];
+		}
+
+		if (points.length < 2) return null;
+
+		const cumDistances: number[] = [0];
+		let totalMeters = 0;
+		for (let i = 0; i < points.length - 1; i++) {
+			const seg = geometrySpherical.computeDistanceBetween(points[i], points[i + 1]);
+			totalMeters += seg;
+			cumDistances.push(totalMeters);
+		}
+
+		return {
+			points,
+			cumDistances,
+			totalMeters: Math.max(1, totalMeters),
+			durationSeconds: Math.max(30, durationSeconds)
+		};
+	}
+
+	function sampleLegAtFraction(leg: DecodedLeg, fraction: number): {
+		position: google.maps.LatLng;
+		heading: number;
+	} {
+		const clamped = Math.max(0, Math.min(1, fraction));
+		const targetDist = clamped * leg.totalMeters;
+		const { points, cumDistances } = leg;
+
+		let segIndex = 0;
+		for (let i = 0; i < cumDistances.length - 1; i++) {
+			if (targetDist <= cumDistances[i + 1] || i === cumDistances.length - 2) {
+				segIndex = i;
+				break;
+			}
+		}
+
+		const segStartDist = cumDistances[segIndex];
+		const segEndDist = cumDistances[segIndex + 1];
+		const segLen = Math.max(0.001, segEndDist - segStartDist);
+		const segFrac = Math.max(0, Math.min(1, (targetDist - segStartDist) / segLen));
+
+		const pA = points[segIndex];
+		const pB = points[segIndex + 1];
+		const position = geometrySpherical!.interpolate(pA, pB, segFrac);
+		const heading = geometrySpherical!.computeHeading(pA, pB);
+
+		return { position, heading };
 	}
 
 	function stopAnimation() {
-		if (animFrameId !== null) {
-			cancelAnimationFrame(animFrameId);
-			animFrameId = null;
+		if (rafId !== null) {
+			cancelAnimationFrame(rafId);
+			rafId = null;
 		}
-		simulationRunning = false;
+		lastFrameTime = 0;
 	}
 
-	function clearRouteOverlays() {
+	function positionActiveDriver(position: google.maps.LatLng | LatLngLiteral, heading: number) {
+		if (!activeDriverMarker) return;
+		activeDriverMarker.position = position;
+		if (activeDriverRotor) {
+			activeDriverRotor.style.transform = `rotate(${Math.round(heading)}deg)`;
+		}
+	}
+
+	function startAnimationLoop() {
+		stopAnimation();
+		if (!simulationRunning) return;
+
+		const tick = (now: number) => {
+			if (!simulationRunning) return;
+
+			if (!lastFrameTime) {
+				lastFrameTime = now;
+				lastUiSyncTime = now;
+			}
+
+			const dtMs = Math.min(100, Math.max(0, now - lastFrameTime));
+			lastFrameTime = now;
+
+			if (dispatchPhase === 'EN_ROUTE_TO_PICKUP' && approachLeg) {
+				currentLegProgress = Math.min(
+					1,
+					currentLegProgress + dtMs / 1000 / APPROACH_ANIM_DURATION_SEC
+				);
+				const { position, heading } = sampleLegAtFraction(approachLeg, currentLegProgress);
+				positionActiveDriver(position, heading);
+
+				if (now - lastUiSyncTime >= 80 || currentLegProgress >= 1) {
+					lastUiSyncTime = now;
+					legProgress = currentLegProgress;
+					liveEtaSeconds = Math.max(
+						0,
+						Math.round(approachLeg.durationSeconds * (1 - currentLegProgress))
+					);
+					liveRemainingMeters = Math.max(
+						0,
+						Math.round(approachLeg.totalMeters * (1 - currentLegProgress))
+					);
+				}
+
+				if (currentLegProgress >= 1) {
+					dispatchPhase = 'ARRIVED_AT_PICKUP';
+					arrivalDwellRemainingMs = 900;
+					liveEtaSeconds = 0;
+					liveRemainingMeters = 0;
+				}
+			} else if (dispatchPhase === 'ARRIVED_AT_PICKUP') {
+				arrivalDwellRemainingMs -= dtMs;
+				if (arrivalDwellRemainingMs <= 0) {
+					if (tripLeg) {
+						dispatchPhase = 'IN_TRANSIT_TO_DROPOFF';
+						currentLegProgress = 0;
+						legProgress = 0;
+						liveEtaSeconds = tripLeg.durationSeconds;
+						liveRemainingMeters = Math.round(tripLeg.totalMeters);
+						if (approachPolyline) {
+							approachPolyline.setOptions({ strokeOpacity: 0.25 });
+						}
+					} else {
+						dispatchPhase = 'COMPLETED';
+						simulationRunning = false;
+						stopAnimation();
+						return;
+					}
+				}
+			} else if (dispatchPhase === 'IN_TRANSIT_TO_DROPOFF' && tripLeg) {
+				currentLegProgress = Math.min(
+					1,
+					currentLegProgress + dtMs / 1000 / TRIP_ANIM_DURATION_SEC
+				);
+				const { position, heading } = sampleLegAtFraction(tripLeg, currentLegProgress);
+				positionActiveDriver(position, heading);
+
+				if (now - lastUiSyncTime >= 80 || currentLegProgress >= 1) {
+					lastUiSyncTime = now;
+					legProgress = currentLegProgress;
+					liveEtaSeconds = Math.max(
+						0,
+						Math.round(tripLeg.durationSeconds * (1 - currentLegProgress))
+					);
+					liveRemainingMeters = Math.max(
+						0,
+						Math.round(tripLeg.totalMeters * (1 - currentLegProgress))
+					);
+				}
+
+				if (currentLegProgress >= 1) {
+					dispatchPhase = 'COMPLETED';
+					simulationRunning = false;
+					liveEtaSeconds = 0;
+					liveRemainingMeters = 0;
+					legProgress = 1;
+					stopAnimation();
+					return;
+				}
+			}
+
+			rafId = requestAnimationFrame(tick);
+		};
+
+		rafId = requestAnimationFrame(tick);
+	}
+
+	function toggleSimulation() {
+		if (dispatchPhase === 'COMPLETED') {
+			void dispatchClosestDriver();
+			return;
+		}
+		simulationRunning = !simulationRunning;
+		if (simulationRunning) {
+			startAnimationLoop();
+		} else {
+			stopAnimation();
+		}
+	}
+
+	async function resolveTextPlace(textQuery: string): Promise<ResolvedPlace | null> {
+		try {
+			const res = await fetch('/api/places/search', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ textQuery })
+			});
+			if (res.ok) {
+				const data = (await res.json()) as { places?: ResolvedPlace[] };
+				if (data.places && data.places.length > 0) {
+					return data.places[0];
+				}
+			}
+		} catch {
+			// Fall back to Places JS SDK below
+		}
+
+		if (PlaceCtor && CircleCtor) {
+			try {
+				const { places } = await PlaceCtor.searchByText({
+					textQuery,
+					fields: ['id', 'displayName', 'formattedAddress', 'location'],
+					locationBias: new CircleCtor({ center: LA_CENTER, radius: 45000 }),
+					maxResultCount: 1
+				});
+				const p = places?.[0];
+				if (p?.location) {
+					return {
+						id: p.id ?? '',
+						displayName: p.displayName || p.formattedAddress || textQuery,
+						formattedAddress: p.formattedAddress || p.displayName || '',
+						location: { lat: p.location.lat(), lng: p.location.lng() }
+					};
+				}
+			} catch {
+				// handled by caller
+			}
+		}
+
+		return null;
+	}
+
+	async function fetchRoutesBetween(
+		origin: LatLngLiteral,
+		destination: LatLngLiteral,
+		vehicleEmission: EmissionType,
+		includeEcoReference: boolean
+	): Promise<{ fastest: ComputedRoute | null; eco: ComputedRoute | null }> {
+		try {
+			const res = await fetch('/api/routes/compute', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					origin,
+					destination,
+					emissionType: vehicleEmission,
+					includeEcoReference
+				})
+			});
+			if (res.ok) {
+				const data = (await res.json()) as {
+					fastest?: ComputedRoute | null;
+					eco?: ComputedRoute | null;
+				};
+				if (data.fastest) {
+					return { fastest: data.fastest, eco: data.eco ?? data.fastest };
+				}
+			}
+		} catch {
+			// Fall back to Maps JS SDK Route.computeRoutes below
+		}
+
+		if (RouteCtor && geometryEncoding) {
+			try {
+				const { routes } = await RouteCtor.computeRoutes({
+					origin,
+					destination,
+					travelMode: 'DRIVING',
+					routingPreference: 'TRAFFIC_AWARE_OPTIMAL',
+					fields: ['path', 'distanceMeters', 'durationMillis'],
+					internalUsageAttributionIds: [USAGE_ATTRIBUTION_ID]
+				});
+				const r = routes?.[0];
+				if (r?.path && r.path.length > 0) {
+					const encodedPolyline = geometryEncoding.encodePath(r.path);
+					const durationSeconds = Math.round((r.durationMillis ?? 0) / 1000);
+					const fastest: ComputedRoute = {
+						key: 'fastest',
+						label: 'Fastest (Traffic-Aware)',
+						routeLabels: ['DEFAULT_ROUTE'],
+						distanceMeters: r.distanceMeters ?? 0,
+						durationSeconds,
+						staticDurationSeconds: durationSeconds,
+						encodedPolyline,
+						fuelConsumptionMicroliters: 0
+					};
+					return { fastest, eco: includeEcoReference ? fastest : null };
+				}
+			} catch {
+				// handled by caller
+			}
+		}
+
+		return { fastest: null, eco: null };
+	}
+
+	function clearPolylines() {
 		fastestPolyline?.setMap(null);
 		ecoPolyline?.setMap(null);
 		approachPolyline?.setMap(null);
@@ -198,383 +434,335 @@
 		approachPolyline = null;
 	}
 
-	function clearCandidateMarkers() {
-		for (const m of candidateMarkers) {
+	function updatePolylineStyles() {
+		const isEcoSelected = selectedRouteKey === 'eco';
+		if (fastestPolyline) {
+			fastestPolyline.setOptions({
+				strokeColor: '#2563eb',
+				strokeOpacity: isEcoSelected ? 0.45 : 0.92,
+				strokeWeight: isEcoSelected ? 4 : 6,
+				zIndex: isEcoSelected ? 2 : 4
+			});
+		}
+		if (ecoPolyline) {
+			ecoPolyline.setOptions({
+				strokeColor: '#059669',
+				strokeOpacity: isEcoSelected ? 0.94 : 0.55,
+				strokeWeight: isEcoSelected ? 6 : 4,
+				zIndex: isEcoSelected ? 5 : 3
+			});
+		}
+	}
+
+	function renderWaypointMarkers(pickup: ResolvedPlace, dropoff: ResolvedPlace) {
+		if (!map || !AdvancedMarkerCtor) return;
+
+		if (!pickupMarker) {
+			pickupMarker = new AdvancedMarkerCtor({ map });
+		}
+		pickupMarker.position = pickup.location;
+		pickupMarker.map = map;
+		pickupMarker.content = createWaypointMarkerElement('pickup', pickup.displayName);
+
+		if (!dropoffMarker) {
+			dropoffMarker = new AdvancedMarkerCtor({ map });
+		}
+		dropoffMarker.position = dropoff.location;
+		dropoffMarker.map = map;
+		dropoffMarker.content = createWaypointMarkerElement('dropoff', dropoff.displayName);
+	}
+
+	function renderTripPolylines(fastest: ComputedRoute | null, eco: ComputedRoute | null) {
+		if (!map || !PolylineCtor || !geometryEncoding || !LatLngBoundsCtor) return;
+
+		fastestPolyline?.setMap(null);
+		ecoPolyline?.setMap(null);
+
+		const bounds = new LatLngBoundsCtor();
+
+		if (fastest?.encodedPolyline) {
+			const path = geometryEncoding.decodePath(fastest.encodedPolyline);
+			path.forEach((pt) => bounds.extend(pt));
+			fastestPolyline = new PolylineCtor({
+				map,
+				path,
+				geodesic: true
+			});
+		}
+
+		if (eco?.encodedPolyline) {
+			const path = geometryEncoding.decodePath(eco.encodedPolyline);
+			path.forEach((pt) => bounds.extend(pt));
+			ecoPolyline = new PolylineCtor({
+				map,
+				path,
+				geodesic: true
+			});
+		}
+
+		updatePolylineStyles();
+
+		if (!bounds.isEmpty()) {
+			map.fitBounds(bounds, { top: 48, right: 48, bottom: 72, left: 48 });
+		}
+	}
+
+	async function dispatchClosestDriver() {
+		if (!pickupPlace || !dropoffPlace || !map || !AdvancedMarkerCtor) return;
+		const reqId = ++activeTripRequestId;
+
+		stopAnimation();
+		dispatchPhase = 'DISPATCHING';
+
+		// 1. Evaluate all candidate drivers via Compute Route Matrix
+		let rankedDrivers = [...CANDIDATE_DRIVERS];
+		try {
+			const res = await fetch('/api/routes/matrix', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					origins: CANDIDATE_DRIVERS.map((d) => d.location),
+					destination: pickupPlace.location
+				})
+			});
+			if (res.ok) {
+				const data = (await res.json()) as {
+					elements?: Array<{
+						originIndex: number;
+						durationSeconds: number;
+						distanceMeters: number;
+						condition: string;
+					}>;
+				};
+				const byIndex = new Map((data.elements ?? []).map((el) => [el.originIndex, el]));
+				rankedDrivers = CANDIDATE_DRIVERS.map((drv, idx) => {
+					const m = byIndex.get(idx);
+					return {
+						...drv,
+						etaSeconds: m?.durationSeconds ?? 300,
+						distanceMeters: m?.distanceMeters ?? 2000
+					};
+				});
+			}
+		} catch {
+			// Fallback to spherical distance ranking if matrix proxy is unavailable
+			if (geometrySpherical) {
+				const pickupLatLng = new google.maps.LatLng(
+					pickupPlace.location.lat,
+					pickupPlace.location.lng
+				);
+				rankedDrivers = CANDIDATE_DRIVERS.map((drv) => {
+					const dist = geometrySpherical!.computeDistanceBetween(
+						new google.maps.LatLng(drv.location.lat, drv.location.lng),
+						pickupLatLng
+					);
+					return {
+						...drv,
+						distanceMeters: Math.round(dist),
+						etaSeconds: Math.max(60, Math.round(dist / 9))
+					};
+				});
+			}
+		}
+
+		if (reqId !== activeTripRequestId) return;
+
+		rankedDrivers.sort(
+			(a, b) => (a.etaSeconds ?? 9999) - (b.etaSeconds ?? 9999)
+		);
+		candidateDrivers = rankedDrivers;
+		const closest = rankedDrivers[0];
+		dispatchedDriver = closest;
+
+		// Render idle candidate vehicle markers for the remaining drivers
+		candidateMarkers.forEach((m) => {
 			m.map = null;
-		}
-		candidateMarkers = [];
-	}
-
-	function updateEndpointMarkers() {
-		if (!libs || !map) return;
-		const { AdvancedMarkerElement, PinElement } = libs.marker;
-
-		if (pickupPlace) {
-			if (!pickupMarker) {
-				const pin = new PinElement({
-					background: '#1a73e8',
-					borderColor: '#0f4c81',
-					glyphColor: '#ffffff',
-					glyphText: 'P',
-					scale: 1.15
-				});
-				pickupMarker = new AdvancedMarkerElement({
-					map,
-					position: pickupPlace.location,
-					title: `Pickup: ${pickupPlace.displayName}`,
-					zIndex: 30
-				});
-				pickupMarker.append(pin);
-			} else {
-				pickupMarker.position = pickupPlace.location;
-				pickupMarker.title = `Pickup: ${pickupPlace.displayName}`;
-				pickupMarker.map = map;
-			}
-		}
-
-		if (dropoffPlace) {
-			if (!dropoffMarker) {
-				const pin = new PinElement({
-					background: '#d93025',
-					borderColor: '#8c1d18',
-					glyphColor: '#ffffff',
-					glyphText: 'D',
-					scale: 1.15
-				});
-				dropoffMarker = new AdvancedMarkerElement({
-					map,
-					position: dropoffPlace.location,
-					title: `Drop-off: ${dropoffPlace.displayName}`,
-					zIndex: 30
-				});
-				dropoffMarker.append(pin);
-			} else {
-				dropoffMarker.position = dropoffPlace.location;
-				dropoffMarker.title = `Drop-off: ${dropoffPlace.displayName}`;
-				dropoffMarker.map = map;
-			}
-		}
-	}
-
-	function renderPolylines(fitViewport = true) {
-		if (!libs || !map) return;
-		const { Polyline } = libs.maps;
-
-		clearRouteOverlays();
-
-		if (fastestRoute && fastestRoute.path.length > 0) {
-			const isSelected = selectedRouteKind === 'fastest';
-			fastestPolyline = new Polyline({
-				path: fastestRoute.path,
+		});
+		candidateMarkers = rankedDrivers.slice(1).map((drv) => {
+			const marker = new AdvancedMarkerCtor!({
 				map,
-				strokeColor: isSelected ? '#1a73e8' : '#94a3b8',
-				strokeOpacity: isSelected ? 0.95 : 0.65,
-				strokeWeight: isSelected ? 6 : 4,
-				zIndex: isSelected ? 15 : 8
+				position: drv.location,
+				title: `${drv.name} • ${drv.vehicle}`
 			});
-		}
+			marker.content = createCandidateVehicleElement(`${drv.name} (${drv.vehicle})`);
+			return marker;
+		});
 
-		if (ecoRoute && ecoRoute.path.length > 0) {
-			const isSelected = selectedRouteKind === 'eco';
-			ecoPolyline = new Polyline({
-				path: ecoRoute.path,
-				map,
-				strokeColor: isSelected ? '#0f9d58' : '#34a853',
-				strokeOpacity: isSelected ? 0.95 : 0.65,
-				strokeWeight: isSelected ? 6 : 4,
-				zIndex: isSelected ? 16 : 9
-			});
-		}
+		// 2. Compute approach polyline from closest driver to pickup
+		const { fastest: approach } = await fetchRoutesBetween(
+			closest.location,
+			pickupPlace.location,
+			closest.emissionType,
+			false
+		);
+		if (reqId !== activeTripRequestId) return;
 
-		if (approachRoute && approachRoute.path.length > 0 && dispatchPhase === 'approaching') {
-			approachPolyline = new Polyline({
-				path: approachRoute.path,
+		approachRoute = approach;
+		approachPolyline?.setMap(null);
+		if (approach?.encodedPolyline && PolylineCtor && geometryEncoding) {
+			const path = geometryEncoding.decodePath(approach.encodedPolyline);
+			approachPolyline = new PolylineCtor({
 				map,
-				strokeColor: '#0284c7',
+				path,
+				geodesic: true,
 				strokeOpacity: 0,
 				icons: [
 					{
 						icon: {
 							path: 'M 0,-1 0,1',
 							strokeOpacity: 0.9,
-							strokeColor: '#0284c7',
+							strokeColor: '#f59e0b',
 							scale: 3
 						},
 						offset: '0',
-						repeat: '12px'
+						repeat: '14px'
 					}
 				],
-				zIndex: 12
+				zIndex: 4
 			});
 		}
 
-		if (fitViewport && pickupPlace && dropoffPlace) {
-			const bounds = new libs.core.LatLngBounds();
-			bounds.extend(pickupPlace.location);
-			bounds.extend(dropoffPlace.location);
-			for (const pt of fastestRoute?.path ?? []) bounds.extend(pt);
-			for (const pt of ecoRoute?.path ?? []) bounds.extend(pt);
-			map.fitBounds(bounds, { top: 48, right: 48, bottom: 48, left: 48 });
-		}
-	}
-
-	function renderCandidateMarkers() {
-		if (!libs || !map) return;
-		clearCandidateMarkers();
-		const { AdvancedMarkerElement } = libs.marker;
-
-		for (const driver of candidates) {
-			// Skip drawing static chip for the actively animating driver
-			if (assignedDriver && driver.id === assignedDriver.id && dispatchPhase !== 'idle') {
-				continue;
-			}
-			const marker = new AdvancedMarkerElement({
+		// 3. Create or reposition active driver AdvancedMarkerElement
+		if (!activeDriverMarker) {
+			const { root, rotor } = createActiveDriverElement();
+			activeDriverRotor = rotor;
+			activeDriverMarker = new AdvancedMarkerCtor({
 				map,
-				position: driver.location,
-				title: `${driver.name} • ${driver.vehicle}`,
-				zIndex: 18
+				position: closest.location,
+				title: `${closest.name} • ${closest.vehicle}`,
+				zIndex: 20
 			});
-			marker.append(createCandidateChip(driver, false));
-			candidateMarkers.push(marker);
-		}
-	}
-
-	async function evaluateAndDispatchClosestDriver(startAnimationImmediately = true) {
-		if (!libs || !map || !pickupPlace || !activeRoute) return;
-
-		dispatchPhase = 'searching';
-		stopAnimation();
-
-		try {
-			const matrixResults = await computeDriverMatrix(
-				CANDIDATE_DRIVERS.map((d) => d.location),
-				pickupPlace.location,
-				libs
-			);
-
-			const enriched = CANDIDATE_DRIVERS.map((driver, idx) => {
-				const match = matrixResults.find((m) => m.originIndex === idx);
-				return {
-					...driver,
-					approachEtaSeconds: match?.durationSeconds ?? 240,
-					approachDistanceMeters: match?.distanceMeters ?? 1800
-				};
-			}).sort((a, b) => (a.approachEtaSeconds ?? 9999) - (b.approachEtaSeconds ?? 9999));
-
-			candidates = enriched;
-			const closest = enriched[0];
-			assignedDriver = closest;
-
-			const approach = await computeSingleApproachRoute(
-				closest.location,
-				pickupPlace.location,
-				closest.emissionType,
-				libs
-			);
-			approachRoute = approach;
-
-			const distFn = (a: LatLngLiteral, b: LatLngLiteral) =>
-				libs!.geometry.spherical.computeDistanceBetween(a, b);
-
-			approachMetrics = buildPathMetrics(
-				approach?.path && approach.path.length > 1
-					? approach.path
-					: [closest.location, pickupPlace.location],
-				distFn
-			);
-			tripMetrics = buildPathMetrics(activeRoute.path, distFn);
-
-			// Create or reposition live driver AdvancedMarkerElement
-			if (!activeDriverMarker) {
-				driverArrowEl = createSvgCarElement('#0f172a', closest.name.split(' ')[0]);
-				activeDriverMarker = new libs.marker.AdvancedMarkerElement({
-					map,
-					position: closest.location,
-					title: `${closest.name} (${closest.vehicle})`,
-					zIndex: 50
-				});
-				activeDriverMarker.append(driverArrowEl);
-			} else {
-				const newEl = createSvgCarElement('#0f172a', closest.name.split(' ')[0]);
-				activeDriverMarker.replaceChildren(newEl);
-				driverArrowEl = newEl;
-				activeDriverMarker.position = closest.location;
-				activeDriverMarker.map = map;
-			}
-
-			dispatchPhase = 'approaching';
-			currentSubPhase = 'approach';
-			subPhaseProgress = 0;
-			tripProgressPercent = 0;
-			remainingEtaSeconds = approach?.durationSeconds ?? closest.approachEtaSeconds ?? 240;
-			remainingDistanceMeters =
-				approach?.distanceMeters ?? closest.approachDistanceMeters ?? 1800;
-
-			renderCandidateMarkers();
-			renderPolylines(false);
-
-			if (startAnimationImmediately) {
-				startDriverAnimation();
-			}
-		} catch (err) {
-			errorMessage =
-				err instanceof Error ? err.message : 'Unable to evaluate nearby drivers.';
-			dispatchPhase = 'idle';
-		}
-	}
-
-	function startDriverAnimation() {
-		if (!libs || !activeDriverMarker || !approachMetrics || !tripMetrics) return;
-		if (dispatchPhase === 'arrived') {
-			currentSubPhase = 'approach';
-			subPhaseProgress = 0;
-			tripProgressPercent = 0;
-			dispatchPhase = 'approaching';
-			renderPolylines(false);
-		}
-
-		simulationRunning = true;
-		lastFrameTime = performance.now();
-
-		const step = (now: number) => {
-			if (!simulationRunning || !libs || !activeDriverMarker || !approachMetrics || !tripMetrics) {
-				return;
-			}
-			const dtSeconds = Math.min(0.1, (now - lastFrameTime) / 1000);
-			lastFrameTime = now;
-
-			const headingFn = (a: LatLngLiteral, b: LatLngLiteral) =>
-				libs!.geometry.spherical.computeHeading(a, b);
-
-			// Smoothly traverse approach in ~8s real time, then trip in ~18s real time
-			if (currentSubPhase === 'approach') {
-				subPhaseProgress = Math.min(1, subPhaseProgress + dtSeconds / 8);
-				const { position, heading } = interpolateAlongPath(
-					approachMetrics,
-					subPhaseProgress,
-					headingFn
-				);
-				activeDriverMarker.position = position;
-				const puck = driverArrowEl?.querySelector('.driver-marker-puck') as HTMLElement | null;
-				if (puck) {
-					puck.style.transform = `rotate(${Math.round(heading)}deg)`;
-				}
-
-				const totalApproachEta =
-					approachRoute?.durationSeconds ?? assignedDriver?.approachEtaSeconds ?? 240;
-				const totalApproachDist =
-					approachRoute?.distanceMeters ?? assignedDriver?.approachDistanceMeters ?? 1800;
-
-				remainingEtaSeconds = Math.max(0, Math.round(totalApproachEta * (1 - subPhaseProgress)));
-				remainingDistanceMeters = Math.max(
-					0,
-					Math.round(totalApproachDist * (1 - subPhaseProgress))
-				);
-				tripProgressPercent = Math.round(subPhaseProgress * 25);
-
-				if (subPhaseProgress >= 1) {
-					currentSubPhase = 'trip';
-					subPhaseProgress = 0;
-					dispatchPhase = 'in_trip';
-					approachPolyline?.setMap(null);
-				}
-			} else {
-				subPhaseProgress = Math.min(1, subPhaseProgress + dtSeconds / 18);
-				const { position, heading } = interpolateAlongPath(
-					tripMetrics,
-					subPhaseProgress,
-					headingFn
-				);
-				activeDriverMarker.position = position;
-				const puck = driverArrowEl?.querySelector('.driver-marker-puck') as HTMLElement | null;
-				if (puck) {
-					puck.style.transform = `rotate(${Math.round(heading)}deg)`;
-				}
-
-				const totalTripEta = activeRoute?.durationSeconds ?? 1200;
-				const totalTripDist = activeRoute?.distanceMeters ?? 20000;
-
-				remainingEtaSeconds = Math.max(0, Math.round(totalTripEta * (1 - subPhaseProgress)));
-				remainingDistanceMeters = Math.max(
-					0,
-					Math.round(totalTripDist * (1 - subPhaseProgress))
-				);
-				tripProgressPercent = 25 + Math.round(subPhaseProgress * 75);
-
-				if (subPhaseProgress >= 1) {
-					dispatchPhase = 'arrived';
-					simulationRunning = false;
-					remainingEtaSeconds = 0;
-					remainingDistanceMeters = 0;
-					tripProgressPercent = 100;
-					animFrameId = null;
-					return;
-				}
-			}
-
-			animFrameId = requestAnimationFrame(step);
-		};
-
-		animFrameId = requestAnimationFrame(step);
-	}
-
-	function toggleSimulation() {
-		if (simulationRunning) {
-			stopAnimation();
+			activeDriverMarker.content = root;
 		} else {
-			if (!assignedDriver || dispatchPhase === 'idle') {
-				void evaluateAndDispatchClosestDriver(true);
-			} else {
-				startDriverAnimation();
-			}
+			activeDriverMarker.map = map;
+			activeDriverMarker.position = closest.location;
+		}
+
+		// 4. Prepare decoded legs and begin smooth animation
+		approachLeg = buildDecodedLeg(
+			approach?.encodedPolyline ?? '',
+			approach?.durationSeconds || closest.etaSeconds || 240,
+			closest.location,
+			pickupPlace.location
+		);
+
+		const tripRoute = activeTripRoute;
+		tripLeg = tripRoute
+			? buildDecodedLeg(
+					tripRoute.encodedPolyline,
+					tripRoute.durationSeconds,
+					pickupPlace.location,
+					dropoffPlace.location
+				)
+			: null;
+
+		currentLegProgress = 0;
+		legProgress = 0;
+		if (approachLeg) {
+			dispatchPhase = 'EN_ROUTE_TO_PICKUP';
+			liveEtaSeconds = approachLeg.durationSeconds;
+			liveRemainingMeters = Math.round(approachLeg.totalMeters);
+			const initial = sampleLegAtFraction(approachLeg, 0);
+			positionActiveDriver(initial.position, initial.heading);
+			simulationRunning = true;
+			startAnimationLoop();
+		} else {
+			dispatchPhase = 'IDLE';
+			simulationRunning = false;
 		}
 	}
 
-	async function recomputeTrip(fitViewport = true) {
-		if (!libs || !pickupPlace || !dropoffPlace) return;
-		loadingTrip = true;
+	async function recomputeTrip(andDispatch = true) {
+		if (!pickupPlace || !dropoffPlace) return;
+		isComputingRoutes = true;
 		errorMessage = null;
 
 		try {
-			const result = await computeTripRoutes(
+			renderWaypointMarkers(pickupPlace, dropoffPlace);
+			const { fastest, eco } = await fetchRoutesBetween(
 				pickupPlace.location,
 				dropoffPlace.location,
 				emissionType,
-				libs
+				true
 			);
-			fastestRoute = result.fastest;
-			ecoRoute = result.eco;
 
-			updateEndpointMarkers();
-			renderPolylines(fitViewport);
+			if (!fastest) {
+				errorMessage =
+					'Unable to compute driving routes for the selected locations. Verify Routes API is enabled on your key.';
+				clearPolylines();
+				return;
+			}
 
-			await evaluateAndDispatchClosestDriver(true);
-		} catch (err) {
-			errorMessage =
-				err instanceof Error ? err.message : 'Unable to compute routes for this trip.';
+			fastestRoute = fastest;
+			ecoRoute = eco ?? fastest;
+			renderTripPolylines(fastestRoute, ecoRoute);
+
+			// Update trip leg if active
+			const currentTrip = selectedRouteKey === 'eco' && ecoRoute ? ecoRoute : fastestRoute;
+			tripLeg = currentTrip
+				? buildDecodedLeg(
+						currentTrip.encodedPolyline,
+						currentTrip.durationSeconds,
+						pickupPlace.location,
+						dropoffPlace.location
+					)
+				: null;
+
+			if (andDispatch) {
+				await dispatchClosestDriver();
+			}
 		} finally {
-			loadingTrip = false;
+			isComputingRoutes = false;
 		}
 	}
 
-	function selectRouteKind(kind: RoutePreferenceKind) {
-		selectedRouteKind = kind;
-		renderPolylines(false);
-		if (libs && activeRoute) {
-			const distFn = (a: LatLngLiteral, b: LatLngLiteral) =>
-				libs!.geometry.spherical.computeDistanceBetween(a, b);
-			tripMetrics = buildPathMetrics(activeRoute.path, distFn);
-			if (currentSubPhase === 'trip') {
-				remainingEtaSeconds = Math.max(
+	function selectRouteOption(option: RouteOptionKey) {
+		selectedRouteKey = option;
+		updatePolylineStyles();
+
+		const chosen = option === 'eco' && ecoRoute ? ecoRoute : fastestRoute;
+		if (chosen && pickupPlace && dropoffPlace) {
+			tripLeg = buildDecodedLeg(
+				chosen.encodedPolyline,
+				chosen.durationSeconds,
+				pickupPlace.location,
+				dropoffPlace.location
+			);
+			if (dispatchPhase === 'IN_TRANSIT_TO_DROPOFF' && tripLeg) {
+				liveEtaSeconds = Math.max(
 					0,
-					Math.round(activeRoute.durationSeconds * (1 - subPhaseProgress))
+					Math.round(tripLeg.durationSeconds * (1 - currentLegProgress))
 				);
-				remainingDistanceMeters = Math.max(
+				liveRemainingMeters = Math.max(
 					0,
-					Math.round(activeRoute.distanceMeters * (1 - subPhaseProgress))
+					Math.round(tripLeg.totalMeters * (1 - currentLegProgress))
 				);
 			}
 		}
+	}
+
+	function selectFareTier(tier: FareTierKey) {
+		selectedTier = tier;
+		if (tier === 'green' && ecoRoute) {
+			selectRouteOption('eco');
+		}
+	}
+
+	async function swapLocations() {
+		if (!pickupPlace || !dropoffPlace) return;
+		const prevPickup = pickupPlace;
+		const prevDropoff = dropoffPlace;
+		pickupPlace = prevDropoff;
+		dropoffPlace = prevPickup;
+
+		if (pickupAutocompleteEl) {
+			pickupAutocompleteEl.value = pickupPlace.displayName;
+		}
+		if (dropoffAutocompleteEl) {
+			dropoffAutocompleteEl.value = dropoffPlace.displayName;
+		}
+
+		await recomputeTrip(true);
 	}
 
 	async function handleEmissionChange(event: Event) {
@@ -583,1169 +771,568 @@
 		await recomputeTrip(false);
 	}
 
-	async function handleSwapLocations() {
-		if (!pickupPlace || !dropoffPlace) return;
-		const prevPickup = pickupPlace;
-		pickupPlace = dropoffPlace;
-		dropoffPlace = prevPickup;
-
-		if (pickupAutocomplete) {
-			pickupAutocomplete.value = pickupPlace.formattedAddress || pickupPlace.displayName;
-		}
-		if (dropoffAutocomplete) {
-			dropoffAutocomplete.value = dropoffPlace.formattedAddress || dropoffPlace.displayName;
-		}
-
-		await recomputeTrip(true);
-	}
-
-	function mountAutocompleteWidget(
-		host: HTMLDivElement,
-		placeholder: string,
-		initialValue: string,
-		onSelect: (place: PlaceSelection) => void
-	): PlaceAutocompleteEl | null {
-		if (!libs) return null;
-		const el = new libs.places.PlaceAutocompleteElement({
-			includedRegionCodes: ['us'],
-			locationBias: {
-				center: INITIAL_CENTER,
-				radius: 45000
-			}
-		}) as PlaceAutocompleteEl;
-
-		el.placeholder = placeholder;
-		el.value = initialValue;
-
-		el.addEventListener('gmp-select', async (event: Event) => {
-			const selectEvent = event as unknown as {
-				placePrediction?: google.maps.places.PlacePrediction;
-			};
-			const prediction = selectEvent.placePrediction;
-			if (!prediction) return;
-
-			const place = prediction.toPlace();
-			await place.fetchFields({
-				fields: ['id', 'displayName', 'formattedAddress', 'location']
-			});
-			if (!place.location) return;
-
-			onSelect({
-				id: place.id ?? '',
-				displayName: place.displayName ?? place.formattedAddress ?? initialValue,
-				formattedAddress: place.formattedAddress ?? place.displayName ?? initialValue,
-				location: {
-					lat: place.location.lat(),
-					lng: place.location.lng()
-				}
-			});
-		});
-
-		host.replaceChildren(el);
-		return el;
-	}
-
 	onMount(async () => {
-		if (!apiKey) {
-			errorMessage =
-				'Missing PUBLIC_GOOGLE_MAPS_API_KEY. Copy .env.example to .env and add your Google Maps Platform key (or free Maps Demo Key) to load live Los Angeles maps, Places, and Routes.';
+		const apiKey = (PUBLIC_GOOGLE_MAPS_API_KEY || '').trim();
+		if (!apiKey || apiKey === 'your_google_maps_api_key_here') {
+			apiKeyMissing = true;
+			isInitializing = false;
 			return;
 		}
 
 		try {
-			libs = await loadMapsLibraries(apiKey);
+			setOptions({
+				key: apiKey,
+				v: 'weekly',
+				language: 'en',
+				region: 'US'
+			});
 
-			if (!mapContainer) return;
-			map = new libs.maps.Map(mapContainer, {
-				center: INITIAL_CENTER,
-				zoom: INITIAL_ZOOM,
+			const [coreLib, mapsLib, markerLib, placesLib, routesLib, geometryLib] =
+				await Promise.all([
+					importLibrary('core'),
+					importLibrary('maps'),
+					importLibrary('marker'),
+					importLibrary('places'),
+					importLibrary('routes'),
+					importLibrary('geometry')
+				]);
+
+			LatLngBoundsCtor = coreLib.LatLngBounds;
+			const { Map } = mapsLib;
+			PolylineCtor = mapsLib.Polyline;
+			CircleCtor = mapsLib.Circle;
+			AdvancedMarkerCtor = markerLib.AdvancedMarkerElement;
+			PlaceCtor = placesLib.Place;
+			const { PlaceAutocompleteElement } = placesLib;
+			RouteCtor = routesLib.Route;
+			geometryEncoding = geometryLib.encoding;
+			geometrySpherical = geometryLib.spherical;
+
+			if (!mapEl) return;
+
+			map = new Map(mapEl, {
+				center: LA_CENTER,
+				zoom: LA_INITIAL_ZOOM,
 				mapId: 'DEMO_MAP_ID',
-				internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
 				mapTypeControl: false,
 				streetViewControl: false,
-				fullscreenControl: true
+				fullscreenControl: true,
+				internalUsageAttributionIds: [USAGE_ATTRIBUTION_ID]
 			});
-			mapReady = true;
 
-			if (pickupContainer) {
-				pickupAutocomplete = mountAutocompleteWidget(
-					pickupContainer,
-					'Enter Los Angeles pickup...',
-					DEFAULT_PICKUP_QUERY,
-					(selected) => {
-						pickupPlace = selected;
-						void recomputeTrip(true);
-					}
-				);
+			const laBias = new CircleCtor({
+				center: LA_CENTER,
+				radius: 45000
+			});
+
+			// Mount PlaceAutocompleteElement for Pickup
+			if (pickupContainerEl) {
+				const el = new PlaceAutocompleteElement({
+					locationBias: laBias,
+					requestedLanguage: 'en',
+					requestedRegion: 'us',
+					placeholder: 'Enter Los Angeles pickup location'
+				});
+				el.internalUsageAttributionIds = [USAGE_ATTRIBUTION_ID];
+				el.addEventListener('gmp-select', async (ev) => {
+					const prediction = ev.placePrediction;
+					if (!prediction) return;
+					const place = prediction.toPlace();
+					await place.fetchFields({
+						fields: ['id', 'displayName', 'formattedAddress', 'location', 'viewport']
+					});
+					if (!place.location) return;
+					pickupPlace = {
+						id: place.id ?? '',
+						displayName: place.displayName || place.formattedAddress || 'Pickup',
+						formattedAddress: place.formattedAddress || place.displayName || '',
+						location: { lat: place.location.lat(), lng: place.location.lng() }
+					};
+					await recomputeTrip(true);
+				});
+				pickupContainerEl.replaceChildren(el);
+				pickupAutocompleteEl = el;
 			}
 
-			if (dropoffContainer) {
-				dropoffAutocomplete = mountAutocompleteWidget(
-					dropoffContainer,
-					'Enter destination...',
-					DEFAULT_DROPOFF_QUERY,
-					(selected) => {
-						dropoffPlace = selected;
-						void recomputeTrip(true);
-					}
-				);
+			// Mount PlaceAutocompleteElement for Drop-off
+			if (dropoffContainerEl) {
+				const el = new PlaceAutocompleteElement({
+					locationBias: laBias,
+					requestedLanguage: 'en',
+					requestedRegion: 'us',
+					placeholder: 'Enter Los Angeles drop-off destination'
+				});
+				el.internalUsageAttributionIds = [USAGE_ATTRIBUTION_ID];
+				el.addEventListener('gmp-select', async (ev) => {
+					const prediction = ev.placePrediction;
+					if (!prediction) return;
+					const place = prediction.toPlace();
+					await place.fetchFields({
+						fields: ['id', 'displayName', 'formattedAddress', 'location', 'viewport']
+					});
+					if (!place.location) return;
+					dropoffPlace = {
+						id: place.id ?? '',
+						displayName: place.displayName || place.formattedAddress || 'Drop-off',
+						formattedAddress: place.formattedAddress || place.displayName || '',
+						location: { lat: place.location.lat(), lng: place.location.lng() }
+					};
+					await recomputeTrip(true);
+				});
+				dropoffContainerEl.replaceChildren(el);
+				dropoffAutocompleteEl = el;
 			}
 
-			loadingTrip = true;
-			const [resolvedPickup, resolvedDropoff] = await Promise.all([
-				searchPlaceByText(DEFAULT_PICKUP_QUERY, libs.places),
-				searchPlaceByText(DEFAULT_DROPOFF_QUERY, libs.places)
+			// Pre-seed Los Angeles pickup and drop-off via live Places API (New)
+			const [seedPickup, seedDropoff] = await Promise.all([
+				resolveTextPlace(SEED_PICKUP_QUERY),
+				resolveTextPlace(SEED_DROPOFF_QUERY)
 			]);
 
-			if (resolvedPickup && resolvedDropoff) {
-				pickupPlace = resolvedPickup;
-				dropoffPlace = resolvedDropoff;
-				if (pickupAutocomplete) {
-					pickupAutocomplete.value =
-						resolvedPickup.formattedAddress || resolvedPickup.displayName;
-				}
-				if (dropoffAutocomplete) {
-					dropoffAutocomplete.value =
-						resolvedDropoff.formattedAddress || resolvedDropoff.displayName;
-				}
+			if (seedPickup && seedDropoff) {
+				pickupPlace = seedPickup;
+				dropoffPlace = seedDropoff;
+				if (pickupAutocompleteEl) pickupAutocompleteEl.value = seedPickup.displayName;
+				if (dropoffAutocompleteEl) dropoffAutocompleteEl.value = seedDropoff.displayName;
 				await recomputeTrip(true);
 			} else {
-				errorMessage = 'Could not resolve pre-seeded Los Angeles pickup/drop-off places.';
+				errorMessage =
+					'Could not resolve initial Los Angeles locations via Places API (New). Verify Places API (New) is enabled on your key.';
 			}
 		} catch (err) {
 			errorMessage =
-				err instanceof Error ? err.message : 'Failed to initialize Google Maps Platform.';
+				err instanceof Error
+					? `Google Maps failed to initialize: ${err.message}`
+					: 'Google Maps failed to initialize.';
 		} finally {
-			loadingTrip = false;
+			isInitializing = false;
 		}
 	});
 
 	onDestroy(() => {
 		stopAnimation();
-		clearRouteOverlays();
-		clearCandidateMarkers();
+		clearPolylines();
 		if (pickupMarker) pickupMarker.map = null;
 		if (dropoffMarker) dropoffMarker.map = null;
 		if (activeDriverMarker) activeDriverMarker.map = null;
+		candidateMarkers.forEach((m) => {
+			m.map = null;
+		});
 	});
 </script>
 
 <div class="app-shell">
-	<header class="top-header">
-		<div class="brand-group">
-			<div class="brand-badge" aria-hidden="true">LA</div>
+	<header class="app-header">
+		<div class="brand">
+			<div class="brand-mark" aria-hidden="true">
+				<svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+					<path
+						d="M5 12l2-5.5A2 2 0 0 1 8.9 5h6.2a2 2 0 0 1 1.9 1.5L19 12m-14 0v6a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-6m-14 0h14"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>
+				</svg>
+			</div>
 			<div>
-				<h1 class="brand-title">LA RideFlow</h1>
-				<p class="brand-subtitle">Eco Dispatch &amp; Live Fare Estimator</p>
+				<div class="brand-title">LA RideFlow</div>
+				<div class="brand-subtitle">Los Angeles Dispatch &amp; Eco Routing</div>
 			</div>
 		</div>
 
-		<div class="header-trip-summary">
-			{#if pickupPlace && dropoffPlace}
-				<span class="trip-chip">
-					<strong>{pickupPlace.displayName}</strong>
-					<span aria-hidden="true">→</span>
-					<strong>{dropoffPlace.displayName}</strong>
-				</span>
-			{:else}
-				<span class="trip-chip">Los Angeles Metro • Union Station → Santa Monica Pier</span>
-			{/if}
-		</div>
+		{#if pickupPlace && dropoffPlace}
+			<div class="header-trip-pill" title="{pickupPlace.displayName} → {dropoffPlace.displayName}">
+				<strong>{pickupPlace.displayName}</strong>
+				<span>→</span>
+				<strong>{dropoffPlace.displayName}</strong>
+			</div>
+		{/if}
 
-		<div class="status-pill" data-phase={dispatchPhase}>
-			<span class="status-dot"></span>
-			<span>{headerStatusLabel}</span>
+		<div
+			class={[
+				'header-status-badge',
+				(dispatchPhase === 'EN_ROUTE_TO_PICKUP' || dispatchPhase === 'IN_TRANSIT_TO_DROPOFF') &&
+					'active',
+				(dispatchPhase === 'IDLE' ||
+					dispatchPhase === 'DISPATCHING' ||
+					dispatchPhase === 'ARRIVED_AT_PICKUP' ||
+					dispatchPhase === 'COMPLETED') &&
+					'pending',
+				apiKeyMissing && 'warning'
+			]}
+		>
+			<span
+				class={[
+					'status-dot',
+					simulationRunning &&
+						(dispatchPhase === 'EN_ROUTE_TO_PICKUP' ||
+							dispatchPhase === 'IN_TRANSIT_TO_DROPOFF') &&
+						'pulse'
+				]}
+			></span>
+			<span>{apiKeyMissing ? 'API Key Required' : dispatchStatusLabel}</span>
 		</div>
 	</header>
 
-	<div class="workspace-grid">
-		<aside class="sidebar">
-			{#if errorMessage}
-				<div class="alert-banner" role="alert">
-					<p>{errorMessage}</p>
+	<main class="workspace">
+		<aside class="sidebar" aria-label="Rideshare booking and dispatch controls">
+			{#if apiKeyMissing}
+				<div class="notice-banner" role="alert">
+					<strong>Missing <code>PUBLIC_GOOGLE_MAPS_API_KEY</code>.</strong> Copy
+					<code>.env.example</code> to <code>.env</code> and add a free
+					<a
+						href="https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						Maps Demo Key
+					</a>
+					to load live Los Angeles places, routes, and driver tracking.
 				</div>
 			{/if}
 
-			<!-- Section 1: Trip Planner -->
-			<section class="panel-card">
+			{#if errorMessage}
+				<div class="notice-banner error" role="alert">
+					{errorMessage}
+				</div>
+			{/if}
+
+			<!-- 1. Trip Planner -->
+			<section class="panel-card" aria-labelledby="trip-planner-heading">
 				<div class="panel-header">
-					<h2>Trip Planner</h2>
-					<button
-						type="button"
-						class="swap-btn"
-						data-testid="swap-locations-btn"
-						onclick={handleSwapLocations}
-						disabled={!pickupPlace || !dropoffPlace || loadingTrip}
-						title="Swap pickup and drop-off"
-					>
-						⇅ Swap
-					</button>
+					<h2 id="trip-planner-heading" class="panel-title">Trip Planner</h2>
+					<span class="panel-meta">Places API (New)</span>
 				</div>
 
-				<div class="field-group">
-					<label class="field-label" for="pickup-host">
-						<span class="pin-dot pickup"></span>
-						Pickup Location
-					</label>
-					<div
-						id="pickup-host"
-						class="autocomplete-host"
-						data-testid="pickup-autocomplete"
-						bind:this={pickupContainer}
-					></div>
-				</div>
+				<div class="trip-inputs">
+					<div class="input-row">
+						<div class="input-label-row">
+							<span class="dot-label">
+								<span class="pin-dot pickup"></span>
+								Pickup Location
+							</span>
+						</div>
+						<div
+							class="autocomplete-shell"
+							data-testid="pickup-autocomplete"
+							bind:this={pickupContainerEl}
+						></div>
+						{#if pickupPlace}
+							<div class="resolved-subtext" title={pickupPlace.formattedAddress}>
+								{pickupPlace.formattedAddress}
+							</div>
+						{/if}
+					</div>
 
-				<div class="field-group">
-					<label class="field-label" for="dropoff-host">
-						<span class="pin-dot dropoff"></span>
-						Drop-off Destination
-					</label>
-					<div
-						id="dropoff-host"
-						class="autocomplete-host"
-						data-testid="dropoff-autocomplete"
-						bind:this={dropoffContainer}
-					></div>
+					<div class="swap-row">
+						<button
+							type="button"
+							class="btn-secondary"
+							data-testid="swap-locations-btn"
+							onclick={swapLocations}
+							disabled={!pickupPlace || !dropoffPlace || isComputingRoutes}
+						>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+								<path
+									d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/>
+							</svg>
+							Swap Pickup &amp; Drop-off
+						</button>
+						{#if isComputingRoutes || isInitializing}
+							<span class="panel-meta">Updating…</span>
+						{/if}
+					</div>
+
+					<div class="input-row">
+						<div class="input-label-row">
+							<span class="dot-label">
+								<span class="pin-dot dropoff"></span>
+								Drop-off Destination
+							</span>
+						</div>
+						<div
+							class="autocomplete-shell"
+							data-testid="dropoff-autocomplete"
+							bind:this={dropoffContainerEl}
+						></div>
+						{#if dropoffPlace}
+							<div class="resolved-subtext" title={dropoffPlace.formattedAddress}>
+								{dropoffPlace.formattedAddress}
+							</div>
+						{/if}
+					</div>
 				</div>
 			</section>
 
-			<!-- Section 2: Fastest vs Eco-Friendly Route Comparison -->
-			<section class="panel-card">
+			<!-- 2. Route Comparison & Eco Savings -->
+			<section class="panel-card" aria-labelledby="route-comparison-heading">
 				<div class="panel-header">
-					<h2>Route Comparison</h2>
-					<label class="emission-picker">
-						<span class="sr-only">Vehicle emission type</span>
-						<select
-							data-testid="emission-type-select"
-							value={emissionType}
-							onchange={handleEmissionChange}
-							disabled={loadingTrip}
-						>
-							<option value="HYBRID">Hybrid</option>
-							<option value="ELECTRIC">Electric (EV)</option>
-							<option value="GASOLINE">Gasoline</option>
-						</select>
-					</label>
+					<h2 id="route-comparison-heading" class="panel-title">Route Comparison</h2>
+					<span class="panel-meta">Routes API v2</span>
+				</div>
+
+				<div class="emission-row">
+					<label for="emission-select" class="emission-label">Vehicle Powertrain</label>
+					<select
+						id="emission-select"
+						class="emission-select"
+						data-testid="emission-type-select"
+						value={emissionType}
+						onchange={handleEmissionChange}
+						disabled={isComputingRoutes}
+					>
+						<option value="GASOLINE">Gasoline</option>
+						<option value="HYBRID">Hybrid</option>
+						<option value="ELECTRIC">Electric (EV)</option>
+					</select>
 				</div>
 
 				<div class="route-cards">
 					<button
 						type="button"
-						class="route-card"
-						class:selected={selectedRouteKind === 'fastest'}
+						class={['route-card', selectedRouteKey === 'fastest' && 'selected-fastest']}
 						data-testid="route-option-fastest"
-						onclick={() => selectRouteKind('fastest')}
+						onclick={() => selectRouteOption('fastest')}
+						disabled={!fastestRoute}
 					>
-						<div class="route-card-top">
-							<span class="route-badge fastest">Fastest</span>
-							<span class="route-eta">
-								{fastestRoute ? fastestRoute.localizedDuration : loadingTrip ? 'Computing...' : '—'}
-							</span>
-						</div>
-						<div class="route-card-meta">
-							<span>{fastestRoute ? fastestRoute.localizedDistance : 'Traffic-aware'}</span>
+						<span class="route-badge fastest">Fastest Traffic</span>
+						<span class="route-duration">
+							{fastestRoute ? formatDuration(fastestRoute.durationSeconds) : '—'}
+						</span>
+						<span class="route-metrics">
+							{fastestRoute ? formatDistanceMiles(fastestRoute.distanceMeters) : '0.0 mi'}
 							{#if fastestRoute && fastestRoute.fuelConsumptionMicroliters > 0}
-								<span>
-									{(fastestRoute.fuelConsumptionMicroliters / 1_000_000).toFixed(2)} L eq.
-								</span>
+								• {(fastestRoute.fuelConsumptionMicroliters / 1_000_000).toFixed(2)} L eq
 							{/if}
-						</div>
+						</span>
 					</button>
 
 					<button
 						type="button"
-						class="route-card eco"
-						class:selected={selectedRouteKind === 'eco'}
+						class={['route-card', selectedRouteKey === 'eco' && 'selected-eco']}
 						data-testid="route-option-eco"
-						onclick={() => selectRouteKind('eco')}
+						onclick={() => selectRouteOption('eco')}
+						disabled={!ecoRoute}
 					>
-						<div class="route-card-top">
-							<span class="route-badge eco">Eco-Friendly</span>
-							<span class="route-eta">
-								{ecoRoute ? ecoRoute.localizedDuration : loadingTrip ? 'Computing...' : '—'}
-							</span>
-						</div>
-						<div class="route-card-meta">
-							<span>{ecoRoute ? ecoRoute.localizedDistance : 'Fuel-efficient'}</span>
+						<span class="route-badge eco">Eco-Friendly</span>
+						<span class="route-duration">
+							{ecoRoute ? formatDuration(ecoRoute.durationSeconds) : '—'}
+						</span>
+						<span class="route-metrics">
+							{ecoRoute ? formatDistanceMiles(ecoRoute.distanceMeters) : '0.0 mi'}
 							{#if ecoRoute && ecoRoute.fuelConsumptionMicroliters > 0}
-								<span>
-									{(ecoRoute.fuelConsumptionMicroliters / 1_000_000).toFixed(2)} L eq.
-								</span>
+								• {(ecoRoute.fuelConsumptionMicroliters / 1_000_000).toFixed(2)} L eq
 							{/if}
-						</div>
+						</span>
 					</button>
 				</div>
 
 				<div class="eco-banner" data-testid="eco-savings-banner">
-					{#if fastestRoute && ecoRoute}
-						{#if ecoSavings.fuelSavedLiters > 0.01}
-							<div class="eco-banner-title">
-								Eco route saves {ecoSavings.fuelSavedPercent.toFixed(1)}% fuel ({ecoSavings.fuelSavedLiters.toFixed(2)} L)
-							</div>
-							<div class="eco-banner-sub">
-								~{ecoSavings.co2SavedKg.toFixed(2)} kg CO₂ &amp; {ecoSavings.energySavedKwh.toFixed(1)} kWh saved
-								{#if ecoSavings.timeDeltaSeconds > 30}
-									• +{Math.round(ecoSavings.timeDeltaSeconds / 60)} min vs. fastest
-								{:else}
-									• Same arrival window
-								{/if}
-							</div>
+					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink:0;margin-top:1px;">
+						<path
+							d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10ZM2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"
+							stroke="#059669"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						/>
+					</svg>
+					<div>
+						{#if !fastestRoute}
+							<span>Computing live fuel &amp; energy consumption…</span>
+						{:else if ecoMetrics.hasFuelData && ecoMetrics.savedLiters > 0.01}
+							{#if emissionType === 'ELECTRIC'}
+								<strong>Eco route saves {ecoMetrics.savedKwhEq.toFixed(2)} kWh</strong>
+								({ecoMetrics.savedPercent.toFixed(1)}% less energy, ~{ecoMetrics.co2SavedKg.toFixed(2)} kg CO₂ avoided) vs. fastest route.
+							{:else}
+								<strong>Eco route saves {ecoMetrics.savedLiters.toFixed(2)} L</strong>
+								({ecoMetrics.savedGallons.toFixed(2)} gal, {ecoMetrics.savedPercent.toFixed(1)}% fuel, ~{ecoMetrics.co2SavedKg.toFixed(2)} kg CO₂) vs. fastest route.
+							{/if}
+						{:else if ecoMetrics.hasFuelData}
+							<strong>Optimal eco path matched:</strong> Fastest route is already the lowest-consumption route (~{ecoMetrics.ecoLiters.toFixed(2)} L eq).
 						{:else}
-							<div class="eco-banner-title">
-								Optimal route is already the most fuel-efficient ({emissionType.toLowerCase()})
-							</div>
-							<div class="eco-banner-sub">
-								Est. consumption: {((ecoRoute.fuelConsumptionMicroliters || 0) / 1_000_000).toFixed(2)} L gasoline eq.
-							</div>
+							<strong>Eco comparison active:</strong> Select either route to compare live travel time and transparent fares.
 						{/if}
-					{:else}
-						<div class="eco-banner-title">Eco-Friendly Routing &amp; Fuel Insights</div>
-						<div class="eco-banner-sub">
-							Comparing TRAFFIC_AWARE_OPTIMAL vs. FUEL_EFFICIENT routes
-						</div>
-					{/if}
+					</div>
 				</div>
 			</section>
 
-			<!-- Section 3: Transparent Fare Estimator -->
-			<section class="panel-card">
+			<!-- 3. Transparent Fare Estimator -->
+			<section class="panel-card" aria-labelledby="fare-estimator-heading">
 				<div class="panel-header">
-					<h2>Fare Estimator</h2>
-					{#if activeRoute}
-						<span class="meta-pill">
-							{formatDistanceMiles(activeRoute.distanceMeters)} • {formatDuration(activeRoute.durationSeconds)}
-						</span>
-					{/if}
+					<h2 id="fare-estimator-heading" class="panel-title">Fare Estimator</h2>
+					<span class="panel-meta">
+						{activeTripRoute ? `${formatDistanceMiles(activeTripRoute.distanceMeters)} • ${formatDuration(activeTripRoute.durationSeconds)}` : 'Awaiting route'}
+					</span>
 				</div>
 
 				<div class="fare-list">
-					{#each fareEstimates as fare (fare.tier)}
+					{#each fareEstimates as tier (tier.key)}
 						<button
 							type="button"
-							class="fare-card"
-							class:selected={selectedTier === fare.tier}
-							class:is-green={fare.tier === 'green'}
-							data-testid={`fare-tier-${fare.tier}`}
-							onclick={() => (selectedTier = fare.tier)}
+							class={[
+								'fare-card',
+								selectedTier === tier.key && 'selected',
+								tier.key === 'green' && 'green-tier'
+							]}
+							data-testid={`fare-tier-${tier.key}`}
+							onclick={() => selectFareTier(tier.key)}
 						>
-							<div class="fare-main">
-								<div>
-									<div class="fare-title-row">
-										<strong>{fare.name}</strong>
-										<span class="fare-eta-tag">{fare.etaMinutes} min away</span>
-									</div>
-									<div class="fare-sub">{fare.vehicleExample}</div>
+							<div class="fare-top">
+								<div class="fare-name-wrap">
+									<span class="fare-name">{tier.name}</span>
+									<span class={['fare-tag', tier.key === 'green' && 'green']}>{tier.badge}</span>
 								</div>
-								<div class="fare-price">
-									{fare.totalFare > 0 ? `$${fare.totalFare.toFixed(2)}` : '—'}
-								</div>
+								<span class="fare-price">${tier.totalFare.toFixed(2)}</span>
 							</div>
-
 							<div class="fare-breakdown">
-								<span>Base ${fare.baseFare.toFixed(2)}</span>
-								<span>Dist ${fare.distanceFare.toFixed(2)}</span>
-								<span>Time ${fare.timeFare.toFixed(2)}</span>
-								<span>Fee ${fare.bookingFee.toFixed(2)}</span>
+								<span>{tier.subtitle}</span>
+								<span>
+									Base ${tier.baseFare.toFixed(2)} + Dist ${tier.distanceFare.toFixed(2)} + Time ${tier.timeFare.toFixed(2)}
+								</span>
 							</div>
-
-							{#if fare.ecoSavingsLabel}
-								<div class="fare-eco-note">{fare.ecoSavingsLabel}</div>
-							{/if}
 						</button>
 					{/each}
 				</div>
 			</section>
 
-			<!-- Section 4: Live Driver Dispatch & ETA Tracker -->
-			<section class="panel-card">
+			<!-- 4. Live Driver Dispatch & ETA -->
+			<section class="panel-card" aria-labelledby="driver-dispatch-heading">
 				<div class="panel-header">
-					<h2>Live Driver Dispatch</h2>
-					{#if assignedDriver}
-						<span class="rating-pill">★ {assignedDriver.rating}</span>
-					{/if}
+					<h2 id="driver-dispatch-heading" class="panel-title">Live Driver Dispatch</h2>
+					<span class="panel-meta">Route Matrix + Geometry</span>
 				</div>
 
-				<div class="driver-status-box" data-testid="driver-live-eta">
-					{#if assignedDriver}
-						<div class="driver-identity">
+				<div class="driver-box">
+					{#if dispatchedDriver}
+						<div class="driver-top">
 							<div>
-								<div class="driver-name">{assignedDriver.name}</div>
+								<div class="driver-name">{dispatchedDriver.name}</div>
 								<div class="driver-vehicle">
-									{assignedDriver.vehicle} • {assignedDriver.plate} ({assignedDriver.neighborhood})
+									{dispatchedDriver.vehicle} • {dispatchedDriver.plate}
 								</div>
 							</div>
-							<div class="driver-eta-metric">
-								<span class="eta-value">
-									{dispatchPhase === 'arrived' ? 'Arrived' : formatDuration(remainingEtaSeconds)}
-								</span>
-								<span class="eta-dist">
-									{dispatchPhase === 'arrived'
-										? '0.0 mi'
-										: formatDistanceMiles(remainingDistanceMeters)}
-								</span>
-							</div>
-						</div>
-
-						<div class="progress-track" aria-label="Trip progress">
-							<div class="progress-fill" style={`width: ${tripProgressPercent}%`}></div>
-						</div>
-						<div class="progress-caption">
-							<span>
-								{#if dispatchPhase === 'approaching'}
-									Heading to pickup
-								{:else if dispatchPhase === 'in_trip'}
-									En route to drop-off ({selectedRouteKind === 'eco' ? 'Eco' : 'Fastest'})
-								{:else if dispatchPhase === 'arrived'}
-									Trip completed
-								{:else}
-									Driver matched via Route Matrix
-								{/if}
-							</span>
-							<span>{tripProgressPercent}%</span>
+							<span class="driver-rating">★ {dispatchedDriver.rating.toFixed(2)}</span>
 						</div>
 					{:else}
-						<div class="driver-placeholder">
-							{loadingTrip
-								? 'Evaluating nearby LA candidate drivers via Route Matrix...'
-								: 'Select pickup & drop-off to dispatch the closest driver.'}
-						</div>
+						<div class="driver-vehicle">Evaluating {candidateDrivers.length} nearby Los Angeles drivers…</div>
 					{/if}
-				</div>
 
-				<div class="dispatch-actions">
-					<button
-						type="button"
-						class="primary-btn"
-						data-testid="dispatch-driver-btn"
-						onclick={() => evaluateAndDispatchClosestDriver(true)}
-						disabled={!pickupPlace || !activeRoute || loadingTrip}
-					>
-						{dispatchPhase === 'idle' ? 'Dispatch Closest Driver' : 'Re-Dispatch Driver'}
-					</button>
-					<button
-						type="button"
-						class="secondary-btn"
-						data-testid="toggle-simulation-btn"
-						onclick={toggleSimulation}
-						disabled={!pickupPlace || !activeRoute || loadingTrip}
-					>
-						{simulationRunning ? 'Pause' : dispatchPhase === 'arrived' ? 'Replay' : 'Resume'}
-					</button>
+					<div class="eta-strip" data-testid="driver-live-eta">
+						<div>
+							<div
+								class={[
+									'eta-phase',
+									(dispatchPhase === 'IN_TRANSIT_TO_DROPOFF' || dispatchPhase === 'COMPLETED') &&
+										'eco'
+								]}
+							>
+								{dispatchStatusLabel}
+							</div>
+							<div class="eta-sub">
+								{#if dispatchPhase === 'EN_ROUTE_TO_PICKUP'}
+									{formatDistanceMiles(liveRemainingMeters)} to pickup
+								{:else if dispatchPhase === 'ARRIVED_AT_PICKUP'}
+									Boarding passenger at {pickupPlace?.displayName ?? 'pickup'}
+								{:else if dispatchPhase === 'IN_TRANSIT_TO_DROPOFF'}
+									{formatDistanceMiles(liveRemainingMeters)} to {dropoffPlace?.displayName ?? 'drop-off'}
+								{:else if dispatchPhase === 'COMPLETED'}
+									Trip completed safely in Los Angeles
+								{:else}
+									Closest driver ready via Route Matrix
+								{/if}
+							</div>
+						</div>
+						<div class="eta-countdown">
+							{#if dispatchPhase === 'COMPLETED'}
+								Arrived
+							{:else if dispatchPhase === 'ARRIVED_AT_PICKUP'}
+								0 min
+							{:else if liveEtaSeconds > 0}
+								{formatDuration(liveEtaSeconds)}
+							{:else}
+								—
+							{/if}
+						</div>
+					</div>
+
+					<div class="progress-track" aria-hidden="true">
+						<div class="progress-fill" style="width: {Math.round(legProgress * 100)}%"></div>
+					</div>
+
+					<div class="dispatch-actions">
+						<button
+							type="button"
+							class="btn-primary"
+							data-testid="dispatch-driver-btn"
+							onclick={() => dispatchClosestDriver()}
+							disabled={!pickupPlace || !dropoffPlace || isComputingRoutes}
+						>
+							{dispatchPhase === 'IDLE' ? 'Dispatch Closest Driver' : 'Re-dispatch Closest Driver'}
+						</button>
+
+						<button
+							type="button"
+							class="btn-secondary"
+							data-testid="toggle-simulation-btn"
+							onclick={toggleSimulation}
+							disabled={!dispatchedDriver}
+						>
+							{#if dispatchPhase === 'COMPLETED'}
+								Replay
+							{:else if simulationRunning}
+								Pause
+							{:else}
+								Resume
+							{/if}
+						</button>
+					</div>
 				</div>
 			</section>
 		</aside>
 
-		<main class="map-stage">
-			<div
-				class="map-canvas"
-				data-testid="rideshare-map"
-				bind:this={mapContainer}
-			>
-				{#if !mapReady && !apiKey}
-					<div class="map-empty-state">
-						<h3>Google Map Canvas Ready</h3>
-						<p>
-							Add <code>PUBLIC_GOOGLE_MAPS_API_KEY</code> to <code>.env</code> to render the
-							live Los Angeles vector map, Routes API comparison, and animated driver marker.
-						</p>
-					</div>
-				{/if}
-			</div>
+		<section class="map-pane" aria-label="Interactive Los Angeles rideshare map">
+			<div class="map-canvas" data-testid="rideshare-map" bind:this={mapEl}></div>
+
+			{#if apiKeyMissing}
+				<div class="notice-banner map-overlay-notice">
+					Interactive Google Map waiting for <code>PUBLIC_GOOGLE_MAPS_API_KEY</code> in
+					<code>.env</code>.
+				</div>
+			{/if}
 
 			<div class="map-legend" data-testid="map-route-legend">
-				<div class="legend-item">
+				<span class="legend-item">
 					<span class="legend-line fastest"></span>
-					<span>Fastest Route</span>
-				</div>
-				<div class="legend-item">
+					Fastest Route
+				</span>
+				<span class="legend-item">
 					<span class="legend-line eco"></span>
-					<span>Eco-Friendly Route</span>
-				</div>
-				<div class="legend-item">
-					<span class="legend-dot pickup"></span>
-					<span>Pickup (P)</span>
-				</div>
-				<div class="legend-item">
-					<span class="legend-dot dropoff"></span>
-					<span>Drop-off (D)</span>
-				</div>
-				<div class="legend-item">
-					<span class="legend-dot driver"></span>
-					<span>Live Driver</span>
-				</div>
+					Eco Route
+				</span>
+				<span class="legend-item">
+					<span class="legend-line approach"></span>
+					Driver Approach
+				</span>
+				<span class="legend-item">
+					<span class="legend-badge pickup">P</span>
+					Pickup
+				</span>
+				<span class="legend-item">
+					<span class="legend-badge dropoff">D</span>
+					Drop-off
+				</span>
+				<span class="legend-item">
+					<span class="legend-badge driver">▲</span>
+					Live Driver
+				</span>
 			</div>
-		</main>
-	</div>
+		</section>
+	</main>
 </div>
-
-<style>
-	.app-shell {
-		display: flex;
-		flex-direction: column;
-		min-height: 100vh;
-		background: var(--bg-app);
-	}
-
-	.top-header {
-		height: 56px;
-		padding: 0 20px;
-		background: var(--bg-surface);
-		border-bottom: 1px solid var(--border-subtle);
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
-		flex-shrink: 0;
-		z-index: 20;
-	}
-
-	.brand-group {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-
-	.brand-badge {
-		width: 34px;
-		height: 34px;
-		border-radius: 10px;
-		background: linear-gradient(135deg, #1a73e8, #0f9d58);
-		color: #ffffff;
-		font-weight: 700;
-		font-size: 13px;
-		display: grid;
-		place-items: center;
-		letter-spacing: 0.03em;
-	}
-
-	.brand-title {
-		margin: 0;
-		font-size: 15px;
-		font-weight: 700;
-		line-height: 1.2;
-	}
-
-	.brand-subtitle {
-		margin: 0;
-		font-size: 11px;
-		color: var(--text-muted);
-	}
-
-	.header-trip-summary {
-		display: none;
-	}
-
-	@media (min-width: 1024px) {
-		.header-trip-summary {
-			display: flex;
-			align-items: center;
-		}
-	}
-
-	.trip-chip {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		padding: 5px 12px;
-		border-radius: 999px;
-		background: var(--bg-muted);
-		border: 1px solid var(--border-subtle);
-		font-size: 12px;
-		color: var(--text-secondary);
-	}
-
-	.status-pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 7px;
-		padding: 6px 12px;
-		border-radius: 999px;
-		font-size: 12px;
-		font-weight: 600;
-		background: var(--brand-blue-soft);
-		color: var(--brand-blue-dark);
-		white-space: nowrap;
-	}
-
-	.status-pill[data-phase='in_trip'],
-	.status-pill[data-phase='arrived'] {
-		background: var(--eco-green-soft);
-		color: var(--eco-green-dark);
-	}
-
-	.status-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: currentColor;
-	}
-
-	.workspace-grid {
-		display: flex;
-		flex: 1;
-		min-height: calc(100vh - 56px);
-	}
-
-	.sidebar {
-		width: 400px;
-		max-width: 100%;
-		background: var(--bg-app);
-		border-right: 1px solid var(--border-subtle);
-		padding: 14px;
-		overflow-y: auto;
-		max-height: calc(100vh - 56px);
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-		flex-shrink: 0;
-	}
-
-	.alert-banner {
-		background: var(--amber-soft);
-		border: 1px solid #fcd34d;
-		color: #92400e;
-		border-radius: 10px;
-		padding: 10px 12px;
-		font-size: 12px;
-		line-height: 1.45;
-	}
-
-	.alert-banner p {
-		margin: 0;
-	}
-
-	.panel-card {
-		background: var(--bg-surface);
-		border: 1px solid var(--border-subtle);
-		border-radius: 14px;
-		padding: 14px;
-		box-shadow: var(--shadow-sm);
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.panel-header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-	}
-
-	.panel-header h2 {
-		margin: 0;
-		font-size: 14px;
-		font-weight: 700;
-		color: var(--text-primary);
-	}
-
-	.swap-btn {
-		border: 1px solid var(--border-strong);
-		background: var(--bg-surface);
-		color: var(--text-secondary);
-		border-radius: 8px;
-		padding: 4px 10px;
-		font-size: 12px;
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.swap-btn:hover:not(:disabled) {
-		background: var(--bg-muted);
-		color: var(--text-primary);
-	}
-
-	.swap-btn:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	.field-group {
-		display: flex;
-		flex-direction: column;
-		gap: 5px;
-	}
-
-	.field-label {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 11px;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		color: var(--text-muted);
-	}
-
-	.pin-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-	}
-
-	.pin-dot.pickup {
-		background: #1a73e8;
-	}
-
-	.pin-dot.dropoff {
-		background: #d93025;
-	}
-
-	.autocomplete-host {
-		min-height: 40px;
-	}
-
-	.emission-picker select {
-		border: 1px solid var(--border-strong);
-		border-radius: 8px;
-		padding: 4px 8px;
-		font-size: 12px;
-		font-weight: 600;
-		background: var(--bg-surface);
-		color: var(--text-primary);
-		cursor: pointer;
-	}
-
-	.route-cards {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 8px;
-	}
-
-	.route-card {
-		border: 1.5px solid var(--border-subtle);
-		background: var(--bg-surface);
-		border-radius: 10px;
-		padding: 10px;
-		text-align: left;
-		cursor: pointer;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		transition: border-color 0.15s ease, background-color 0.15s ease;
-	}
-
-	.route-card.selected {
-		border-color: var(--brand-blue);
-		background: var(--brand-blue-soft);
-	}
-
-	.route-card.eco.selected {
-		border-color: var(--eco-green);
-		background: var(--eco-green-soft);
-	}
-
-	.route-card-top {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.route-badge {
-		display: inline-block;
-		align-self: flex-start;
-		font-size: 10px;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		padding: 2px 6px;
-		border-radius: 6px;
-	}
-
-	.route-badge.fastest {
-		background: #dbeafe;
-		color: #1e40af;
-	}
-
-	.route-badge.eco {
-		background: #dcfce7;
-		color: #166534;
-	}
-
-	.route-eta {
-		font-size: 16px;
-		font-weight: 700;
-		color: var(--text-primary);
-	}
-
-	.route-card-meta {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		font-size: 11px;
-		color: var(--text-secondary);
-	}
-
-	.eco-banner {
-		background: var(--eco-green-soft);
-		border: 1px solid #b7e1cd;
-		border-radius: 10px;
-		padding: 9px 11px;
-		color: var(--eco-green-dark);
-	}
-
-	.eco-banner-title {
-		font-size: 12px;
-		font-weight: 700;
-	}
-
-	.eco-banner-sub {
-		font-size: 11px;
-		margin-top: 2px;
-		opacity: 0.9;
-	}
-
-	.meta-pill,
-	.rating-pill {
-		font-size: 11px;
-		font-weight: 600;
-		padding: 3px 8px;
-		border-radius: 999px;
-		background: var(--bg-muted);
-		color: var(--text-secondary);
-	}
-
-	.fare-list {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.fare-card {
-		border: 1.5px solid var(--border-subtle);
-		background: var(--bg-surface);
-		border-radius: 10px;
-		padding: 10px 12px;
-		text-align: left;
-		cursor: pointer;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-
-	.fare-card.selected {
-		border-color: var(--brand-blue);
-		background: #f8fbff;
-	}
-
-	.fare-card.is-green.selected {
-		border-color: var(--eco-green);
-		background: #f4fbf7;
-	}
-
-	.fare-main {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-	}
-
-	.fare-title-row {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 13px;
-	}
-
-	.fare-eta-tag {
-		font-size: 11px;
-		color: var(--text-muted);
-	}
-
-	.fare-sub {
-		font-size: 11px;
-		color: var(--text-secondary);
-		margin-top: 1px;
-	}
-
-	.fare-price {
-		font-size: 16px;
-		font-weight: 700;
-		color: var(--text-primary);
-	}
-
-	.fare-breakdown {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-		font-size: 11px;
-		color: var(--text-muted);
-	}
-
-	.fare-eco-note {
-		font-size: 11px;
-		font-weight: 600;
-		color: var(--eco-green-dark);
-	}
-
-	.driver-status-box {
-		background: var(--bg-muted);
-		border-radius: 10px;
-		padding: 10px 12px;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.driver-identity {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.driver-name {
-		font-size: 13px;
-		font-weight: 700;
-	}
-
-	.driver-vehicle {
-		font-size: 11px;
-		color: var(--text-secondary);
-	}
-
-	.driver-eta-metric {
-		text-align: right;
-	}
-
-	.eta-value {
-		display: block;
-		font-size: 14px;
-		font-weight: 700;
-		color: var(--brand-blue-dark);
-	}
-
-	.eta-dist {
-		font-size: 11px;
-		color: var(--text-muted);
-	}
-
-	.progress-track {
-		height: 6px;
-		border-radius: 999px;
-		background: #cbd5e1;
-		overflow: hidden;
-	}
-
-	.progress-fill {
-		height: 100%;
-		border-radius: 999px;
-		background: linear-gradient(90deg, #1a73e8, #0f9d58);
-		transition: width 0.25s linear;
-	}
-
-	.progress-caption {
-		display: flex;
-		justify-content: space-between;
-		font-size: 11px;
-		color: var(--text-secondary);
-	}
-
-	.driver-placeholder {
-		font-size: 12px;
-		color: var(--text-secondary);
-	}
-
-	.dispatch-actions {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: 8px;
-	}
-
-	.primary-btn {
-		border: none;
-		border-radius: 10px;
-		padding: 10px 14px;
-		font-size: 13px;
-		font-weight: 600;
-		background: var(--brand-blue);
-		color: #ffffff;
-		cursor: pointer;
-	}
-
-	.primary-btn:hover:not(:disabled) {
-		background: var(--brand-blue-dark);
-	}
-
-	.secondary-btn {
-		border: 1px solid var(--border-strong);
-		border-radius: 10px;
-		padding: 10px 14px;
-		font-size: 13px;
-		font-weight: 600;
-		background: var(--bg-surface);
-		color: var(--text-primary);
-		cursor: pointer;
-	}
-
-	.primary-btn:disabled,
-	.secondary-btn:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	.map-stage {
-		flex: 1;
-		position: relative;
-		min-height: 560px;
-		height: calc(100vh - 56px);
-	}
-
-	.map-canvas {
-		width: 100%;
-		height: 100%;
-		min-height: 560px;
-		background: #e2e8f0;
-	}
-
-	.map-empty-state {
-		height: 100%;
-		min-height: 560px;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		text-align: center;
-		padding: 24px;
-		color: var(--text-secondary);
-	}
-
-	.map-empty-state h3 {
-		margin: 0 0 8px;
-		color: var(--text-primary);
-	}
-
-	.map-legend {
-		position: absolute;
-		bottom: 20px;
-		left: 20px;
-		background: rgba(255, 255, 255, 0.94);
-		backdrop-filter: blur(8px);
-		border: 1px solid var(--border-subtle);
-		border-radius: 12px;
-		padding: 8px 12px;
-		box-shadow: var(--shadow-md);
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 12px;
-		font-size: 11px;
-		font-weight: 600;
-		color: var(--text-secondary);
-		z-index: 10;
-	}
-
-	.legend-item {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-	}
-
-	.legend-line {
-		width: 18px;
-		height: 4px;
-		border-radius: 999px;
-	}
-
-	.legend-line.fastest {
-		background: #1a73e8;
-	}
-
-	.legend-line.eco {
-		background: #0f9d58;
-	}
-
-	.legend-dot {
-		width: 10px;
-		height: 10px;
-		border-radius: 50%;
-	}
-
-	.legend-dot.pickup {
-		background: #1a73e8;
-	}
-
-	.legend-dot.dropoff {
-		background: #d93025;
-	}
-
-	.legend-dot.driver {
-		background: #0f172a;
-	}
-
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		padding: 0;
-		margin: -1px;
-		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
-		border: 0;
-	}
-
-	/* Marker DOM elements appended to AdvancedMarkerElement */
-	:global(.driver-marker-shell) {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 3px;
-	}
-
-	:global(.driver-marker-puck) {
-		width: 34px;
-		height: 34px;
-		border-radius: 50%;
-		border: 2.5px solid #ffffff;
-		box-shadow: 0 4px 12px rgba(15, 23, 42, 0.35);
-		display: grid;
-		place-items: center;
-		transition: transform 0.12s linear;
-	}
-
-	:global(.driver-marker-tag) {
-		background: #0f172a;
-		color: #ffffff;
-		font-size: 10px;
-		font-weight: 700;
-		padding: 2px 6px;
-		border-radius: 999px;
-		white-space: nowrap;
-	}
-
-	:global(.candidate-chip) {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		background: #ffffff;
-		color: #0f172a;
-		border: 1.5px solid #cbd5e1;
-		border-radius: 999px;
-		padding: 3px 8px;
-		font-size: 11px;
-		font-weight: 700;
-		box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
-	}
-
-	:global(.candidate-dot) {
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-	}
-
-	@media (max-width: 900px) {
-		.workspace-grid {
-			flex-direction: column;
-		}
-		.sidebar {
-			width: 100%;
-			max-height: none;
-			border-right: none;
-			border-bottom: 1px solid var(--border-subtle);
-		}
-		.map-stage,
-		.map-canvas {
-			height: 560px;
-		}
-	}
-</style>

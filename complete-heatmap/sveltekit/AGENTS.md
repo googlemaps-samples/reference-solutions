@@ -1,34 +1,53 @@
-# AGENTS.md — Coding Agent Mandates for `complete-heatmap/sveltekit`
+# AGENTS.md — Coding Agent Instructions for `complete-heatmap/sveltekit`
 
-This repository implements the **Miami Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router** using **SvelteKit + TypeScript** and modern, zero-deprecation **Google Maps Platform** APIs.
+This standalone repository implements the **Miami Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router** using **SvelteKit 3 + Svelte 5 + TypeScript**.
 
-## Modern Google Maps Platform APIs in Use
+## Modern Google Maps Platform APIs Used
 
-- **Loader:** `@googlemaps/js-api-loader` v2 functional API (`setOptions()` + `importLibrary()`).
-- **Map & Attribution:** `google.maps.Map` with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
-- **Markers & Pins:** `AdvancedMarkerElement` and `PinElement` (`glyphText`, `glyphColor`, `background`, `borderColor`), with standard `'click'` listeners on `weekly` channel.
-- **Heatmap:** `HeatmapLayer` (`@deck.gl/aggregation-layers`) rendered via `GoogleMapsOverlay` (`@deck.gl/google-maps`) with automatic non-WebGL2 fallback for headless environments.
-- **Places API (New):** `Place.searchByText` (with explicit `fields` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`) and `PlaceAutocompleteElement` listening to `gmp-select` (`event.placePrediction.toPlace()` + `place.fetchFields()`).
-- **Routes API:** `Route.computeRoutes` (with explicit `fields`, `via` intermediates for flood-zone bypass, and `createPolylines()`).
-- **Geocoding & Elevation:** `Geocoder.geocode` (`geocoding` library) and `ElevationService.getElevationForLocations` (`elevation` library).
-- **Geometry:** `google.maps.geometry.poly.containsLocation` (`geometry` library).
+All map, marker, place, routing, geocoding, elevation, geometry, and weather integrations strictly use current, non-deprecated Google Maps Platform APIs:
+
+- **Loader:** `@googlemaps/js-api-loader` v2 (`setOptions()` + `importLibrary()`) inside Svelte `onMount`.
+- **Attribution ID:** `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']` set on `MapOptions`, `PlaceAutocompleteElement`, `SearchByTextRequest`, and `ComputeRoutesRequest`.
+- **Map & Vector Overlays:** `google.maps.Map` with `mapId: 'DEMO_MAP_ID'`, `Polygon`, `Polyline`, `InfoWindow`, `Circle` (WebGL2 fallback), and `geometry.poly` (`containsLocation`, `isLocationOnEdge`).
+- **Heatmap Layer:** `HeatmapLayer` (`@deck.gl/aggregation-layers`) via `GoogleMapsOverlay` (`@deck.gl/google-maps`) with graceful WebGL2 availability detection and 2D fallback.
+- **Markers:** `AdvancedMarkerElement` and `PinElement` (`glyphText`, `background`, `borderColor`, `glyphColor`, appended directly via `marker.append(pin)`).
+- **Places API (New):** `Place.searchByText` with explicit `fields` mask, and `PlaceAutocompleteElement` listening to `gmp-select` (`event.placePrediction.toPlace()` + `place.fetchFields()`).
+- **Routes API:** `Route.computeRoutes` with explicit `fields` mask, `createPolylines()`, and `via: true` intermediate perimeter bypass waypoints.
+- **Geocoding & Elevation:** `Geocoder.geocode({ location })` and `ElevationService.getElevationForLocations({ locations })`.
 - **Weather API:** `https://weather.googleapis.com/v1/currentConditions:lookup`.
 
-## Strict Prohibitions for Future Agents
+## Key Implementation Files
 
-1. **NEVER** reintroduce deprecated or disabled Google Maps Platform APIs:
-   - `google.maps.Marker` (use `AdvancedMarkerElement`)
-   - `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement`, `Place.searchByText`, `Place.searchNearby`)
-   - `gmp-placeselect` event (use `gmp-select`)
-   - `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes`)
-   - `google.maps.visualization.HeatmapLayer` or `google.maps.drawing` (use deck.gl `HeatmapLayer` via `GoogleMapsOverlay` or Terra Draw)
-   - `@googlemaps/js-api-loader` v1 `new Loader(...).load()` (use `setOptions` + `importLibrary`)
-   - `PinElement.element` or `PinElement.glyph` (use `PinElement` directly and `glyphText` / `glyphSrc`)
-2. **NEVER** install banned Svelte/React wrapper packages (`svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`, `@googlemaps/extended-component-library`).
-3. **NEVER** hardcode API keys in source files or `.env.example`. Always read `PUBLIC_GOOGLE_MAPS_API_KEY` via `$env/dynamic/public`.
-4. **NEVER** touch `window` or `document` during SvelteKit SSR — guard all Google Maps and deck.gl initialization inside `onMount` / browser checks.
-5. **NEVER** use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML` — construct DOM nodes for `InfoWindow` using `document.createElement()` and `textContent`.
-6. **NEVER** bind dev/preview servers to `0.0.0.0` — keep `127.0.0.1` in `vite.config.ts` and scripts.
+- `package.json` — Latest SvelteKit 3, Svelte 5, Vite 8, TypeScript, `@googlemaps/js-api-loader` v2, `@deck.gl/*`, and `@types/google.maps`
+- `vite.config.ts` — SvelteKit 3 Vite plugin (`sveltekit({ adapter: adapter() })`) bound to `127.0.0.1`
+- `tsconfig.json` — Extends `$app/tsconfig` with strict TypeScript checking
+- `src/app.html` — Root HTML document shell (zero unpinned third-party CDN scripts)
+- `src/app.css` — Viewport-locked split-screen dashboard layout (`height: 100vh; overflow: hidden`)
+- `src/env.ts` — SvelteKit 3 `defineEnvVars` declaration exposing `PUBLIC_GOOGLE_MAPS_API_KEY` via `$app/env/public` (`static: false`)
+- `src/routes/+layout.svelte` — Root Svelte 5 layout importing `../app.css`
+- `src/routes/+page.svelte` — Main interactive dashboard, `onMount` Google Maps + deck.gl initialization, `$app/env/public` key loading, and reactive UI controls
+- `src/lib/mapsClient.ts` — Strongly typed Google Maps Platform API wrappers
+- `src/lib/geoUtils.ts` — `geometry.poly` polygon intersection checks and bypass waypoint generation
+- `src/lib/miamiData.ts` — Miami flood-hazard polygon definitions and seed storm/flooding incidents
+- `src/lib/types.ts` — Shared TypeScript interfaces
+
+## Non-Negotiable Rules for Future Agents
+
+1. **NEVER introduce deprecated or disabled Google Maps Platform APIs:**
+   - NEVER use `google.maps.Marker` (use `AdvancedMarkerElement` + `PinElement`).
+   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` with `gmp-select`, `Place.searchByText`, `Place.searchNearby`).
+   - NEVER listen to retired `gmp-placeselect` (always use `gmp-select`).
+   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes`).
+   - NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing` (use `@deck.gl/aggregation-layers` `HeatmapLayer` via `GoogleMapsOverlay`).
+   - NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()` (always use `setOptions` + `importLibrary`).
+   - NEVER use `PinElement.element` or `PinElement.glyph` (pass `PinElement` to `marker.append(pin)` and use `glyphText` / `glyphSrc`).
+   - NEVER call `place.isOpen()` when using the default `weekly` channel (inspect `regularOpeningHours?.weekdayDescriptions` instead).
+   - NEVER install legacy Svelte wrappers (`svelte-google-maps`, `@beyonk/svelte-google-maps`, `@googlemaps/extended-component-library`).
+2. **Security & SSR Hygiene:**
+   - NEVER hardcode API keys anywhere in source code or `.env.example`. Always read `PUBLIC_GOOGLE_MAPS_API_KEY` via `$app/env/public` (declared in `src/env.ts`).
+   - NEVER touch `window` or `document` outside `onMount` or browser event handlers.
+   - NEVER use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`. Build DOM nodes safely via `document.createElement()` and `textContent`.
+   - NEVER configure SvelteKit 2's removed `svelte.config.js` or `$lib` alias unless explicitly configured; SvelteKit 3 configures adapters in `vite.config.ts`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -45,9 +64,9 @@ This repository implements the **Miami Disaster Hazard Heatmap, Civic Incident &
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/lib/maps/heatmapOverlay.ts`](./src/lib/maps/heatmapOverlay.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/maps/gmpClient.ts`](./src/lib/maps/gmpClient.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **Map & Markers:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/mapsClient.ts`](./src/lib/mapsClient.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **App Entry & Config:** [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

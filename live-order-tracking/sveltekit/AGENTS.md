@@ -1,34 +1,44 @@
-# Coding Agent Instructions — Live Order Tracking (SvelteKit)
-
-This repository implements the **On-Demand Delivery Checkout, Zone Validation & Live Tracker** sample using **SvelteKit + TypeScript** and modern Google Maps Platform APIs.
+# Agent Guidelines — `live-order-tracking` (`sveltekit`)
 
 ## Modern Google Maps Platform APIs Used
 
-- **Maps JavaScript API (`@googlemaps/js-api-loader` v2):** Uses `setOptions()` + `importLibrary()` inside Svelte's `onMount` lifecycle (never at module top-level / SSR).
-- **`Map` with `DEMO_MAP_ID` & Attribution:** Initialized with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
-- **`AdvancedMarkerElement`:** Custom DOM markers (built via `document.createElement` / `textContent`, never `innerHTML`) for Kitchen Hub, Customer Drop-off, and animated Courier.
-- **`PlaceAutocompleteElement` (Places API New):** Native web component listening to `gmp-select` and hydrating details via `event.placePrediction.toPlace().fetchFields(...)`.
-- **`AddressValidation.fetchAddressValidation` (+ `/api/address/validate` BFF):** Checks weekly-safe `verdict` fields (`validationGranularity`, `geocodeGranularity`, `addressComplete`, `hasUnconfirmedComponents`, `hasInferredComponents`, `hasReplacedComponents`), `metadata`, and `uspsData`.
-- **`Route.computeRoutes` (+ `/api/routes/compute` BFF):** Traffic-aware driving route distance, duration, steps, and path geometry (`internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`).
-- **`geometry` Library:** `poly.containsLocation` for Chicago delivery zone polygon verification and `encoding.encodePath` for route polyline encoding.
-- **Maps Static API (`/api/maps/static-receipt` BFF):** Server-proxied PNG route summary image so the API key never appears in client HTML.
+All map, places, validation, routing, and static receipt integrations in this project strictly use modern Google Maps Platform APIs with usage attribution `gmp_git_agentsamples_v1.0.0`:
 
-## Strict Prohibitions for Future Agents
+- **Maps JS Loader v2 (`@googlemaps/js-api-loader`):** `setOptions()` + `importLibrary()` (guarded inside Svelte `onMount` so SSR never accesses `window` or `document`).
+- **Interactive Map & Geofence:** `google.maps.Map` with `mapId: "DEMO_MAP_ID"` and `internalUsageAttributionIds: ["gmp_git_agentsamples_v1.0.0"]`, `google.maps.Polygon`, and `google.maps.geometry.poly.containsLocation`.
+- **Markers:** `google.maps.marker.AdvancedMarkerElement` with DOM nodes attached via `marker.append(...)` (built with `document.createElement` / `document.createElementNS`, never `innerHTML`).
+- **Places API (New):** `PlaceAutocompleteElement` listening to `gmp-select` (`event.placePrediction.toPlace().fetchFields(...)`).
+- **Address Validation API:** `AddressValidation.fetchAddressValidation` (weekly-safe verdict fields: `validationGranularity`, `geocodeGranularity`, `addressComplete`, `hasUnconfirmedComponents`, `hasInferredComponents`, `hasReplacedComponents`, `metadata`, `uspsData`) plus SvelteKit server proxy `POST /api/address/validate`.
+- **Routes API:** `Route.computeRoutes` (with `createPolylines` and `geometry.encoding.encodePath`) plus SvelteKit server proxy `POST /api/routes/compute`.
+- **Maps Static API:** Server-side proxy `GET /api/maps/static-receipt` returning PNG route summary bytes without exposing API keys in client HTML.
 
-1. **NEVER introduce deprecated or disabled GMP APIs:**
-   - Do NOT use `google.maps.Marker` (use `AdvancedMarkerElement`).
-   - Do NOT use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` + `gmp-select`).
-   - Do NOT listen to `gmp-placeselect` (use `gmp-select`).
-   - Do NOT use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` or Routes API v2).
-   - Do NOT use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-   - Do NOT use `@googlemaps/js-api-loader` v1 `new Loader(...).load()`.
-   - Do NOT use `PinElement.element` or `PinElement.glyph`.
-2. **NEVER install banned wrapper packages:**
-   - Do NOT install `svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
-3. **NEVER hardcode API keys or expose secrets:**
-   - Always load `PUBLIC_GOOGLE_MAPS_API_KEY` via `$env/dynamic/public`.
-   - Never use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`.
-   - Keep server bindings strictly on `127.0.0.1` and retain security headers in `src/hooks.server.ts`.
+## Key Implementation Files
+
+- [`vite.config.ts`](vite.config.ts) — SvelteKit 3 Vite plugin configuration (`sveltekit()` with `@sveltejs/adapter-auto` and `vitePreprocess`) bound to `127.0.0.1`.
+- [`src/hooks.server.ts`](src/hooks.server.ts) — Global `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN` security headers.
+- [`src/lib/delivery.ts`](src/lib/delivery.ts) — Chicago kitchen hub & delivery polygon constants, tiered fee logic, and Haversine polyline interpolation helpers.
+- [`src/lib/maps.ts`](src/lib/maps.ts) — `@googlemaps/js-api-loader` v2 setup, custom `AdvancedMarkerElement` factories, Address Validation, and `Route.computeRoutes` wrappers.
+- [`src/routes/+page.svelte`](src/routes/+page.svelte) — Viewport-locked split-screen UI, `onMount` map/autocomplete lifecycle, and `requestAnimationFrame` courier simulation.
+- [`src/lib/components/CheckoutAddressCard.svelte`](src/lib/components/CheckoutAddressCard.svelte) — Places Autocomplete host, address validation verdict display, and zone eligibility badge.
+- [`src/lib/components/DeliveryDispatchCard.svelte`](src/lib/components/DeliveryDispatchCard.svelte) — Tiered delivery fee, traffic-aware ETA, order placement, and courier progress controls.
+- [`src/lib/components/OrderReceiptCard.svelte`](src/lib/components/OrderReceiptCard.svelte) — Itemized receipt and Maps Static API route summary image.
+- [`src/routes/api/address/validate/+server.ts`](src/routes/api/address/validate/+server.ts) — Address Validation API BFF endpoint.
+- [`src/routes/api/routes/compute/+server.ts`](src/routes/api/routes/compute/+server.ts) — Routes API v2 BFF endpoint.
+- [`src/routes/api/maps/static-receipt/+server.ts`](src/routes/api/maps/static-receipt/+server.ts) — Maps Static API PNG BFF endpoint.
+
+## Non-Negotiable Rules for Future Coding Agents
+
+1. **NEVER** introduce deprecated or disabled Google Maps APIs:
+   - No `google.maps.Marker` (use `AdvancedMarkerElement` with `mapId: "DEMO_MAP_ID"`).
+   - No `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or retired `gmp-placeselect` event (use `PlaceAutocompleteElement` + `gmp-select` + `Place`).
+   - No `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` / Routes API v2).
+   - No `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
+   - No `@googlemaps/js-api-loader` v1 `new Loader(...).load()` (use `setOptions()` + `importLibrary()`).
+   - No `PinElement.element` or `PinElement.glyph`.
+   - No beta-only properties (`possibleNextAction`, `Place.prototype.isOpen()`, `gmp-click`) unless explicitly running on `v: "beta"`.
+2. **NEVER** install banned wrappers (`@googlemaps/extended-component-library`, `svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`).
+3. **NEVER** hardcode API keys or expose secrets in client HTML; always read `PUBLIC_GOOGLE_MAPS_API_KEY` via `$app/env/public` (declared dynamically in [`src/env.ts`](src/env.ts)).
+4. **NEVER** use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`; construct custom marker DOM nodes via `document.createElement` and `textContent`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -47,9 +57,9 @@ This repository implements the **On-Demand Delivery Checkout, Zone Validation & 
 ### Key Implementation Files
 
 - **Map & Markers:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/services/deliveryApi.ts`](./src/lib/services/deliveryApi.ts), [`src/lib/services/mapsLoader.ts`](./src/lib/services/mapsLoader.ts), [`src/lib/types/delivery.ts`](./src/lib/types/delivery.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/components/CheckoutAddressCard.svelte`](./src/lib/components/CheckoutAddressCard.svelte), [`src/lib/components/DeliveryDispatchCard.svelte`](./src/lib/components/DeliveryDispatchCard.svelte), [`src/lib/components/OrderReceiptCard.svelte`](./src/lib/components/OrderReceiptCard.svelte), [`src/lib/delivery.ts`](./src/lib/delivery.ts), [`src/lib/maps.ts`](./src/lib/maps.ts)
 - **Backend API Proxy:** [`src/routes/api/address/validate/+server.ts`](./src/routes/api/address/validate/+server.ts), [`src/routes/api/maps/static-receipt/+server.ts`](./src/routes/api/maps/static-receipt/+server.ts), [`src/routes/api/routes/compute/+server.ts`](./src/routes/api/routes/compute/+server.ts)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

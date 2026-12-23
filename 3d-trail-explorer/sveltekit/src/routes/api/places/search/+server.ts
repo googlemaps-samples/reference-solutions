@@ -1,85 +1,86 @@
-import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { resolveServerApiKey } from '$lib/server/gmpKey';
+import { getServerGoogleMapsApiKey, secureJson } from '#lib/server/mapsKey.ts';
 
-const TEXT_SEARCH_FIELD_MASK =
-  'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.googleMapsUri';
+const PLACES_TEXT_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
+const FIELD_MASK =
+	'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.googleMapsUri';
 
-const PLACE_DETAILS_FIELD_MASK =
-  'id,displayName,formattedAddress,location,rating,userRatingCount,googleMapsUri';
+interface SearchRequestBody {
+	textQuery?: unknown;
+	maxResultCount?: unknown;
+}
 
-export const POST: RequestHandler = async ({ request, fetch }) => {
-  const apiKey = resolveServerApiKey();
-  if (!apiKey) {
-    return json(
-      { error: 'PUBLIC_GOOGLE_MAPS_API_KEY is not configured on the server.', places: [] },
-      { status: 503 }
-    );
-  }
+export const POST: RequestHandler = async ({ request }) => {
+	const apiKey = getServerGoogleMapsApiKey();
+	if (!apiKey) {
+		return secureJson(
+			{
+				error: 'Missing Google Maps API key on server. Configure PUBLIC_GOOGLE_MAPS_API_KEY in .env.'
+			},
+			503
+		);
+	}
 
-  let body: { textQuery?: string; placeId?: string };
-  try {
-    body = (await request.json()) as { textQuery?: string; placeId?: string };
-  } catch {
-    return json({ error: 'Invalid JSON request body.' }, { status: 400 });
-  }
+	let body: SearchRequestBody;
+	try {
+		body = (await request.json()) as SearchRequestBody;
+	} catch {
+		return secureJson({ error: 'Invalid JSON request body' }, 400);
+	}
 
-  // Support Place Details lookup when selecting an autocomplete prediction by placeId
-  if (body.placeId && typeof body.placeId === 'string') {
-    const cleanId = encodeURIComponent(body.placeId.trim());
-    const detailsRes = await fetch(`https://places.googleapis.com/v1/places/${cleanId}`, {
-      method: 'GET',
-      headers: {
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': PLACE_DETAILS_FIELD_MASK
-      }
-    });
+	const textQuery = typeof body.textQuery === 'string' ? body.textQuery.trim() : '';
+	if (!textQuery) {
+		return secureJson({ error: 'textQuery is required' }, 400);
+	}
 
-    if (!detailsRes.ok) {
-      const errText = await detailsRes.text();
-      return json(
-        { error: 'Places API Place Details request failed.', detail: errText, places: [] },
-        { status: detailsRes.status }
-      );
-    }
+	const maxResultCount =
+		typeof body.maxResultCount === 'number' &&
+		Number.isFinite(body.maxResultCount) &&
+		body.maxResultCount >= 1 &&
+		body.maxResultCount <= 10
+			? Math.floor(body.maxResultCount)
+			: 5;
 
-    const place = await detailsRes.json();
-    return json({ places: [place] });
-  }
+	try {
+		const upstreamResponse = await fetch(PLACES_TEXT_SEARCH_URL, {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-Goog-Api-Key': apiKey,
+				'X-Goog-FieldMask': FIELD_MASK
+			},
+			body: JSON.stringify({
+				textQuery,
+				maxResultCount,
+				languageCode: 'en',
+				locationBias: {
+					circle: {
+						center: {
+							latitude: 38.9542,
+							longitude: -120.1103
+						},
+						radius: 35000.0
+					}
+				}
+			})
+		});
 
-  const textQuery = typeof body.textQuery === 'string' ? body.textQuery.trim() : '';
-  if (!textQuery) {
-    return json({ error: 'textQuery is required.', places: [] }, { status: 400 });
-  }
+		const payload = await upstreamResponse.json();
+		if (!upstreamResponse.ok) {
+			return secureJson(
+				{
+					error: payload?.error?.message || 'Places Text Search request failed',
+					status: upstreamResponse.status
+				},
+				upstreamResponse.status
+			);
+		}
 
-  const upstreamRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': TEXT_SEARCH_FIELD_MASK
-    },
-    body: JSON.stringify({
-      textQuery,
-      maxResultCount: 5,
-      languageCode: 'en',
-      locationBias: {
-        circle: {
-          center: { latitude: 38.9542, longitude: -120.1103 },
-          radius: 30000.0
-        }
-      }
-    })
-  });
-
-  if (!upstreamRes.ok) {
-    const errText = await upstreamRes.text();
-    return json(
-      { error: 'Places API Text Search request failed.', detail: errText, places: [] },
-      { status: upstreamRes.status }
-    );
-  }
-
-  const data = await upstreamRes.json();
-  return json({ places: data.places ?? [] });
+		return secureJson({ places: Array.isArray(payload.places) ? payload.places : [] });
+	} catch (err) {
+		return secureJson(
+			{ error: err instanceof Error ? err.message : 'Upstream Places API request error' },
+			502
+		);
+	}
 };

@@ -415,8 +415,9 @@ onMounted(async () => {
     driverDragListener = driverMarker.addListener('dragend', () => {
       const pos = driverMarker?.position;
       if (!pos) return;
-      const lat = typeof pos.lat === 'function' ? pos.lat() : pos.lat;
-      const lng = typeof pos.lng === 'function' ? pos.lng() : pos.lng;
+      const rawPos = pos as google.maps.LatLng | google.maps.LatLngLiteral;
+      const lat = typeof rawPos.lat === 'function' ? rawPos.lat() : rawPos.lat;
+      const lng = typeof rawPos.lng === 'function' ? rawPos.lng() : rawPos.lng;
       void relocateDriver({ lat, lng }, undefined, false);
     });
 

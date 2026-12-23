@@ -10,7 +10,7 @@
     "start": "node dist/server.js --host 127.0.0.1 --port 3000"
   },
   "dependencies": {
-    "@googlemaps/markerclusterer": "^2.5.3",
+    "@googlemaps/markerclusterer": "^2.6.2",
     "dotenv": "^16.4.7",
     "express": "^4.21.2"
   },

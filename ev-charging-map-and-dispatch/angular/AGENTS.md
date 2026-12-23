@@ -1,31 +1,43 @@
-# AGENTS.md — Google Maps Platform Coding Standards (`angular`)
+# Agent Guidelines — Seattle EV & Roadside Dispatch (`angular`)
 
-This project implements **On-Demand Local Services & EV Roadside Dispatch** in **Angular Standalone Components + TypeScript (`@angular/google-maps`)** using strictly modern, non-deprecated Google Maps Platform APIs.
+This standalone repository implements **On-Demand Local Services & EV Roadside Dispatch** using **Angular Standalone Components + TypeScript (`@angular/google-maps`)** and strictly modern, non-deprecated Google Maps Platform APIs.
 
 ## Modern Google Maps Platform APIs Used
 
-- **Maps JS Dynamic Loader:** `@googlemaps/js-api-loader` v2 (`setOptions()` + `importLibrary()`)
-- **Angular Map Components:** `@angular/google-maps` (`GoogleMap`, `MapAdvancedMarker`) with `CUSTOM_ELEMENTS_SCHEMA`
-- **Maps & Overlays:** `google.maps.Map` (`mapId: 'DEMO_MAP_ID'`, `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`), `google.maps.Circle`, `google.maps.InfoWindow`, `google.maps.Polyline` (via `route.createPolylines`)
-- **Markers:** `AdvancedMarkerElement` and `PinElement` (using `glyphText` / `PinElement` directly)
-- **Places API (New):** `PlaceAutocompleteElement` (listening to `gmp-select` + `event.placePrediction.toPlace()` + `place.fetchFields()`), `Place.searchNearby` (with `evChargeOptions` and `regularOpeningHours`)
-- **Routes API:** `RouteMatrix.computeRouteMatrix` and `Route.computeRoutes` (with `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`)
-- **Geocoding API:** `Geocoder.geocode({ location })` for reverse geocoding
+- **Loader:** `@googlemaps/js-api-loader` v2 (`setOptions()` + parallel `importLibrary()` for `maps`, `marker`, `places`, `routes`, `geocoding`, `core`)
+- **Attribution ID:** `gmp_git_agentsamples_v1.0.0` passed via `internalUsageAttributionIds` on `MapOptions`, `Place.searchNearby`, `Place.searchByText`, `PlaceAutocompleteElement`, `RouteMatrix.computeRouteMatrix`, and `Route.computeRoutes`
+- **Map & Markers:** `@angular/google-maps` `GoogleMap` (`mapId: 'DEMO_MAP_ID'`), `MapAdvancedMarker` (`AdvancedMarkerElement`, `PinElement` with `glyphText`), `MapCircle`, `MapPolyline`, `MapInfoWindow`
+- **Places API (New):** `PlaceAutocompleteElement` (`gmp-select` event + `event.placePrediction.toPlace()` + `place.fetchFields()`), `Place.searchNearby`, `Place.searchByText`, `evChargeOptions`, `regularOpeningHours`
+- **Routes API:** `RouteMatrix.computeRouteMatrix` (ETA sorting) and `Route.computeRoutes` (dispatch polyline, viewport, and `legs[0].steps`)
+- **Geocoding API:** `Geocoder` reverse geocoding on driver pin drag, map click, or map recenter
 
-## Strict Prohibitions for Future Agents
+## Key Implementation Files
 
-1. **NEVER** reintroduce deprecated or disabled Google Maps Platform APIs:
-   - Do NOT use `google.maps.Marker` or `<map-marker>` (use `AdvancedMarkerElement` / `<map-advanced-marker>`).
-   - Do NOT use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`, nor listen to `gmp-placeselect` (use `PlaceAutocompleteElement` with `gmp-select` and `Place.searchNearby`).
-   - Do NOT use `DirectionsService`, `DirectionsRenderer`, `<map-directions-renderer>`, `MapDirectionsService`, or `DistanceMatrixService` (use `Route.computeRoutes` and `RouteMatrix.computeRouteMatrix`).
-   - Do NOT use `new Loader(...).load()` from `@googlemaps/js-api-loader` v1 (use `setOptions` + `importLibrary`).
-   - Do NOT use `PinElement.element`, `PinElement.glyph`, or beta-only `place.isOpen()` on the `weekly` channel.
-   - Do NOT install `@googlemaps/extended-component-library` (`<gmpx-*>`) or `google-map-react`.
-2. **Security & Runtime Configuration:**
-   - NEVER hardcode `GOOGLE_MAPS_API_KEY` in `environment.ts`, source files, or `.env.example`. Load it at runtime via `serve-dist.mjs` (`/env-config.js`) from `.env` / `process.env.GOOGLE_MAPS_API_KEY`.
-   - NEVER use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`; construct DOM nodes (e.g. `InfoWindow` content) with `document.createElement` and `textContent`.
-   - Bind servers strictly to `127.0.0.1` and include `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`.
-3. **No Fake Place Data:** Never hardcode place names, coordinates, ratings, or opening hours; always fetch live data via Google Maps Platform APIs.
+- [`package.json`](package.json) — Angular 22+, `@angular/google-maps`, `@googlemaps/js-api-loader` v2, and TypeScript 6 dependencies
+- [`angular.json`](angular.json) — Angular application build configuration (`@angular/build:application`)
+- [`serve-dist.mjs`](serve-dist.mjs) — Loopback-only (`127.0.0.1`) static server injecting `.env` `GOOGLE_MAPS_API_KEY` at `/env-config.js` with `nosniff` and `SAMEORIGIN` headers
+- [`src/index.html`](src/index.html) — Loads runtime `env-config.js` without third-party CDN scripts
+- [`src/app/models/dispatch.models.ts`](src/app/models/dispatch.models.ts) — Typed dispatch domain models (`ServiceProvider`, `ActiveRouteInfo`, `EvConnectorBadge`)
+- [`src/app/services/google-maps-dispatch.service.ts`](src/app/services/google-maps-dispatch.service.ts) — Google Maps Platform service wrapper (`searchNearby`, `computeRouteMatrix`, `computeRoutes`, `Geocoder`)
+- [`src/app/app.component.ts`](src/app/app.component.ts) — Standalone root component with `CUSTOM_ELEMENTS_SCHEMA` and Signals state
+- [`src/app/app.component.html`](src/app/app.component.html) — Viewport-locked split-screen dispatch dashboard template
+- [`src/app/app.component.css`](src/app/app.component.css) — Full-viewport split layout and responsive mobile styles
+
+## Strict Rules for Future Agents
+
+1. **NEVER introduce deprecated or disabled Google Maps Platform APIs:**
+   - NEVER use `google.maps.Marker` or `<map-marker>` -> use `MapAdvancedMarker` (`AdvancedMarkerElement`) with `mapId: 'DEMO_MAP_ID'`.
+   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` -> use `PlaceAutocompleteElement`, `Place.searchNearby`, `Place.searchByText`, or `AutocompleteSuggestion`.
+   - NEVER listen to `gmp-placeselect` -> always listen to `gmp-select`.
+   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` -> use `Route.computeRoutes` and `RouteMatrix.computeRouteMatrix`.
+   - NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
+   - NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()`.
+   - NEVER use `PinElement.element` or `PinElement.glyph` -> pass `PinElement` directly and configure `glyphText` / `glyphSrc`.
+   - NEVER call beta-only `place.isOpen()` or `gmp-click` when loading the `weekly` channel; evaluate `regularOpeningHours.periods` and use `(mapClick)` (`'click'`).
+2. **NEVER use banned wrapper packages** (`@googlemaps/extended-component-library` / `<gmpx-*>`, etc.).
+3. **NEVER call `places.googleapis.com`, `routes.googleapis.com`, or `maps.googleapis.com/maps/api/geocode` via browser `fetch()`** (CORS-blocked); always use the official Maps JS SDK libraries.
+4. **NEVER hardcode API keys** in source files, `public/env-config.js`, or `.env.example`.
+5. **NEVER bind servers to `0.0.0.0`**; always bind strictly to `127.0.0.1`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -43,8 +55,8 @@ This project implements **On-Demand Local Services & EV Roadside Dispatch** in *
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/app/app.component.html`](./src/app/app.component.html), [`src/app/app.component.ts`](./src/app/app.component.ts)
-- **Places, Routes & Geo Services:** [`src/app/app.component.ts`](./src/app/app.component.ts), [`src/app/services/google-maps.service.ts`](./src/app/services/google-maps.service.ts)
+- **Map & Markers:** [`src/app/app.component.html`](./src/app/app.component.html)
+- **Places, Routes & Geo Services:** [`src/app/app.component.ts`](./src/app/app.component.ts), [`src/app/services/google-maps-dispatch.service.ts`](./src/app/services/google-maps-dispatch.service.ts)
 - **App Entry & Config:** [`serve-dist.mjs`](./serve-dist.mjs), [`src/app/app.component.ts`](./src/app/app.component.ts)
 
 ### Verified Commands

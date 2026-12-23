@@ -1,33 +1,77 @@
-# Angular Standalone Components + TypeScript (@angular/google-maps): Rideshare Booking, Fare Estimator & Live Driver Tracking (`AdvancedMarkerElement`, `PlaceAutocompleteElement`, `Place`, `Route.computeRoutes`, `RouteMatrix.computeRouteMatrix`)
+# Rideshare Booking, Fare Estimator & Live Driver Tracking — Angular Standalone Components + TypeScript (`@angular/google-maps`) with `AdvancedMarkerElement`, `PlaceAutocompleteElement`, `Place`, and `Route.computeRoutes`
 
-A standalone Los Angeles rideshare passenger booking, eco-friendly route comparison, transparent fare estimator, and live driver-dispatch simulation web application built with **Angular Standalone Components**, **TypeScript**, and **`@angular/google-maps`** using zero-deprecation Google Maps Platform APIs.
+A 100% standalone Los Angeles rideshare booking, transparent fare estimation, eco-friendly route comparison, and live driver-tracking web application built with **Angular 22 Standalone Components**, **TypeScript**, and **`@angular/google-maps`**, using exclusively modern, zero-deprecation Google Maps Platform APIs.
 
-## Modern Google Maps Platform Stack
+## Highlights
 
-- **[Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)** (`@googlemaps/js-api-loader` v2 `setOptions` + `importLibrary`) with `mapId: "DEMO_MAP_ID"` and `internalUsageAttributionIds: ["gmp_git_agentsamples_v1.0.0"]`
-- **[Advanced Markers](https://developers.google.com/maps/documentation/javascript/advanced-markers/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)** (`MapAdvancedMarker` / `AdvancedMarkerElement`) for pickup, drop-off, nearby candidate vehicles, and the smoothly animated dispatched driver marker
-- **[Places API (New)](https://developers.google.com/maps/documentation/javascript/place-autocomplete-new?utm_campaign=gmp_git_agentsamples_v1.0.0)** (`PlaceAutocompleteElement` with `gmp-select` + `Place.searchByText`) for pre-seeded and interactive Los Angeles pickup/drop-off selection
-- **[Routes API](https://developers.google.com/maps/documentation/javascript/routes?utm_campaign=gmp_git_agentsamples_v1.0.0)** (`Route.computeRoutes` with `TRAFFIC_AWARE_OPTIMAL`, `FUEL_EFFICIENT`, `FUEL_CONSUMPTION`, and `vehicleInfo.emissionType`) plus `RouteMatrix.computeRouteMatrix` to dispatch the closest driver
-- **[Geometry Library](https://developers.google.com/maps/documentation/javascript/geometry?utm_campaign=gmp_git_agentsamples_v1.0.0)** (`spherical.interpolate`, `spherical.computeHeading`, `spherical.computeDistanceBetween`) for smooth marker movement and live ETA updates
+- Enter pickup and drop-off locations with [`PlaceAutocompleteElement`](https://developers.google.com/maps/documentation/javascript/place-autocomplete-new?utm_campaign=gmp_git_agentsamples_v1.0.0) (pre-seeded with Los Angeles Union Station and Santa Monica Pier via `Place.searchByText` / Places API New).
+- Compare the fastest traffic-aware route (`TRAFFIC_AWARE_OPTIMAL`) against an eco-friendly route (`FUEL_EFFICIENT`), including estimated fuel/energy and CO₂ savings across `GASOLINE`, `HYBRID`, and `ELECTRIC` drivetrains.
+- Review transparent **MetroX Economy**, **Metro Comfort**, and **Metro Green EV** fare estimates calculated dynamically from live trip distance and duration.
+- Follow a simulated dispatch of the closest nearby candidate driver (`RouteMatrix` / `computeRouteMatrix` ranking + `AdvancedMarkerElement` smooth 60fps polyline animation via `google.maps.geometry.spherical`).
+
+## Google Maps Platform APIs Used
+
+- [Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (Vector Map with `mapId: "DEMO_MAP_ID"`, `MapAdvancedMarker` / `AdvancedMarkerElement`, `MapPolyline`)
+- [Places API (New)](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`PlaceAutocompleteElement` with `gmp-select`, `Place.searchByText`, and `places:searchText`)
+- [Routes API](https://developers.google.com/maps/documentation/routes/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`Route.computeRoutes`, `directions/v2:computeRoutes` with `FUEL_EFFICIENT` & `FUEL_CONSUMPTION`, and `distanceMatrix/v2:computeRouteMatrix`)
+- [Maps JavaScript API Geometry Library](https://developers.google.com/maps/documentation/javascript/geometry?utm_campaign=gmp_git_agentsamples_v1.0.0) (`encoding.decodePath` and `spherical.interpolate` / `spherical.computeHeading`)
+
+## Setup & Running Locally
+
+### 1. Obtain a Google Maps Platform API Key
+
+**Option A — Free Maps Demo Key (Fastest for Prototyping, Zero Billing Required):**
+1. Visit the [Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account (no billing card requested) and accept the Maps Demo Project Terms.
+3. Click to generate and copy your Demo Key. *(Note: The Demo Key has daily quota limits, is for prototyping only, and covers Maps JavaScript API, Places API, and `computeRoutes`; this app automatically falls back to `geometry.spherical` ranking when `computeRouteMatrix` is excluded.)*
+
+**Option B — Production Google Cloud Key:**
+1. Create an API key in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Enable **Maps JavaScript API**, **Places API (New)**, and **Routes API**.
+3. Apply HTTP referrer and API restrictions following [Restricting an API Key](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0) and [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
+
+### 2. Configure Environment & Build
+
+```bash
+cp .env.example .env
+# Edit .env and set GOOGLE_MAPS_API_KEY=<your_key>
+
+npm install --no-audit --no-fund
+npx tsc --noEmit && node --check serve-dist.mjs
+npm run build
+```
+
+### 3. Start the Production Server (with Runtime Env Injection & BFF Proxy)
+
+```bash
+node serve-dist.mjs --host 127.0.0.1 --port 4200
+```
+
+Open `http://127.0.0.1:4200` in your browser.
 
 ## Architecture Summary
 
-1. **Runtime Key Injection (`serve-dist.mjs`):** Reads `GOOGLE_MAPS_API_KEY` from `.env` at runtime and exposes `/env-config.js` (plus optional `/api/routes/compute`, `/api/routes/matrix`, and `/api/places/search` proxy routes) bound strictly to `127.0.0.1` with `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`.
-2. **Pre-Seeded LA Trip & Route Comparison:** On boot, `RideshareRoutingService` resolves `Union Station, Los Angeles, CA` and `Santa Monica Pier, Santa Monica, CA` via `Place.searchByText`, computes both the fastest (`DEFAULT_ROUTE`) and eco-friendly (`FUEL_EFFICIENT`) routes via `Route.computeRoutes`, and computes fuel/CO₂ savings plus Economy, Comfort, and Green fares.
-3. **Closest Driver Dispatch & Smooth Animation:** `RouteMatrix.computeRouteMatrix` ranks nearby simulated Los Angeles candidate drivers by live traffic-aware ETA, computes the pickup approach polyline, and animates the dispatched `MapAdvancedMarker` along pickup and trip polylines with heading rotation and live ETA countdown.
+- [`serve-dist.mjs`](./serve-dist.mjs): Loopback-bound (`127.0.0.1`) Node.js server that serves the Angular production bundle, injects `GOOGLE_MAPS_API_KEY` at runtime via `/env-config.js`, sets security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`), and exposes BFF proxy endpoints (`POST /api/routes/compute`, `POST /api/routes/matrix`, `POST /api/places/search`).
+- [`src/app/services/maps-loader.service.ts`](./src/app/services/maps-loader.service.ts): Dynamically loads `core`, `maps`, `marker`, `places`, `routes`, and `geometry` libraries via `@googlemaps/js-api-loader` (`setOptions` + `importLibrary`).
+- [`src/app/components/place-autocomplete-input.component.ts`](./src/app/components/place-autocomplete-input.component.ts): Standalone Angular component (`CUSTOM_ELEMENTS_SCHEMA`) mounting `PlaceAutocompleteElement`, listening to `gmp-select`, and resolving Place Details via `place.fetchFields()`.
+- [`src/app/services/rideshare-api.service.ts`](./src/app/services/rideshare-api.service.ts): Computes dual fastest vs. eco-friendly routes, ranks candidate drivers, and calculates transparent fares and CO₂/fuel savings.
+- [`src/app/app.component.ts`](./src/app/app.component.ts): Orchestrates the viewport-locked split-screen UI, `@angular/google-maps` `<google-map>`, `<map-polyline>`, `<map-advanced-marker>`, and 60fps `requestAnimationFrame` driver tracking.
 
-### Core Routing & Eco-Comparison Snippet
+### Core Implementation Snippet (Dual Route Computation)
 
 ```typescript
-const response = await Route.computeRoutes({
-  origin: pickup,
-  destination: dropoff,
-  travelMode: 'DRIVING' as google.maps.TravelMode,
-  routingPreference: 'TRAFFIC_AWARE_OPTIMAL' as google.maps.routes.RoutingPreference,
-  requestedReferenceRoutes: ['FUEL_EFFICIENT' as google.maps.routes.ReferenceRoute],
-  extraComputations: ['FUEL_CONSUMPTION' as google.maps.routes.ComputeRoutesExtraComputation],
+const { Route, RoutingPreference, ReferenceRoute, ComputeRoutesExtraComputation } =
+  await importLibrary('routes');
+
+const { routes } = await Route.computeRoutes({
+  origin,
+  destination,
+  travelMode: google.maps.TravelMode.DRIVING,
+  routingPreference: RoutingPreference.TRAFFIC_AWARE_OPTIMAL,
+  requestedReferenceRoutes: [ReferenceRoute.FUEL_EFFICIENT],
+  extraComputations: [ComputeRoutesExtraComputation.FUEL_CONSUMPTION],
   routeModifiers: {
-    vehicleInfo: { emissionType },
+    vehicleInfo: { emissionType: 'HYBRID' as google.maps.routes.VehicleEmissionType },
   },
   fields: [
     'distanceMeters',
@@ -36,49 +80,28 @@ const response = await Route.computeRoutes({
     'path',
     'routeLabels',
     'travelAdvisory',
-    'localizedValues',
   ],
+  internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0'],
 });
 ```
 
-## Setup & Running Locally
-
-### 1. Obtain a Google Maps Platform API Key
-
-**Fastest Option (Prototyping — No Billing Required):**
-1. Open the [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0) portal.
-2. Sign in with a Google account and accept the Maps Demo Project Terms.
-3. Generate and copy your temporary Demo Key.
-
-**Production Option:**
-Create an API key in [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, and **Routes API**, and apply [API key restrictions](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) (HTTP referrer restrictions + API restrictions).
-
-> **Cost Notice:** Usage of Google Maps Platform products and services in production may incur costs against your Google Cloud billing account. Subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
-
-### 2. Configure Environment & Run
-
-```bash
-cp .env.example .env
-# Edit .env and set GOOGLE_MAPS_API_KEY=<your-key>
-
-npm install --no-audit --no-fund
-npx tsc --noEmit && node --check serve-dist.mjs
-npm run build
-node serve-dist.mjs --host 127.0.0.1 --port 4200
-```
-
-Open `http://127.0.0.1:4200` in your browser.
-
-## Other Framework Implementations
+## Sample Implementations Across Frameworks
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/) *(current implementation)*
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Terms of Service & Licensing
+
+- **Cost Notice:** Usage of Google Maps Platform products and services may incur costs against your Google Cloud project billing account once you move beyond the free Maps Demo Key or free tier limits.
+- **Terms of Service:** Use of this application and Google Maps Platform APIs is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and applicable regional/EEA terms and Prohibited Territories restrictions.
+- **License Scope:** Any Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output. You are responsible for reviewing and testing the code for security and Terms of Service compliance.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

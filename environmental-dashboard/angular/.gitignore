@@ -4,6 +4,9 @@ build/
 .next/
 .svelte-kit/
 .venv/
+.angular/
 .env
 .env.local
-.angular/
+coverage/
+tmp/
+.DS_Store

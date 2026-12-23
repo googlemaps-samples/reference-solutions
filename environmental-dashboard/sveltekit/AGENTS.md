@@ -1,36 +1,46 @@
-# Agent Engineering Guidelines — Environmental Dashboard (SvelteKit)
+# AGENTS.md — Coding Agent Guardrails
 
-This repository implements the **Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard** in **SvelteKit + TypeScript** using strictly modern, non-deprecated Google Maps Platform APIs and secure server-side BFF proxies.
+This repository is a standalone **SvelteKit 3 + Svelte 5 + TypeScript** implementation of the **Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard**.
 
 ## Modern Google Maps Platform APIs Used
 
-- **Maps JavaScript API Loader v2 (`@googlemaps/js-api-loader`)**: `setOptions()` + `importLibrary()` guarded inside Svelte `onMount`.
-- **2D Vector Map (`google.maps.Map`)**: Initialized with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
-- **Markers**: `AdvancedMarkerElement` and `PinElement` (using `glyphText` and `marker.append(pinElement)`).
-- **Places Search & Autocomplete**: `PlaceAutocompleteElement` listening to `gmp-select` + `event.placePrediction.toPlace().fetchFields(...)`, plus server-side `places.googleapis.com/v1/places:searchText` with explicit `X-Goog-FieldMask`.
-- **Reverse Geocoding**: `google.maps.Geocoder` from `importLibrary('geocoding')`.
-- **Raster Heatmap Overlay**: Native `google.maps.ImageMapType` proxied via `/api/air-quality/tiles` (no WebGL dependency).
-- **Environmental REST APIs (Server BFF Proxies with `X-Goog-Api-Key` & `X-Goog-FieldMask`)**:
-  - Weather API (`weather.googleapis.com/v1/currentConditions:lookup`, `forecast/days:lookup`)
-  - Air Quality API (`airquality.googleapis.com/v1/currentConditions:lookup`, `mapTypes/US_AQI/heatmapTiles`)
-  - Pollen API (`pollen.googleapis.com/v1/forecast:lookup`)
-  - Solar API (`solar.googleapis.com/v1/buildingInsights:findClosest`)
-- **Routing (if added in future extensions)**: Always use `Route.computeRoutes` (`importLibrary('routes')`) or Routes API v2 (`routes.googleapis.com/directions/v2:computeRoutes`).
+- **Maps JS Loader (`@googlemaps/js-api-loader` v2):** Uses `setOptions()` and `importLibrary()` exclusively inside `onMount` so SSR never accesses browser globals.
+- **Usage Attribution:** Every `google.maps.Map` instance sets `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
+- **Map & Markers:** `google.maps.Map` (`mapId: 'DEMO_MAP_ID'`), `AdvancedMarkerElement`, `PinElement` (passing `PinElement` directly without `.element` or `.glyph`), `Rectangle`, and `ImageMapType`.
+- **Places & Geocoding:** `PlaceAutocompleteElement` (listening to `gmp-select` and calling `event.placePrediction.toPlace().fetchFields()`), `Geocoder` (`importLibrary('geocoding')`), and server-side Places API (New) `places:searchText` with `X-Goog-FieldMask`.
+- **Environmental REST APIs (via `/api/*` BFF endpoints):** Weather API (`currentConditions:lookup`, `forecast/days:lookup`), Air Quality API (`currentConditions:lookup`, `mapTypes/US_AQI/heatmapTiles`), Pollen API (`forecast:lookup`), and Solar API (`buildingInsights:findClosest`).
+- **Routing Policy:** If adding routing in future extensions, use `Route.computeRoutes` (`importLibrary('routes')`) or Routes API v2 (`routes.googleapis.com/directions/v2:computeRoutes`).
 
-## Strict Prohibitions for Future Coding Agents
+## Key Implementation Files
 
-NEVER introduce deprecated, disabled, or legacy Google Maps Platform APIs or wrappers:
+- `vite.config.ts` — SvelteKit 3 plugin and adapter configuration (`svelte.config.js` is not used in SvelteKit 3)
+- `src/env.ts` — Defines `PUBLIC_GOOGLE_MAPS_API_KEY` via `defineEnvVars` (`public: true, static: false`) for `$app/env/public`
+- `src/hooks.server.ts` — Security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`)
+- `src/lib/server/gmp.ts` — Shared server proxy helper reading `PUBLIC_GOOGLE_MAPS_API_KEY` from `$app/env/public`
+- `src/routes/api/places/search-text/+server.ts` — Server proxy for `places:searchText`
+- `src/routes/api/weather/current/+server.ts` — Server proxy for Weather `currentConditions:lookup`
+- `src/routes/api/weather/forecast/+server.ts` — Server proxy for Weather `forecast/days:lookup`
+- `src/routes/api/air-quality/current/+server.ts` — Server proxy for Air Quality `currentConditions:lookup`
+- `src/routes/api/air-quality/tiles/+server.ts` — Server proxy for Air Quality `heatmapTiles` PNGs
+- `src/routes/api/pollen/forecast/+server.ts` — Server proxy for Pollen `forecast:lookup`
+- `src/routes/api/solar/building-insights/+server.ts` — Server proxy for Solar `buildingInsights:findClosest`
+- `src/lib/components/MapCanvas.svelte` — Client-side Maps JS API v2 integration (imported via `#lib/components/...`)
+- `src/lib/components/HeaderBar.svelte` — Top bar controls and `PlaceAutocompleteElement` host
+- `src/lib/components/EnvironmentalSidebar.svelte` — Telemetry cards
+- `src/routes/+page.svelte` — Root page orchestrating Phoenix seed and live API fetching
 
-1. **NEVER** use `google.maps.Marker` — use `AdvancedMarkerElement` with a valid `mapId`.
-2. **NEVER** use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` — use `PlaceAutocompleteElement`, `AutocompleteSuggestion`, or `Place`.
-3. **NEVER** listen to retired `gmp-placeselect` — always listen to `gmp-select`.
-4. **NEVER** use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` — use `Route.computeRoutes` or Routes API v2.
-5. **NEVER** use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-6. **NEVER** use `@googlemaps/js-api-loader` v1 `new Loader(...).load()` — always use `setOptions()` + `importLibrary()`.
-7. **NEVER** use `PinElement.element` or `PinElement.glyph` — use `PinElement` directly with `glyphText` / `glyphSrc`.
-8. **NEVER** install banned wrappers (`svelte-google-maps`, `@beyonk/svelte-google-maps`, `@googlemaps/extended-component-library`).
-9. **NEVER** call CORS-blocked Google REST APIs directly from browser `fetch()` or hardcode API keys in source files; use `$env/dynamic/public` (`PUBLIC_GOOGLE_MAPS_API_KEY`) and SvelteKit `+server.ts` BFF proxies.
-10. **NEVER** bind local dev/preview servers to `0.0.0.0`; bind to `127.0.0.1` and retain `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN` in `src/hooks.server.ts`.
+## Hard Prohibitions for Future Agents
+
+NEVER introduce deprecated or banned Google Maps Platform APIs or patterns:
+- NEVER use `google.maps.Marker` (use `AdvancedMarkerElement` + `PinElement`).
+- NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` with `gmp-select`, `Place`, or `AutocompleteSuggestion`).
+- NEVER listen to `gmp-placeselect` (use `gmp-select`).
+- NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` / Routes API v2).
+- NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
+- NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()`.
+- NEVER use `PinElement.element` or `PinElement.glyph`.
+- NEVER install `svelte-google-maps`, `@beyonk/svelte-google-maps`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
+- NEVER hardcode API keys anywhere in source files or `.env.example`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -42,16 +52,16 @@ NEVER introduce deprecated, disabled, or legacy Google Maps Platform APIs or wra
 - **Transport Mode:** Full-Stack Server BFF
 - **API Key Tier:** Billed Google Cloud key required (Air Quality API, Pollen API, Solar API)
 - **Environment Variable:** `PUBLIC_GOOGLE_MAPS_API_KEY` in `.env`
-- **Detected JS Libraries:** `geocoding`, `maps`, `marker`, `places`
+- **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`
 - **Geo Libraries:** None
 - **Server `/api/*` Proxy Routes:** `/api/air-quality/current`, `/api/air-quality/tiles`, `/api/places/search-text`, `/api/pollen/forecast`, `/api/solar/building-insights`, `/api/weather/current`, `/api/weather/forecast`
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/lib/components/GoogleMapPanel.svelte`](./src/lib/components/GoogleMapPanel.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/components/GoogleMapPanel.svelte`](./src/lib/components/GoogleMapPanel.svelte), [`src/lib/components/HeaderBar.svelte`](./src/lib/components/HeaderBar.svelte), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **Map & Markers:** [`src/lib/components/MapCanvas.svelte`](./src/lib/components/MapCanvas.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/components/MapCanvas.svelte`](./src/lib/components/MapCanvas.svelte), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
 - **Backend API Proxy:** [`src/routes/api/air-quality/current/+server.ts`](./src/routes/api/air-quality/current/+server.ts), [`src/routes/api/air-quality/tiles/+server.ts`](./src/routes/api/air-quality/tiles/+server.ts), [`src/routes/api/places/search-text/+server.ts`](./src/routes/api/places/search-text/+server.ts), [`src/routes/api/pollen/forecast/+server.ts`](./src/routes/api/pollen/forecast/+server.ts), [`src/routes/api/solar/building-insights/+server.ts`](./src/routes/api/solar/building-insights/+server.ts), [`src/routes/api/weather/current/+server.ts`](./src/routes/api/weather/current/+server.ts), [`src/routes/api/weather/forecast/+server.ts`](./src/routes/api/weather/forecast/+server.ts)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

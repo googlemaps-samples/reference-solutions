@@ -10,6 +10,6 @@
     "build": "node --check app.js && node --check server.mjs && node -e \"import('node:fs').then(fs => { const required = ['index.html', 'app.js', 'styles.css', 'server.mjs', 'package.json']; for (const file of required) { if (!fs.existsSync(file)) throw new Error('Missing required asset: ' + file); } console.log('Build verified: syntax valid and all static assets present.'); })\""
   },
   "dependencies": {
-    "@googlemaps/js-api-loader": "^2.0.0"
+    "@googlemaps/js-api-loader": "^2.1.3"
   }
 }

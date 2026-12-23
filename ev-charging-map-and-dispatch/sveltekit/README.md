@@ -1,33 +1,38 @@
-# On-Demand Local Services & EV Roadside Dispatch — SvelteKit + TypeScript (`@googlemaps/js-api-loader` + Native Web Components: `Map`, `Circle`, `AdvancedMarkerElement`, `PinElement`, `PlaceAutocompleteElement`, `Place`, `Route.computeRoutes`, `RouteMatrix.computeRouteMatrix`, `Geocoder`)
+# On-Demand Local Services & EV Roadside Dispatch — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 
-A standalone Seattle-centered EV fast-charging and roadside auto-repair dispatch dashboard built with **SvelteKit + TypeScript**, using `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) and strictly modern, zero-deprecation Google Maps Platform APIs.
+A standalone **SvelteKit 3 + Svelte 5 + TypeScript** geospatial dispatch dashboard built with `@googlemaps/js-api-loader` v2 (`setOptions`, `importLibrary`), `google.maps.Map` (`mapId: "DEMO_MAP_ID"`), `AdvancedMarkerElement`, `PinElement`, `PlaceAutocompleteElement`, `Place.searchNearby`, `RouteMatrix.computeRouteMatrix`, `Route.computeRoutes`, `Geocoder`, `Circle`, `Polyline`, and `InfoWindow`.
 
-## Features
+A roadside assistance, mechanic, and EV fast-charging locator set in Seattle, with standalone implementations across multiple web frameworks. Use it as a starting point for on-demand driver support apps that connect stranded or traveling drivers with nearby help.
 
-- **Interactive Breakdown Pin & Proximity Ring:** Initializes a 2D vector map centered on Downtown Seattle (`47.6062, -122.3321`) with `mapId: "DEMO_MAP_ID"` and `internalUsageAttributionIds: ["gmp_git_agentsamples_v1.0.0"]`, a draggable `AdvancedMarkerElement` breakdown pin, and a configurable `5 km / 10 km / 15 km` `google.maps.Circle` search ring.
-- **Address Search & Reverse Geocoding:** Uses `PlaceAutocompleteElement` (`gmp-select` event + `event.placePrediction.toPlace()`) to jump to any Seattle address, or drag/click the map to update the pin and reverse-geocode the address via `Geocoder`.
-- **Live Nearby EV & Mechanic Discovery:** Queries Places API (New) via `Place.searchNearby` for `electric_vehicle_charging_station` (including `evChargeOptions` connector counts, availability, and max kW) and `car_repair` providers, computing open-hours status safely on the `weekly` channel from `regularOpeningHours.periods`.
-- **ETA Ranking & Turn-by-Turn Dispatch Routing:** Ranks all discovered options by live traffic-aware driving ETA using `RouteMatrix.computeRouteMatrix`, and draws the active dispatch polyline (`route.createPolylines`) plus step-by-step maneuvers using `Route.computeRoutes`.
+## Highlights
 
-## Setup & Local Development
+- Search for an address via `PlaceAutocompleteElement` (`gmp-select`) or drag/click the driver pin on the map to set a location and reverse-geocode its street address with `Geocoder`.
+- Find nearby EV charging stations (`electric_vehicle_charging_station`) and auto repair providers (`car_repair`) within a configurable 5 km to 15 km radius using `Place.searchNearby`.
+- Compare options ranked by live driving arrival time (`RouteMatrix.computeRouteMatrix`), with star ratings, opening hours, and EV connector availability / kW rates.
+- Select a station or provider to draw the live driving dispatch polyline and view turn-by-turn steps (`Route.computeRoutes`).
 
-### 1. Obtain a Google Maps Platform API Key
+## Quickstart & API Key Setup
 
-#### Option A: Free Maps Demo Key (Fastest for Prototyping — No Billing Required)
-1. Open [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account and accept the Maps Demo Project Terms.
-3. Click to generate and copy your Demo Key (subject to daily limits; prototyping only).
+### 1. Obtain an API Key
 
-#### Option B: Production Key via Google Cloud Console
-1. Create or select a project in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
+**Option A — Free Zero-Billing Maps Demo Key (Prototyping Only):**
+
+1. Open the [Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with a Google account (no billing card required).
+3. Accept the Maps Demo Project Terms when prompted.
+4. Generate and copy your demo key (subject to daily limits and demo terms; not for production).
+
+**Option B — Google Cloud Console Key (Production):**
+
+1. Create an API key in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
 2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Geocoding API**.
-3. Restrict the key by HTTP referrer and API scope following [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
+3. Restrict the key by HTTP referrer and designated APIs following the [API Key Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Restricting API Keys guide](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
 ### 2. Configure Environment & Run
 
 ```bash
 cp .env.example .env
-# Edit .env and set PUBLIC_GOOGLE_MAPS_API_KEY=<your_api_key>
+# Edit .env and set PUBLIC_GOOGLE_MAPS_API_KEY=<your_key>
 
 npm install --no-audit --no-fund
 npm run check
@@ -35,7 +40,7 @@ npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-For local hot-reload development:
+For local development with hot reload:
 
 ```bash
 npm run dev
@@ -43,65 +48,51 @@ npm run dev
 
 ## Architecture Summary
 
-- **SSR-Safe Loading:** `PUBLIC_GOOGLE_MAPS_API_KEY` is read via `$env/dynamic/public` and all Google Maps loading (`setOptions` + `importLibrary`) is strictly guarded inside Svelte's `onMount` lifecycle in [`src/routes/+page.svelte`](src/routes/+page.svelte).
-- **Zero-Deprecation Services ([`src/lib/dispatchService.ts`](src/lib/dispatchService.ts)):**
-  - `Place.searchNearby` discovers EV fast chargers and auto repair shops within the active radius.
-  - `RouteMatrix.computeRouteMatrix` computes driving distance and traffic-aware ETA to rank providers.
-  - `Route.computeRoutes` returns the route geometry (`createPolylines`) and `RouteLegStep` maneuver instructions.
-  - `Geocoder` reverse-geocodes dragged/clicked coordinates to street addresses.
-- **Security Headers ([`src/hooks.server.ts`](src/hooks.server.ts)):** Sets `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`.
+- **SSR-Safe Client Loading ([`src/lib/maps/loader.ts`](src/lib/maps/loader.ts)):** Reads `PUBLIC_GOOGLE_MAPS_API_KEY` from `$env/dynamic/public` and loads `maps`, `marker`, `places`, `routes`, `geocoding`, and `core` libraries in parallel inside Svelte's `onMount` lifecycle using `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`).
+- **Discovery, ETA Matrix & Dispatch Routing ([`src/lib/maps/dispatchService.ts`](src/lib/maps/dispatchService.ts)):** Queries `Place.searchNearby` for both `electric_vehicle_charging_station` and `car_repair`, ranks all discovered providers by live driving ETA via `RouteMatrix.computeRouteMatrix`, and calculates the active route polyline and turn-by-turn maneuver instructions via `Route.computeRoutes`.
+- **Weekly-Channel Safe Parsing & Safe DOM ([`src/lib/maps/formatters.ts`](src/lib/maps/formatters.ts)):** Summarizes `evChargeOptions` and computes open-now status from `regularOpeningHours.periods` without calling beta-only `place.isOpen()` on the `weekly` channel; builds `InfoWindow` content via `document.createElement` and `textContent`.
+- **Split-Viewport Dispatch UI ([`src/routes/+page.svelte`](src/routes/+page.svelte)):** Viewport-locked 100vh split layout with top autocomplete/address bar, filterable/ETA-sorted left dispatch sidebar, active route summary & turn-by-turn panel, and right interactive map pane with draggable `AdvancedMarkerElement`, dynamic `Circle` search ring, and `Polyline` route overlay.
 
 ### Core Implementation Snippet
 
 ```ts
+import { setOptions, importLibrary } from '@googlemaps/js-api-loader';
+
 setOptions({ key: apiKey, v: 'weekly', language: 'en', region: 'US' });
 
-const [
-  { Map, Circle },
-  { AdvancedMarkerElement, PinElement },
-  { PlaceAutocompleteElement }
-] = await Promise.all([
-  importLibrary('maps'),
-  importLibrary('marker'),
-  importLibrary('places')
-]);
+const [{ Map }, { AdvancedMarkerElement }, { Place }, { RouteMatrix, Route }] =
+	await Promise.all([
+		importLibrary('maps'),
+		importLibrary('marker'),
+		importLibrary('places'),
+		importLibrary('routes')
+	]);
 
-const map = new Map(mapContainerEl, {
-  center: { lat: 47.6062, lng: -122.3321 },
-  zoom: 12,
-  mapId: 'DEMO_MAP_ID',
-  internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
-});
-
-const autocompleteEl = new PlaceAutocompleteElement({
-  locationBias: { center: { lat: 47.6062, lng: -122.3321 }, radius: 25000 },
-  includedRegionCodes: ['us'],
-  internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
-});
-autocompleteEl.addEventListener('gmp-select', async (event) => {
-  const place = event.placePrediction.toPlace();
-  await place.fetchFields({ fields: ['location', 'formattedAddress'] });
+const map = new Map(mapElement, {
+	center: { lat: 47.6062, lng: -122.3321 },
+	zoom: 12,
+	mapId: 'DEMO_MAP_ID',
+	internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
 });
 ```
 
-## Documentation & Terms
-
-- [Maps JavaScript API Documentation](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) Documentation](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Routes API Documentation](https://developers.google.com/maps/documentation/routes/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Geocoding API Documentation](https://developers.google.com/maps/documentation/geocoding/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
-
-## Other Stack Implementations
+## Other Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/) *(current implementation)*
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/)
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Compliance & License Notice
+
+- Usage of Google Maps Platform products and services may incur costs against your Google Cloud billing account once moving beyond the free prototyping Maps Demo Key.
+- Use of this application is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), including regional terms (such as [EEA Terms](https://cloud.google.com/terms/maps-platform/eea?utm_campaign=gmp_git_agentsamples_v1.0.0)) and [Prohibited Territories](https://cloud.google.com/maps-platform/terms/maps-prohibited-territories?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output. You are responsible for review and testing to ensure security and compliance with relevant Terms of Service.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

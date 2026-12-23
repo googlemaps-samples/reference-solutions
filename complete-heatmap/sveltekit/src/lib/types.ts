@@ -1,75 +1,84 @@
-export type HazardType =
-	| 'Flash Flooding'
-	| 'Storm Surge'
-	| 'Road Closure'
-	| 'Downed Power Line'
-	| 'Drainage Overflow';
+export interface LatLngPoint {
+	lat: number;
+	lng: number;
+}
+
+export type IncidentType =
+	| 'street_flooding'
+	| 'storm_surge'
+	| 'downed_powerline'
+	| 'blocked_road'
+	| 'wind_damage';
+
+export interface IncidentTypeMeta {
+	value: IncidentType;
+	label: string;
+	defaultWeight: number;
+	badgeColor: string;
+}
 
 export interface HazardIncident {
 	id: string;
 	lat: number;
 	lng: number;
 	weight: number;
-	type: HazardType;
+	type: IncidentType;
 	address: string;
 	elevationMeters: number | null;
-	weatherSummary: string;
-	windText: string;
-	precipText: string;
 	reportedAt: string;
-	isUserReported?: boolean;
+	notes: string;
+	userSubmitted?: boolean;
 }
 
 export interface FloodZoneDefinition {
 	id: string;
 	name: string;
-	severity: 'High Risk' | 'Moderate-High' | 'Advisory';
-	description: string;
+	severity: 'severe' | 'high' | 'moderate';
+	advisory: string;
 	fillColor: string;
 	strokeColor: string;
-	paths: google.maps.LatLngLiteral[];
+	paths: LatLngPoint[];
 }
 
-export interface WeatherSnapshot {
+export interface WeatherSummary {
 	conditionText: string;
-	temperatureDisplay: string;
-	windSpeedText: string;
-	windGustText: string;
-	windDirectionText: string;
-	precipProbPercent: number | null;
-	precipQpfText: string;
-	thunderstormProbPercent: number | null;
+	temperatureLabel: string;
+	windSpeedLabel: string;
+	windGustLabel: string;
+	windDirection: string;
+	precipitationChance: string;
+	precipitationAmount: string;
 	isAvailable: boolean;
-	statusNote?: string;
+	errorMessage?: string;
 }
 
-export interface DraftIncidentReport {
-	lat: number;
-	lng: number;
+export interface IncidentEnrichment {
+	location: LatLngPoint;
 	address: string;
 	elevationMeters: number | null;
-	elevationNote: string;
-	weather: WeatherSnapshot;
-	hazardType: HazardType;
-	notes: string;
-	loading: boolean;
-	errorMessage: string | null;
+	elevationResolutionMeters: number | null;
+	weather: WeatherSummary;
+	insideFloodZones: FloodZoneDefinition[];
+	enrichedAt: string;
 }
 
-export interface ShelterPlace {
+export interface ShelterResult {
 	id: string;
-	displayName: string;
-	formattedAddress: string;
-	lat: number;
-	lng: number;
+	name: string;
+	address: string;
+	location: LatLngPoint;
 	types: string[];
+	category: 'hospital' | 'community_center';
 	rating: number | null;
 	userRatingCount: number | null;
 	businessStatus: string | null;
-	category: 'hospital' | 'community_center';
+	weekdayDescriptions: string[];
+	distanceFromOriginMeters: number;
+	insideFloodZone: boolean;
+	intersectingZoneNames: string[];
 }
 
-export interface RouteStepPreview {
+export interface RouteStepSummary {
 	instruction: string;
 	distanceText: string;
 }
@@ -78,15 +87,12 @@ export interface EvacuationRouteSummary {
 	shelterId: string;
 	shelterName: string;
 	shelterAddress: string;
-	originLabel: string;
-	durationText: string;
-	distanceText: string;
-	durationMillis: number;
 	distanceMeters: number;
-	avoidFloodZones: boolean;
-	usedBypassWaypoint: boolean;
-	bypassWaypointLabel: string | null;
+	durationMillis: number;
+	avoidFloodActive: boolean;
+	bypassApplied: boolean;
 	intersectsFloodZone: boolean;
-	intersectedZoneNames: string[];
-	stepPreviews: RouteStepPreview[];
+	intersectingZones: string[];
+	viaWaypointUsed: LatLngPoint | null;
+	steps: RouteStepSummary[];
 }

@@ -1,0 +1,488 @@
+<div class="app-shell">
+  <header class="top-header">
+    <div class="brand-group">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+          <circle cx="12" cy="10" r="4.2" fill="#fbbf24" />
+          <path
+            d="M4.5 17.5c2-2.4 4.7-3.5 7.5-3.5s5.5 1.1 7.5 3.5"
+            stroke="#ffffff"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+      <div class="brand-copy">
+        <h1 class="brand-title">EcoPulse</h1>
+        <span class="brand-subtitle">Hyperlocal Environmental &amp; Solar Intelligence</span>
+      </div>
+    </div>
+
+    <div class="autocomplete-wrap" data-testid="places-autocomplete-container">
+      @if (mapsReady()) {
+        <gmp-place-autocomplete
+          placeholder="Search any address, city, or landmark..."
+          internal-usage-attribution-ids="gmp_git_agentsamples_v1.0.0"
+          (gmp-select)="onPlaceSelect($event)"
+        ></gmp-place-autocomplete>
+      } @else {
+        <input
+          type="text"
+          class="autocomplete-placeholder"
+          disabled
+          placeholder="Search address or city..."
+          aria-label="Search address or city"
+        />
+      }
+    </div>
+
+    <div class="header-actions">
+      <div class="location-badge" data-testid="active-location-badge">
+        <span class="badge-dot" aria-hidden="true"></span>
+        <span class="badge-name">{{ activeLocation().name }}</span>
+        <span class="badge-coords">
+          {{ activeLocation().lat.toFixed(4) }}, {{ activeLocation().lng.toFixed(4) }}
+        </span>
+      </div>
+
+      <button
+        type="button"
+        class="toolbar-btn"
+        data-testid="reset-phoenix-btn"
+        (click)="loadPhoenixSeed()"
+        title="Reset to Phoenix City Hall"
+      >
+        Reset Phoenix
+      </button>
+
+      <button
+        type="button"
+        class="toolbar-btn"
+        data-testid="units-toggle-btn"
+        (click)="toggleUnits()"
+        [attr.aria-pressed]="unitsSystem() === 'METRIC'"
+      >
+        {{ unitsSystem() === 'IMPERIAL' ? '°F · Imperial' : '°C · Metric' }}
+      </button>
+
+      <button
+        type="button"
+        class="toolbar-btn"
+        [class.is-active]="aqiOverlayEnabled()"
+        data-testid="aqi-layer-toggle"
+        (click)="toggleAqiLayer()"
+        [attr.aria-pressed]="aqiOverlayEnabled()"
+      >
+        AQI Heatmap
+      </button>
+
+      <button
+        type="button"
+        class="toolbar-btn"
+        [class.is-active]="mapTypeId() === 'hybrid'"
+        data-testid="map-type-toggle"
+        (click)="toggleMapType()"
+        [attr.aria-pressed]="mapTypeId() === 'hybrid'"
+      >
+        {{ mapTypeId() === 'roadmap' ? 'Satellite' : 'Roadmap' }}
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar" data-testid="environmental-sidebar">
+      @if (apiKeyMissing() || mapsLoadError()) {
+        <section class="card card-warning">
+          <h2 class="card-title">API Key Configuration Required</h2>
+          <p class="muted-copy">
+            {{ mapsLoadError() }}
+          </p>
+          <p class="muted-copy">
+            Copy <code>.env.example</code> to <code>.env</code> and set
+            <code>GOOGLE_MAPS_API_KEY</code> (supports a free zero-billing Maps Demo Key).
+          </p>
+        </section>
+      }
+
+      <!-- Selected Location Card -->
+      <section class="card location-card" data-testid="selected-location-card">
+        <div class="card-header-row">
+          <span class="eyebrow">Inspected Target</span>
+          <span class="source-pill">{{ activeLocation().source }}</span>
+        </div>
+        <h2 class="location-name">{{ activeLocation().name }}</h2>
+        <p class="location-address">{{ activeLocation().formattedAddress }}</p>
+        <div class="coords-row">
+          <span>Lat {{ activeLocation().lat.toFixed(5) }}</span>
+          <span>Lng {{ activeLocation().lng.toFixed(5) }}</span>
+        </div>
+        <p class="hint-text">
+          Search a place above or click any building on the map to inspect local conditions and
+          rooftop solar capacity.
+        </p>
+      </section>
+
+      <!-- Weather Card -->
+      <section class="card" data-testid="weather-card">
+        <div class="card-header-row">
+          <h2 class="card-title">Current Weather &amp; 5-Day Forecast</h2>
+          @if (weatherLoading()) {
+            <span class="status-chip">Updating…</span>
+          }
+        </div>
+
+        @if (weatherError()) {
+          <p class="error-copy">{{ weatherError() }}</p>
+        } @else if (weatherCurrent(); as weather) {
+          <div class="weather-hero">
+            <div class="weather-primary">
+              @if (getWeatherIconUrl(weather.weatherCondition?.iconBaseUri); as iconUrl) {
+                <img
+                  [src]="iconUrl"
+                  [alt]="weather.weatherCondition?.description?.text || 'Weather icon'"
+                  class="weather-icon"
+                  width="44"
+                  height="44"
+                />
+              }
+              <div>
+                <div class="weather-temp">{{ formatTemp(weather.temperature?.degrees) }}</div>
+                <div class="weather-desc">
+                  {{ weather.weatherCondition?.description?.text || 'Clear' }}
+                </div>
+              </div>
+            </div>
+            <div class="weather-feels">
+              Feels like {{ formatTemp(weather.feelsLikeTemperature?.degrees) }}
+            </div>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="metric-box">
+              <span class="metric-label">Humidity</span>
+              <span class="metric-value">{{ weather.relativeHumidity ?? '--' }}%</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">UV Index</span>
+              <span class="metric-value">{{ weather.uvIndex ?? '--' }}</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Wind</span>
+              <span class="metric-value">
+                {{ formatWind(weather.wind?.speed?.value, weather.wind?.speed?.unit) }}
+              </span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Precip</span>
+              <span class="metric-value">
+                {{ weather.precipitation?.probability?.percent ?? 0 }}% ·
+                {{
+                  formatPrecipQpf(
+                    weather.precipitation?.qpf?.quantity,
+                    weather.precipitation?.qpf?.unit
+                  )
+                }}
+              </span>
+            </div>
+          </div>
+
+          <div class="forecast-section" data-testid="weather-forecast-list">
+            <div class="sub-heading">5-Day Outlook</div>
+            <div class="forecast-list">
+              @for (day of weatherForecast(); track $index) {
+                <div class="forecast-row">
+                  <span class="forecast-day">{{ formatForecastDate(day) }}</span>
+                  <span class="forecast-cond">
+                    @if (
+                      getWeatherIconUrl(
+                        day.daytimeForecast?.weatherCondition?.iconBaseUri ||
+                          day.fullDayForecast?.weatherCondition?.iconBaseUri
+                      );
+                      as fIcon
+                    ) {
+                      <img [src]="fIcon" alt="" width="20" height="20" />
+                    }
+                    <span>
+                      {{
+                        day.daytimeForecast?.weatherCondition?.description?.text ||
+                          day.fullDayForecast?.weatherCondition?.description?.text ||
+                          'Forecast'
+                      }}
+                    </span>
+                  </span>
+                  <span class="forecast-temps">
+                    <strong>{{ formatTemp(day.maxTemperature?.degrees) }}</strong>
+                    <span class="temp-low">{{ formatTemp(day.minTemperature?.degrees) }}</span>
+                  </span>
+                </div>
+              }
+            </div>
+          </div>
+        } @else if (!apiKeyMissing()) {
+          <p class="muted-copy">Loading live Weather API metrics…</p>
+        }
+      </section>
+
+      <!-- Air Quality Card -->
+      <section class="card" data-testid="air-quality-card">
+        <div class="card-header-row">
+          <h2 class="card-title">Air Quality Index</h2>
+          @if (airQualityLoading()) {
+            <span class="status-chip">Updating…</span>
+          }
+        </div>
+
+        @if (airQualityError()) {
+          <p class="error-copy">{{ airQualityError() }}</p>
+        } @else if (airQuality(); as aq) {
+          @if (primaryAqi(); as idx) {
+            <div class="aqi-hero">
+              <div
+                class="aqi-score-badge"
+                [style.background-color]="getAqiBadgeColor(idx)"
+              >
+                <span class="aqi-number">{{ idx.aqiDisplay || idx.aqi }}</span>
+                <span class="aqi-scale">{{ idx.displayName || 'AQI' }}</span>
+              </div>
+              <div class="aqi-summary">
+                <div class="aqi-category">{{ idx.category || 'Air Quality' }}</div>
+                @if (idx.dominantPollutant) {
+                  <div class="aqi-dominant">
+                    Dominant pollutant:
+                    <strong>{{ idx.dominantPollutant.toUpperCase() }}</strong>
+                  </div>
+                }
+                @if (universalAqi(); as uaqi) {
+                  @if (uaqi.code !== idx.code) {
+                    <div class="aqi-uaqi">
+                      Universal AQI: {{ uaqi.aqiDisplay || uaqi.aqi }} ({{ uaqi.category }})
+                    </div>
+                  }
+                }
+              </div>
+            </div>
+          }
+
+          @if (aq.pollutants?.length) {
+            <div class="sub-heading">Measured Pollutants</div>
+            <div class="pollutants-grid">
+              @for (p of aq.pollutants; track p.code || $index) {
+                <div class="pollutant-chip">
+                  <span class="pollutant-name">{{ p.displayName || p.code }}</span>
+                  <span class="pollutant-val">
+                    {{ p.concentration?.value !== undefined ? p.concentration?.value?.toFixed(1) : '--' }}
+                    <small>{{ formatPollutantUnit(p.concentration?.units) }}</small>
+                  </span>
+                </div>
+              }
+            </div>
+          }
+
+          @if (aq.healthRecommendations?.generalPopulation) {
+            <div class="guidance-box">
+              <div class="sub-heading">Health Guidance</div>
+              <p class="guidance-text">{{ aq.healthRecommendations?.generalPopulation }}</p>
+              @if (aq.healthRecommendations?.lungDiseasePopulation) {
+                <p class="guidance-subtext">
+                  <strong>Sensitive groups:</strong>
+                  {{ aq.healthRecommendations?.lungDiseasePopulation }}
+                </p>
+              }
+            </div>
+          }
+        } @else if (!apiKeyMissing()) {
+          <p class="muted-copy">Loading Air Quality API telemetry…</p>
+        }
+      </section>
+
+      <!-- Pollen Card -->
+      <section class="card" data-testid="pollen-card">
+        <div class="card-header-row">
+          <h2 class="card-title">Pollen &amp; Allergens</h2>
+          @if (pollenLoading()) {
+            <span class="status-chip">Updating…</span>
+          }
+        </div>
+
+        @if (pollenError()) {
+          <p class="error-copy">{{ pollenError() }}</p>
+        } @else if (todayPollenTypes().length) {
+          <div class="pollen-grid">
+            @for (ptype of todayPollenTypes(); track ptype.code) {
+              <div class="pollen-tile">
+                <div class="pollen-tile-top">
+                  <span class="pollen-type">{{ ptype.displayName || ptype.code }}</span>
+                  <span
+                    class="season-dot"
+                    [class.in-season]="ptype.inSeason"
+                    [title]="ptype.inSeason ? 'In season' : 'Out of season'"
+                  >
+                    {{ ptype.inSeason ? 'Active' : 'Low' }}
+                  </span>
+                </div>
+                <div class="pollen-upi-row">
+                  <span
+                    class="pollen-badge"
+                    [style.background-color]="getPollenColor(ptype)"
+                  >
+                    UPI {{ ptype.indexInfo?.value ?? 0 }}/5
+                  </span>
+                  <span class="pollen-cat">{{ ptype.indexInfo?.category || 'None' }}</span>
+                </div>
+              </div>
+            }
+          </div>
+
+          @if (activePollenPlants().length) {
+            <div class="sub-heading">Active Plant Allergens</div>
+            <div class="plants-list">
+              @for (plant of activePollenPlants(); track plant.code || $index) {
+                <div class="plant-row">
+                  <span class="plant-name">{{ plant.displayName || plant.code }}</span>
+                  <span class="plant-meta">
+                    {{ plant.indexInfo?.category || (plant.inSeason ? 'In season' : 'Trace') }}
+                  </span>
+                </div>
+              }
+            </div>
+          }
+
+          @if (todayPollenTypes()[0]?.healthRecommendations?.[0]; as pollenAdvice) {
+            <div class="guidance-box">
+              <p class="guidance-text">{{ pollenAdvice }}</p>
+            </div>
+          }
+        } @else if (!apiKeyMissing()) {
+          <p class="muted-copy">Loading Pollen API forecast…</p>
+        }
+      </section>
+
+      <!-- Rooftop Solar Card -->
+      <section class="card solar-card" data-testid="solar-card">
+        <div class="card-header-row">
+          <h2 class="card-title">Rooftop Solar Potential</h2>
+          @if (solarLoading()) {
+            <span class="status-chip">Updating…</span>
+          } @else if (solar()?.imageryQuality; as quality) {
+            <span class="quality-pill">{{ quality }} Imagery</span>
+          }
+        </div>
+
+        @if (solarError()) {
+          <p class="error-copy">{{ solarError() }}</p>
+        } @else if (solar(); as solarData) {
+          @if (solarData.available === false) {
+            <div class="solar-fallback" data-testid="solar-non-coverage">
+              <div class="fallback-title">No Rooftop Solar Building Match</div>
+              <p class="muted-copy">
+                {{
+                  solarData.message ||
+                    'Solar API imagery is unavailable or no building lies within 50 meters of this coordinate.'
+                }}
+              </p>
+              <p class="hint-text">
+                Try clicking directly on a building rooftop or searching a city address.
+              </p>
+            </div>
+          } @else if (solarData.solarPotential; as sp) {
+            <div class="metrics-grid">
+              <div class="metric-box metric-solar">
+                <span class="metric-label">Max Panels</span>
+                <span class="metric-value">{{ sp.maxArrayPanelsCount ?? '--' }} panels</span>
+              </div>
+              <div class="metric-box metric-solar">
+                <span class="metric-label">Array Capacity</span>
+                <span class="metric-value">{{ getSolarArrayKw() }} kW</span>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">Annual Sunshine</span>
+                <span class="metric-value">
+                  {{
+                    sp.maxSunshineHoursPerYear !== undefined
+                      ? (sp.maxSunshineHoursPerYear | number : '1.0-0') + ' hrs/yr'
+                      : '--'
+                  }}
+                </span>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">Est. Output</span>
+                <span class="metric-value">{{ getSolarYearlyKwh() }}</span>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">Roof Area</span>
+                <span class="metric-value">{{ getSolarRoofArea() }}</span>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">CO₂ Offset</span>
+                <span class="metric-value">
+                  {{
+                    sp.carbonOffsetFactorKgPerMwh !== undefined
+                      ? (sp.carbonOffsetFactorKgPerMwh | number : '1.0-0') + ' kg/MWh'
+                      : '--'
+                  }}
+                </span>
+              </div>
+            </div>
+          }
+        } @else if (!apiKeyMissing()) {
+          <p class="muted-copy">Loading Solar API building insights…</p>
+        }
+      </section>
+    </aside>
+
+    <section class="map-pane">
+      <div class="map-container" data-testid="map-container">
+        @if (mapsReady()) {
+          <google-map
+            width="100%"
+            height="100%"
+            [center]="mapCenter()"
+            [zoom]="mapZoom()"
+            [mapTypeId]="googleMapTypeId()"
+            [options]="mapOptions"
+            (mapInitialized)="onMapInitialized($event)"
+            (mapClick)="onMapClick($event)"
+          >
+            <map-advanced-marker
+              [position]="selectedPosition()"
+              [content]="markerPin()"
+              [title]="activeLocation().name"
+            />
+            @if (solarBounds(); as bounds) {
+              <map-rectangle [bounds]="bounds" [options]="solarBoundsOptions" />
+            }
+          </google-map>
+        } @else {
+          <div class="map-fallback-state">
+            @if (apiKeyMissing()) {
+              <div class="map-fallback-card">
+                <h2>Google Map Standby</h2>
+                <p>
+                  Set <code>GOOGLE_MAPS_API_KEY</code> in <code>.env</code> and restart
+                  <code>serve-dist.mjs</code> to render the interactive map and live telemetry.
+                </p>
+              </div>
+            } @else {
+              <div class="map-fallback-card">
+                <p>Loading Google Maps JavaScript API…</p>
+              </div>
+            }
+          </div>
+        }
+      </div>
+
+      @if (aqiOverlayEnabled()) {
+        <div class="aqi-legend" aria-label="US AQI Heatmap Legend">
+          <span class="legend-title">US AQI Overlay</span>
+          <div class="legend-bar"></div>
+          <div class="legend-labels">
+            <span>Good</span>
+            <span>Moderate</span>
+            <span>Unhealthy</span>
+            <span>Hazardous</span>
+          </div>
+        </div>
+      }
+    </section>
+  </main>
+</div>

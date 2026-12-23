@@ -1,34 +1,42 @@
-# Coding Agent Guidelines — Field Workforce Geofenced Attendance & Site Audit Router (Angular)
+# AGENTS.md — Angular Standalone Geofencing & Audit Router
 
-This Angular standalone application enforces a strict **Zero-Legacy Google Maps Platform Mandate** and runtime API key security model. Future coding agents modifying this repository MUST follow these rules.
+This repository implements the **Field Workforce Geofenced Attendance & Site Audit Router** using **Angular 22 Standalone Components**, **`@angular/google-maps`**, **`@googlemaps/js-api-loader` v2**, and **Terra Draw**.
 
-## Modern Google Maps Platform APIs Used Here
+## Modern Google Maps Platform APIs Used
 
-- **Loader:** `@googlemaps/js-api-loader` v2 (`setOptions()` + `importLibrary()`)
-- **Angular Map Wrapper:** `@angular/google-maps` (`GoogleMap`, `MapAdvancedMarker`, `MapPolygon`, `MapPolyline`, `MapInfoWindow`) with `schemas: [CUSTOM_ELEMENTS_SCHEMA]`
-- **Map Initialization:** `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`
-- **Markers & Pins:** `AdvancedMarkerElement` (`<map-advanced-marker>`) and `PinElement` using `glyphText`, `background`, `borderColor`, `glyphColor`
-- **Places Discovery:** `Place.searchByText()` (`importLibrary('places')`) with explicit `fields` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`
-- **Multi-Stop Routing & Waypoint Optimization:** `Route.computeRoutes()` (`importLibrary('routes')`) with `optimizeWaypointOrder: true` and `routingPreference: 'TRAFFIC_AWARE'`
-- **Reverse Geocoding:** `Geocoder.geocode({ location })` (`importLibrary('geocoding')`)
-- **Geofence Containment:** `google.maps.geometry.poly.containsLocation()` (`importLibrary('geometry')`)
-- **Polygon Drawing:** `TerraDraw` + `TerraDrawGoogleMapsAdapter` (`terra-draw` + `terra-draw-google-maps-adapter`)
+All Maps integrations in this project strictly adhere to the zero-deprecation standard:
 
-## Strictly Forbidden Legacy / Deprecated APIs & Patterns
+- **Dynamic Library Loader:** `@googlemaps/js-api-loader` v2 functional API (`setOptions()` + `importLibrary()`).
+- **Interactive 2D Vector Map:** `@angular/google-maps` `GoogleMap` (`<google-map>`) configured with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
+- **Markers & Pins:** `@angular/google-maps` `MapAdvancedMarker` (`<map-advanced-marker>`) backed by `google.maps.marker.AdvancedMarkerElement` and `google.maps.marker.PinElement` (`glyphText`, never deprecated `glyph` or `.element`).
+- **Geofence Containment:** `google.maps.geometry.poly.containsLocation()` (`importLibrary('geometry')`) against `MapPolygon` (`<map-polygon>`) and Terra Draw GeoJSON polygons.
+- **Interactive Geofence Drawing:** `TerraDraw` + `TerraDrawGoogleMapsAdapter` (`terra-draw` and `terra-draw-google-maps-adapter`) with `TerraDrawPolygonMode` and `TerraDrawSelectMode`.
+- **Reverse Geocoding:** `google.maps.Geocoder` (`importLibrary('geocoding')`) via `geocoder.geocode({ location })`.
+- **Live Site Discovery:** `google.maps.places.Place.searchByText()` (`importLibrary('places')`) with explicit `fields` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
+- **Optimized Multi-Stop Routing:** `google.maps.routes.Route.computeRoutes()` (`importLibrary('routes')`) with `optimizeWaypointOrder: true`, `travelMode: 'DRIVING'`, `routingPreference: 'TRAFFIC_AWARE'`, and `MapPolyline` (`<map-polyline>`).
 
-NEVER introduce any of the following in this project:
+## Strict Prohibitions for Future Agents
 
-1. `google.maps.Marker` or `<map-marker>` — always use `AdvancedMarkerElement` / `<map-advanced-marker>` with a valid `mapId`.
-2. `google.maps.places.PlacesService`, `Autocomplete`, `AutocompleteService`, or `SearchBox` — always use `Place.searchByText`, `Place.searchNearby`, `PlaceAutocompleteElement` (`gmp-select`), or `AutocompleteSuggestion.fetchAutocompleteSuggestions`.
-3. `google.maps.DirectionsService`, `DirectionsRenderer`, `MapDirectionsService`, `MapDirectionsRenderer`, or `DistanceMatrixService` — always use `Route.computeRoutes()` or `RouteMatrix`.
-4. `google.maps.drawing` (`DrawingManager`) — always use `TerraDraw` + `TerraDrawGoogleMapsAdapter`.
-5. `google.maps.visualization.HeatmapLayer` or `MapHeatmapLayer`.
-6. `@googlemaps/js-api-loader` v1 `new Loader(...).load()` — always use v2 `setOptions()` + `importLibrary()`.
-7. `PinElement.element` or `PinElement.glyph` — pass `PinElement` directly and configure `glyphText` / `glyphSrc`.
-8. `@googlemaps/extended-component-library` (`<gmpx-*>`) or legacy event `gmp-placeselect`.
-9. Direct browser `fetch()` calls to `places.googleapis.com`, `routes.googleapis.com`, `geocode.googleapis.com`, or `addressvalidation.googleapis.com` (blocked by CORS in browser-only apps).
-10. Hardcoding `GOOGLE_MAPS_API_KEY` anywhere in source files, `environment.ts`, or `.env.example`. Always load it at runtime via `serve-dist.mjs` (`/env-config.js`) from `.env` or `process.env`.
-11. Binding `serve-dist.mjs` to anything other than `127.0.0.1` / `localhost`.
+NEVER introduce any legacy, deprecated, or banned Google Maps Platform APIs or packages:
+
+- NEVER use `google.maps.Marker` or `<map-marker>` (`MapMarker`).
+- NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or the `gmp-placeselect` event.
+- NEVER use `google.maps.DirectionsService`, `DirectionsRenderer`, `<map-directions-renderer>`, `MapDirectionsService`, or `google.maps.DistanceMatrixService`.
+- NEVER use `google.maps.drawing` or `google.maps.visualization.HeatmapLayer` (`<map-heatmap-layer>`).
+- NEVER use `@googlemaps/extended-component-library` (`<gmpx-*>`), `google-map-react`, `@react-google-maps/api`, or `@googlemaps/js-api-loader` v1 `new Loader()`.
+- NEVER hardcode `GOOGLE_MAPS_API_KEY` in source files, `environment.ts`, or `.env.example`. Always inject it at runtime via `/env-config.js` served by [`serve-dist.mjs`](serve-dist.mjs).
+- NEVER call `places.googleapis.com`, `routes.googleapis.com`, or `geocode.googleapis.com` directly from browser `fetch()`.
+
+## Key Implementation Files
+
+- [`src/app/app.ts`](src/app/app.ts) — Root Angular 22 standalone component coordinating signals, Terra Draw lifecycle, and `@angular/google-maps` overlays.
+- [`src/app/app.html`](src/app/app.html) — Split-screen header, Operations Sidebar (3 cards), floating `#terra-draw-toolbar`, and `<google-map>` canvas.
+- [`src/app/app.css`](src/app/app.css) — Viewport-locked layout and responsive mobile styles.
+- [`src/app/services/google-maps-loader.service.ts`](src/app/services/google-maps-loader.service.ts) — `@googlemaps/js-api-loader` v2 initialization using runtime `window.__ENV__.GOOGLE_MAPS_API_KEY`.
+- [`src/app/services/workforce-maps.service.ts`](src/app/services/workforce-maps.service.ts) — `Geocoder`, `Place.searchByText`, `Route.computeRoutes`, and `geometry.poly.containsLocation` wrappers.
+- [`src/app/data/austin-seed.data.ts`](src/app/data/austin-seed.data.ts) — Pre-seeded Austin geofence polygons and simulated worker GPS presets.
+- [`src/app/models/workforce.models.ts`](src/app/models/workforce.models.ts) — Shared TypeScript interfaces and types.
+- [`serve-dist.mjs`](serve-dist.mjs) — Loopback (`127.0.0.1`) static server with `/env-config.js` runtime API key injection and security headers.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -46,9 +54,9 @@ NEVER introduce any of the following in this project:
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/app/app.component.html`](./src/app/app.component.html), [`src/app/app.component.ts`](./src/app/app.component.ts)
-- **Places, Routes & Geo Services:** [`src/app/services/google-maps.service.ts`](./src/app/services/google-maps.service.ts)
-- **App Entry & Config:** [`serve-dist.mjs`](./serve-dist.mjs), [`src/app/app.component.ts`](./src/app/app.component.ts)
+- **Map & Markers:** [`src/app/app.html`](./src/app/app.html), [`src/app/app.ts`](./src/app/app.ts)
+- **Places, Routes & Geo Services:** [`src/app/services/workforce-maps.service.ts`](./src/app/services/workforce-maps.service.ts)
+- **App Entry & Config:** [`serve-dist.mjs`](./serve-dist.mjs)
 
 ### Verified Commands
 

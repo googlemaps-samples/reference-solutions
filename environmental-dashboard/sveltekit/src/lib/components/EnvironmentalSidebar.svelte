@@ -1,424 +1,436 @@
 <script lang="ts">
+  import {
+    AlertTriangle,
+    CloudSun,
+    Flower2,
+    MapPin,
+    Sun,
+    Wind
+  } from '@lucide/svelte';
   import type {
-    ActiveLocation,
-    AirQualityCurrentResponse,
-    EnvironmentalPanelState,
+    AirQualityResponse,
     PollenForecastResponse,
+    SelectedLocation,
     SolarBuildingInsightsResponse,
     UnitsSystem,
     WeatherCurrentResponse,
     WeatherForecastResponse
-  } from '$lib/types/environmental';
+  } from '#lib/types/environmental';
+  import {
+    formatAqiColor,
+    formatArea,
+    formatCoords,
+    formatForecastDayName,
+    formatHealthGroupLabel,
+    formatNumber,
+    formatPollenColor,
+    formatTemp,
+    formatWind,
+    getPrimaryAqiIndex
+  } from '#lib/utils/formatters';
 
   interface Props {
-    activeLocation: ActiveLocation;
-    unitsSystem: UnitsSystem;
-    weatherCurrent: EnvironmentalPanelState<WeatherCurrentResponse>;
-    weatherForecast: EnvironmentalPanelState<WeatherForecastResponse>;
-    airQuality: EnvironmentalPanelState<AirQualityCurrentResponse>;
-    pollen: EnvironmentalPanelState<PollenForecastResponse>;
-    solar: EnvironmentalPanelState<SolarBuildingInsightsResponse>;
+    location: SelectedLocation;
+    units: UnitsSystem;
+    loading: boolean;
+    weatherCurrent: WeatherCurrentResponse | null;
+    weatherForecast: WeatherForecastResponse | null;
+    weatherError: string | null;
+    airQuality: AirQualityResponse | null;
+    airQualityError: string | null;
+    pollen: PollenForecastResponse | null;
+    pollenError: string | null;
+    solar: SolarBuildingInsightsResponse | null;
+    solarError: string | null;
   }
 
   let {
-    activeLocation,
-    unitsSystem,
+    location,
+    units,
+    loading,
     weatherCurrent,
     weatherForecast,
+    weatherError,
     airQuality,
+    airQualityError,
     pollen,
-    solar
+    pollenError,
+    solar,
+    solarError
   }: Props = $props();
 
-  const tempSymbol = $derived(unitsSystem === 'IMPERIAL' ? '°F' : '°C');
-  const speedSymbol = $derived(unitsSystem === 'IMPERIAL' ? 'mph' : 'km/h');
-  const precipUnitSymbol = $derived(unitsSystem === 'IMPERIAL' ? 'in' : 'mm');
+  let primaryAqi = $derived(getPrimaryAqiIndex(airQuality));
+  let todayPollen = $derived(pollen?.dailyInfo?.[0] ?? null);
+  let activePlants = $derived(
+    (todayPollen?.plantInfo ?? []).filter((plant) => plant.inSeason || plant.indexInfo)
+  );
+  let healthRecommendations = $derived(
+    Object.entries(airQuality?.healthRecommendations ?? {}).filter(([, text]) => Boolean(text))
+  );
 
-  function formatTemp(val: number | undefined): string {
-    if (typeof val !== 'number' || Number.isNaN(val)) return '—';
-    return `${Math.round(val)}${tempSymbol}`;
-  }
-
-  function formatForecastDay(displayDate?: { year: number; month: number; day: number }): string {
-    if (!displayDate) return '—';
-    const d = new Date(Date.UTC(displayDate.year, displayDate.month - 1, displayDate.day));
-    return d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-  }
-
-  function resolveAqiColor(color?: { red?: number; green?: number; blue?: number }): string {
-    if (!color) return '#e2e8f0';
-    const r = color.red ?? 0;
-    const g = color.green ?? 0;
-    const b = color.blue ?? 0;
-    const maxChannel = Math.max(r, g, b);
-    const scale = maxChannel <= 1 ? 255 : 1;
-    const ri = Math.round(r * scale);
-    const gi = Math.round(g * scale);
-    const bi = Math.round(b * scale);
-    return `rgb(${ri}, ${gi}, ${bi})`;
-  }
-
-  function getContrastText(color?: { red?: number; green?: number; blue?: number }): string {
-    if (!color) return '#0f172a';
-    const r = color.red ?? 0;
-    const g = color.green ?? 0;
-    const b = color.blue ?? 0;
-    const maxChannel = Math.max(r, g, b);
-    const scale = maxChannel <= 1 ? 255 : 1;
-    const luminance = (0.299 * r * scale + 0.587 * g * scale + 0.114 * b * scale) / 255;
-    return luminance < 0.55 ? '#ffffff' : '#0f172a';
-  }
-
-  function formatRoofArea(meters2: number | undefined): string {
-    if (typeof meters2 !== 'number') return '—';
-    if (unitsSystem === 'IMPERIAL') {
-      return `${Math.round(meters2 * 10.7639).toLocaleString()} sq ft`;
-    }
-    return `${Math.round(meters2).toLocaleString()} m²`;
-  }
-
-  const primaryAqi = $derived.by(() => {
-    const indexes = airQuality.data?.indexes;
-    if (!indexes?.length) return null;
-    return indexes.find((idx) => idx.code === 'usa_epa') ?? indexes[0];
+  let solarCapacityKw = $derived.by(() => {
+    const panels = solar?.solarPotential?.maxArrayPanelsCount;
+    const watts = solar?.solarPotential?.panelCapacityWatts;
+    if (typeof panels !== 'number' || typeof watts !== 'number') return null;
+    return (panels * watts) / 1000;
   });
 
-  const primaryHealthAdvice = $derived.by(() => {
-    const recs = airQuality.data?.healthRecommendations;
-    if (!recs) return null;
-    return (
-      recs.generalPopulation ||
-      recs.lungDiseasePopulation ||
-      Object.values(recs).find((v) => Boolean(v)) ||
-      null
-    );
-  });
-
-  const todayPollen = $derived(pollen.data?.dailyInfo?.[0] ?? null);
-
-  const solarArrayKw = $derived.by(() => {
-    const sp = solar.data?.solarPotential;
-    if (!sp?.maxArrayPanelsCount || !sp?.panelCapacityWatts) return null;
-    return ((sp.maxArrayPanelsCount * sp.panelCapacityWatts) / 1000).toFixed(1);
-  });
-
-  const solarYearlyKwh = $derived.by(() => {
-    const configs = solar.data?.solarPotential?.solarPanelConfigs;
+  let bestSolarConfig = $derived.by(() => {
+    const configs = solar?.solarPotential?.solarPanelConfigs;
     if (!configs?.length) return null;
-    const maxCfg = configs[configs.length - 1];
-    return typeof maxCfg?.yearlyEnergyDcKwh === 'number'
-      ? Math.round(maxCfg.yearlyEnergyDcKwh).toLocaleString()
-      : null;
+    return configs[configs.length - 1];
+  });
+
+  let annualCo2Kg = $derived.by(() => {
+    const kwh = bestSolarConfig?.yearlyEnergyDcKwh;
+    const factor = solar?.solarPotential?.carbonOffsetFactorKgPerMwh;
+    if (typeof kwh !== 'number' || typeof factor !== 'number') return null;
+    return (kwh / 1000) * factor;
   });
 </script>
 
-<aside class="sidebar" data-testid="environmental-sidebar">
+<aside class="environmental-sidebar" data-testid="environmental-sidebar">
   <!-- Selected Location Summary -->
-  <section class="env-card" data-testid="selected-location-card">
+  <section class="card" data-testid="selected-location-card">
     <div class="card-header">
-      <div class="card-kicker">Active Inspection Target</div>
-      <span class="badge badge-sky">
-        {#if activeLocation.source === 'seed'}
-          Phoenix Seed
-        {:else if activeLocation.source === 'search'}
-          Places Search
-        {:else}
-          Map Pin
-        {/if}
+      <div class="card-title-row">
+        <span class="card-icon" style="background: #ccfbf1; color: #0f766e;">
+          <MapPin size={15} />
+        </span>
+        <h2 class="card-title">Inspection Target</h2>
+      </div>
+      <span class="badge">
+        {location.source === 'seed'
+          ? 'Phoenix Seed'
+          : location.source === 'autocomplete'
+            ? 'Place Search'
+            : 'Map Click'}
       </span>
     </div>
-    <h1 class="location-name">{activeLocation.name}</h1>
-    <p class="location-address">{activeLocation.address || 'Coordinates selected on map'}</p>
-    <div class="location-coords-row">
-      <span>Coordinates (WGS84)</span>
-      <span class="mono">{activeLocation.lat.toFixed(5)}, {activeLocation.lng.toFixed(5)}</span>
+
+    <div style="font-size: 0.98rem; font-weight: 700; color: #0f172a; margin-bottom: 3px;">
+      {location.name}
     </div>
-    <p class="instruction-note">
-      Click any building on the map or search an address above to inspect live Weather, Air
-      Quality, Pollen, and Rooftop Solar capacity.
-    </p>
+    <div style="font-size: 0.8rem; color: #475569; line-height: 1.4; margin-bottom: 8px;">
+      {location.formattedAddress}
+    </div>
+    <div
+      style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0; font-size: 0.74rem; color: #64748b;"
+    >
+      <span style="font-variant-numeric: tabular-nums;">
+        Coords: <strong style="color: #0f172a;">{formatCoords(location.lat, location.lng)}</strong>
+      </span>
+      <span>Click any rooftop on map</span>
+    </div>
   </section>
 
   <!-- Weather Current & 5-Day Forecast -->
-  <section class="env-card" data-testid="weather-card">
+  <section class="card" data-testid="weather-card">
     <div class="card-header">
-      <div class="card-kicker">Weather Conditions</div>
-      <span class="badge badge-sky">Weather API</span>
+      <div class="card-title-row">
+        <span class="card-icon" style="background: #e0f2fe; color: #0284c7;">
+          <CloudSun size={15} />
+        </span>
+        <h2 class="card-title">Weather & 5-Day Forecast</h2>
+      </div>
+      {#if weatherCurrent?.timeZone?.id}
+        <span class="badge">{weatherCurrent.timeZone.id}</span>
+      {/if}
     </div>
 
-    {#if weatherCurrent.loading && !weatherCurrent.data}
-      <div class="loading-state">Loading live meteorological conditions...</div>
-    {:else if weatherCurrent.error && !weatherCurrent.data}
-      <div class="error-state">{weatherCurrent.error}</div>
-    {:else if weatherCurrent.data}
-      <div class="weather-hero">
-        <div class="weather-temp-wrap">
-          {#if weatherCurrent.data.weatherCondition?.iconBaseUri}
+    {#if loading && !weatherCurrent}
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div class="skeleton-line" style="width: 60%;"></div>
+        <div class="skeleton-line" style="width: 90%;"></div>
+      </div>
+    {:else if weatherError}
+      <div class="status-banner warning">{weatherError}</div>
+    {:else if weatherCurrent}
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          {#if weatherCurrent.weatherCondition?.iconBaseUri}
             <img
-              class="weather-icon"
-              src={`${weatherCurrent.data.weatherCondition.iconBaseUri}.svg`}
-              alt={weatherCurrent.data.weatherCondition?.description?.text || 'Weather condition'}
+              src={`${weatherCurrent.weatherCondition.iconBaseUri}.svg`}
+              alt={weatherCurrent.weatherCondition.description?.text ?? 'Weather condition'}
+              width="40"
+              height="40"
             />
           {/if}
           <div>
-            <div class="weather-temp">
-              {formatTemp(weatherCurrent.data.temperature?.degrees)}
+            <div style="font-size: 1.65rem; font-weight: 700; line-height: 1.05; color: #0f172a;">
+              {formatTemp(weatherCurrent.temperature)}
             </div>
-            <div class="weather-desc">
-              {weatherCurrent.data.weatherCondition?.description?.text || 'Current conditions'}
+            <div style="font-size: 0.8rem; color: #475569;">
+              {weatherCurrent.weatherCondition?.description?.text ?? 'Current conditions'}
             </div>
           </div>
         </div>
-        <div class="weather-feels">
-          <div>Feels like <strong>{formatTemp(weatherCurrent.data.feelsLikeTemperature?.degrees)}</strong></div>
-          <div>{weatherCurrent.data.isDaytime ? 'Daytime' : 'Nighttime'}</div>
+        <div style="text-align: right; font-size: 0.78rem; color: #475569;">
+          <div>Feels like <strong style="color: #0f172a;">{formatTemp(weatherCurrent.feelsLikeTemperature)}</strong></div>
+          <div>Cloud cover <strong style="color: #0f172a;">{weatherCurrent.cloudCover ?? 0}%</strong></div>
         </div>
       </div>
 
-      <div class="metrics-grid">
-        <div class="metric-box">
+      <div class="metric-grid">
+        <div class="metric-tile">
           <div class="metric-label">Humidity</div>
-          <div class="metric-value">
-            {weatherCurrent.data.relativeHumidity ?? '—'}%
-          </div>
+          <div class="metric-value">{weatherCurrent.relativeHumidity ?? '—'}%</div>
         </div>
-        <div class="metric-box">
+        <div class="metric-tile">
           <div class="metric-label">UV Index</div>
-          <div class="metric-value">
-            {weatherCurrent.data.uvIndex ?? '—'}
-          </div>
+          <div class="metric-value">{weatherCurrent.uvIndex ?? '—'}</div>
         </div>
-        <div class="metric-box">
+        <div class="metric-tile">
           <div class="metric-label">Wind</div>
-          <div class="metric-value">
-            {weatherCurrent.data.wind?.speed?.value ?? '—'} {speedSymbol}
-            {weatherCurrent.data.wind?.direction?.cardinal ? ` ${weatherCurrent.data.wind.direction.cardinal}` : ''}
-          </div>
+          <div class="metric-value">{formatWind(weatherCurrent.wind)}</div>
         </div>
-        <div class="metric-box">
+        <div class="metric-tile">
           <div class="metric-label">Precipitation</div>
           <div class="metric-value">
-            {weatherCurrent.data.precipitation?.probability?.percent ?? 0}%
-            {#if typeof weatherCurrent.data.precipitation?.qpf?.quantity === 'number'}
-              ({weatherCurrent.data.precipitation.qpf.quantity} {precipUnitSymbol})
-            {/if}
+            {weatherCurrent.precipitation?.probability?.percent ?? 0}%
           </div>
         </div>
       </div>
-    {/if}
 
-    <div data-testid="weather-forecast-list">
-      {#if weatherForecast.loading && !weatherForecast.data}
-        <div class="loading-state" style="margin-top: 10px;">Loading 5-day forecast...</div>
-      {:else if weatherForecast.error && !weatherForecast.data}
-        <div class="error-state" style="margin-top: 10px;">{weatherForecast.error}</div>
-      {:else if weatherForecast.data?.forecastDays?.length}
-        <div class="forecast-strip">
-          {#each weatherForecast.data.forecastDays.slice(0, 5) as day, i (`${day.displayDate?.year}-${day.displayDate?.month}-${day.displayDate?.day}-${i}`)}
+      {#if weatherForecast?.forecastDays?.length}
+        <div class="forecast-strip" data-testid="weather-forecast-list">
+          {#each weatherForecast.forecastDays.slice(0, 5) as day, i (`${day.displayDate?.year}-${day.displayDate?.month}-${day.displayDate?.day}-${i}`)}
             <div class="forecast-day">
-              <span class="forecast-day-label">{formatForecastDay(day.displayDate)}</span>
+              <span class="forecast-day-name">{formatForecastDayName(day.displayDate)}</span>
               {#if day.daytimeForecast?.weatherCondition?.iconBaseUri}
                 <img
-                  class="forecast-day-icon"
                   src={`${day.daytimeForecast.weatherCondition.iconBaseUri}.svg`}
-                  alt={day.daytimeForecast.weatherCondition?.description?.text || 'Forecast icon'}
+                  alt={day.daytimeForecast.weatherCondition.description?.text ?? 'Forecast'}
+                  width="24"
+                  height="24"
                 />
               {/if}
               <span class="forecast-temps">
-                {formatTemp(day.maxTemperature?.degrees)}
-                <span class="forecast-low"> / {formatTemp(day.minTemperature?.degrees)}</span>
-              </span>
-              <span class="forecast-precip">
-                {day.daytimeForecast?.precipitation?.probability?.percent ?? 0}%
+                {formatTemp(day.maxTemperature)}
+                <span class="forecast-low">/{formatTemp(day.minTemperature)}</span>
               </span>
             </div>
           {/each}
         </div>
       {/if}
-    </div>
+    {:else}
+      <div class="status-banner muted">No weather telemetry loaded yet.</div>
+    {/if}
   </section>
 
   <!-- Air Quality Card -->
-  <section class="env-card" data-testid="air-quality-card">
+  <section class="card" data-testid="air-quality-card">
     <div class="card-header">
-      <div class="card-kicker">Air Quality &amp; Pollutants</div>
-      <span class="badge badge-emerald">Air Quality API</span>
+      <div class="card-title-row">
+        <span class="card-icon" style="background: #dcfce7; color: #15803d;">
+          <Wind size={15} />
+        </span>
+        <h2 class="card-title">Air Quality Index</h2>
+      </div>
+      {#if primaryAqi}
+        <span
+          class="badge"
+          style={`background: ${formatAqiColor(primaryAqi.color)}; color: #0f172a;`}
+        >
+          {primaryAqi.displayName}: {primaryAqi.aqiDisplay ?? primaryAqi.aqi ?? '—'}
+        </span>
+      {/if}
     </div>
 
-    {#if airQuality.loading && !airQuality.data}
-      <div class="loading-state">Loading Air Quality Index &amp; pollutant levels...</div>
-    {:else if airQuality.error && !airQuality.data}
-      <div class="error-state">{airQuality.error}</div>
-    {:else if airQuality.data && primaryAqi}
-      <div class="aqi-hero">
-        <div
-          class="aqi-score-badge"
-          style={`background-color: ${resolveAqiColor(primaryAqi.color)}; color: ${getContrastText(primaryAqi.color)};`}
-        >
-          <span class="aqi-score-num">{primaryAqi.aqiDisplay || primaryAqi.aqi || '—'}</span>
-          <span class="aqi-score-unit">{primaryAqi.code === 'usa_epa' ? 'US AQI' : 'UAQI'}</span>
-        </div>
+    {#if loading && !airQuality}
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div class="skeleton-line" style="width: 75%;"></div>
+        <div class="skeleton-line" style="width: 55%;"></div>
+      </div>
+    {:else if airQualityError}
+      <div class="status-banner warning">{airQualityError}</div>
+    {:else if airQuality}
+      <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
         <div>
-          <div class="aqi-meta-title">{primaryAqi.category || 'Air Quality Status'}</div>
-          <div class="aqi-meta-sub">
-            {primaryAqi.displayName || 'Air Quality Index'}
-            {#if primaryAqi.dominantPollutant}
-              · Dominant: <strong style="text-transform: uppercase;">{primaryAqi.dominantPollutant}</strong>
-            {/if}
+          <div style="font-size: 0.92rem; font-weight: 700; color: #0f172a;">
+            {primaryAqi?.category ?? 'Air quality measured'}
           </div>
+          {#if primaryAqi?.dominantPollutant}
+            <div style="font-size: 0.76rem; color: #475569;">
+              Dominant pollutant: <strong style="text-transform: uppercase;">{primaryAqi.dominantPollutant}</strong>
+            </div>
+          {/if}
         </div>
+        {#if airQuality.regionCode}
+          <span class="badge">Region: {airQuality.regionCode.toUpperCase()}</span>
+        {/if}
       </div>
 
-      {#if airQuality.data.pollutants?.length}
-        <div class="pollutants-grid">
-          {#each airQuality.data.pollutants.slice(0, 6) as pollutant (pollutant.code)}
-            <div class="pollutant-chip">
-              <div class="pollutant-code">{pollutant.displayName || pollutant.code}</div>
-              <div class="pollutant-val">
-                {typeof pollutant.concentration?.value === 'number'
-                  ? pollutant.concentration.value.toFixed(1)
-                  : '—'}
-                <span style="font-size: 0.65rem; font-weight: 500; color: var(--text-muted);">
-                  {pollutant.concentration?.units === 'MICROGRAMS_PER_CUBIC_METER'
-                    ? 'µg/m³'
-                    : pollutant.concentration?.units === 'PARTS_PER_BILLION'
-                      ? 'ppb'
-                      : ''}
-                </span>
+      {#if airQuality.pollutants?.length}
+        <div class="metric-grid-3" style="margin-bottom: 10px;">
+          {#each airQuality.pollutants.slice(0, 6) as pollutant (pollutant.code)}
+            <div class="metric-tile" title={pollutant.additionalInfo?.sources ?? pollutant.fullName}>
+              <div class="metric-label">{pollutant.displayName}</div>
+              <div class="metric-value" style="font-size: 0.85rem;">
+                {pollutant.concentration ? formatNumber(pollutant.concentration.value, 1) : '—'}
+              </div>
+              <div class="metric-sub">
+                {pollutant.concentration?.units === 'MICROGRAMS_PER_CUBIC_METER' ? 'µg/m³' : 'ppb'}
               </div>
             </div>
           {/each}
         </div>
       {/if}
 
-      {#if primaryHealthAdvice}
-        <div class="health-box">
-          <strong>Health Guidance:</strong> {primaryHealthAdvice}
+      {#if healthRecommendations.length}
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          {#each healthRecommendations.slice(0, 2) as [group, advice] (group)}
+            <div class="status-banner muted" style="padding: 8px 10px; font-size: 0.76rem;">
+              <strong style="color: #0f172a;">{formatHealthGroupLabel(group)}:</strong>
+              {advice}
+            </div>
+          {/each}
         </div>
       {/if}
+    {:else}
+      <div class="status-banner muted">No air quality telemetry loaded yet.</div>
     {/if}
   </section>
 
-  <!-- Pollen Forecast Card -->
-  <section class="env-card" data-testid="pollen-card">
+  <!-- Pollen Card -->
+  <section class="card" data-testid="pollen-card">
     <div class="card-header">
-      <div class="card-kicker">Pollen &amp; Allergen Outlook</div>
-      <span class="badge badge-neutral">Pollen API</span>
+      <div class="card-title-row">
+        <span class="card-icon" style="background: #fef3c7; color: #b45309;">
+          <Flower2 size={15} />
+        </span>
+        <h2 class="card-title">Pollen & Allergens</h2>
+      </div>
+      {#if pollen?.regionCode}
+        <span class="badge">UPI Scale 0–5</span>
+      {/if}
     </div>
 
-    {#if pollen.loading && !pollen.data}
-      <div class="loading-state">Loading Tree, Grass &amp; Weed pollen levels...</div>
-    {:else if pollen.error && !pollen.data}
-      <div class="error-state">{pollen.error}</div>
-    {:else if todayPollen}
-      <div class="pollen-grid">
-        {#each todayPollen.pollenTypeInfo ?? [] as pType (pType.code)}
-          <div class="pollen-tile">
-            <div class="pollen-type">{pType.displayName || pType.code}</div>
-            <div class="pollen-level">
-              {pType.indexInfo?.category || 'Very Low'}
-              {#if typeof pType.indexInfo?.value === 'number'}
-                <span style="font-size: 0.72rem; color: var(--text-muted);">
-                  ({pType.indexInfo.value}/5)
-                </span>
-              {/if}
+    {#if loading && !pollen}
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div class="skeleton-line" style="width: 70%;"></div>
+        <div class="skeleton-line" style="width: 85%;"></div>
+      </div>
+    {:else if pollenError}
+      <div class="status-banner warning">{pollenError}</div>
+    {:else if todayPollen?.pollenTypeInfo?.length}
+      <div class="metric-grid-3" style="margin-bottom: 10px;">
+        {#each todayPollen.pollenTypeInfo as pollenType (pollenType.code)}
+          <div class="metric-tile">
+            <div class="metric-label">{pollenType.displayName}</div>
+            <div class="metric-value" style="display: flex; align-items: center; gap: 5px;">
+              <span
+                style={`width: 8px; height: 8px; border-radius: 999px; background: ${formatPollenColor(pollenType.indexInfo?.color)}; display: inline-block;`}
+              ></span>
+              <span>{pollenType.indexInfo?.value ?? 0}/5</span>
             </div>
-            <div class="pollen-season">
-              {pType.inSeason ? 'In Season' : 'Out of Season'}
+            <div class="metric-sub">
+              {pollenType.indexInfo?.category ?? (pollenType.inSeason ? 'In season' : 'Low / Off')}
             </div>
           </div>
         {/each}
       </div>
 
-      {#if todayPollen.plantInfo?.length}
-        <div class="plant-tags">
-          {#each todayPollen.plantInfo.slice(0, 6) as plant (plant.code)}
-            <span class="plant-tag">
-              {plant.displayName || plant.code}
-              {#if plant.indexInfo?.category}
-                · {plant.indexInfo.category}
-              {/if}
-            </span>
-          {/each}
+      {#if activePlants.length}
+        <div style="font-size: 0.75rem; color: #475569; margin-bottom: 8px;">
+          <strong style="color: #0f172a;">Local species:</strong>
+          {activePlants
+            .slice(0, 4)
+            .map((p) => `${p.displayName}${p.inSeason ? ' (In Season)' : ''}`)
+            .join(' · ')}
         </div>
       {/if}
 
-      {#if todayPollen.pollenTypeInfo?.find((p) => p.healthRecommendations?.length)?.healthRecommendations?.[0]}
-        <div class="health-box">
-          <strong>Allergy Guidance:</strong>
-          {todayPollen.pollenTypeInfo.find((p) => p.healthRecommendations?.length)?.healthRecommendations?.[0]}
+      {#if todayPollen.pollenTypeInfo.find((t) => t.healthRecommendations?.length)?.healthRecommendations?.[0]}
+        <div class="status-banner muted" style="padding: 8px 10px; font-size: 0.76rem;">
+          {todayPollen.pollenTypeInfo.find((t) => t.healthRecommendations?.length)?.healthRecommendations?.[0]}
         </div>
       {/if}
     {:else}
-      <div class="loading-state">No pollen index forecast available for this coordinate.</div>
+      <div class="status-banner muted">No pollen forecast data available for these coordinates.</div>
     {/if}
   </section>
 
   <!-- Rooftop Solar Potential Card -->
-  <section class="env-card" data-testid="solar-card">
+  <section class="card" data-testid="solar-card">
     <div class="card-header">
-      <div class="card-kicker">Rooftop Solar Potential</div>
-      <span class="badge badge-amber">Solar API</span>
+      <div class="card-title-row">
+        <span class="card-icon" style="background: #ffedd5; color: #c2410c;">
+          <Sun size={15} />
+        </span>
+        <h2 class="card-title">Rooftop Solar Potential</h2>
+      </div>
+      {#if solar?.covered && solar.imageryQuality}
+        <span class="badge">{solar.imageryQuality} Imagery</span>
+      {/if}
     </div>
 
-    {#if solar.loading && !solar.data}
-      <div class="loading-state">Inspecting building rooftop solar potential...</div>
-    {:else if solar.data?.nonCoverage}
-      <div class="solar-non-coverage" data-testid="solar-non-coverage">
-        <strong>No Building Coverage Within 50m:</strong>
-        {solar.data.message || 'Click directly on a building rooftop to inspect solar panel capacity.'}
+    {#if loading && !solar}
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div class="skeleton-line" style="width: 65%;"></div>
+        <div class="skeleton-line" style="width: 90%;"></div>
       </div>
-    {:else if solar.error && !solar.data}
-      <div class="error-state">{solar.error}</div>
-    {:else if solar.data?.solarPotential}
-      <div class="metrics-grid">
-        <div class="metric-box">
-          <div class="metric-label">Max Panel Capacity</div>
-          <div class="metric-value">
-            {solar.data.solarPotential.maxArrayPanelsCount?.toLocaleString() ?? '—'} panels
-            {#if solarArrayKw}
-              <span style="font-size: 0.74rem; color: var(--accent-amber);">({solarArrayKw} kW)</span>
-            {/if}
+    {:else if solarError}
+      <div class="status-banner warning">{solarError}</div>
+    {:else if solar && solar.covered === false}
+      <div class="status-banner warning" data-testid="solar-non-coverage">
+        <div style="display: flex; align-items: flex-start; gap: 8px;">
+          <AlertTriangle size={16} style="flex-shrink: 0; margin-top: 2px;" />
+          <div>
+            <strong>No Building Solar Coverage</strong>
+            <div style="margin-top: 2px;">
+              {solar.message ??
+                'No mapped building roof was found within 50m of this coordinate. Click directly on a building rooftop to inspect its solar array capacity.'}
+            </div>
           </div>
         </div>
-        <div class="metric-box">
+      </div>
+    {:else if solar?.solarPotential}
+      <div class="metric-grid">
+        <div class="metric-tile">
+          <div class="metric-label">Max Solar Panels</div>
+          <div class="metric-value">
+            {formatNumber(solar.solarPotential.maxArrayPanelsCount)} panels
+          </div>
+          <div class="metric-sub">
+            {solarCapacityKw !== null ? `${formatNumber(solarCapacityKw, 1)} kW DC array` : '—'}
+          </div>
+        </div>
+
+        <div class="metric-tile">
           <div class="metric-label">Annual Sunshine</div>
           <div class="metric-value">
-            {solar.data.solarPotential.maxSunshineHoursPerYear
-              ? `${Math.round(solar.data.solarPotential.maxSunshineHoursPerYear).toLocaleString()} hrs/yr`
-              : '—'}
+            {formatNumber(solar.solarPotential.maxSunshineHoursPerYear)} hrs/yr
           </div>
+          <div class="metric-sub">Peak rooftop exposure</div>
         </div>
-        <div class="metric-box">
-          <div class="metric-label">Usable Roof Area</div>
-          <div class="metric-value">
-            {formatRoofArea(solar.data.solarPotential.wholeRoofStats?.areaMeters2)}
-          </div>
-        </div>
-        <div class="metric-box">
-          <div class="metric-label">Carbon Offset Factor</div>
-          <div class="metric-value">
-            {solar.data.solarPotential.carbonOffsetFactorKgPerMwh
-              ? `${Math.round(solar.data.solarPotential.carbonOffsetFactorKgPerMwh)} kg CO₂/MWh`
-              : '—'}
-          </div>
-        </div>
-      </div>
 
-      <div class="solar-footer">
-        <span>
-          {#if solarYearlyKwh}
-            Est. Peak Output: <strong>{solarYearlyKwh} kWh/yr</strong>
-          {:else}
-            Imagery Quality: <strong>{solar.data.imageryQuality || 'HIGH'}</strong>
-          {/if}
-        </span>
-        {#if solar.data.imageryDate}
-          <span>
-            Imagery: {solar.data.imageryDate.year}-{String(solar.data.imageryDate.month).padStart(2, '0')}
-          </span>
-        {/if}
+        <div class="metric-tile">
+          <div class="metric-label">Total Roof Area</div>
+          <div class="metric-value">
+            {formatArea(solar.solarPotential.wholeRoofStats?.areaMeters2, units)}
+          </div>
+          <div class="metric-sub">
+            {bestSolarConfig
+              ? `${formatNumber(bestSolarConfig.yearlyEnergyDcKwh)} kWh/yr max`
+              : 'Whole roof footprint'}
+          </div>
+        </div>
+
+        <div class="metric-tile">
+          <div class="metric-label">Carbon Offset</div>
+          <div class="metric-value">
+            {formatNumber(solar.solarPotential.carbonOffsetFactorKgPerMwh)} kg/MWh
+          </div>
+          <div class="metric-sub">
+            {annualCo2Kg !== null
+              ? `~${formatNumber(annualCo2Kg / 1000, 1)} t CO₂/yr est.`
+              : 'Grid displacement factor'}
+          </div>
+        </div>
       </div>
+    {:else}
+      <div class="status-banner muted">Select a building on the map to evaluate rooftop solar insights.</div>
     {/if}
   </section>
 </aside>

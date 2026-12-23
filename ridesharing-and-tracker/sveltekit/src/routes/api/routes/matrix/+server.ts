@@ -1,58 +1,61 @@
+import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { buildGmpHeaders, getServerApiKey, secureJson } from '$lib/server/gmpProxy';
-import type { LatLngLiteral } from '$lib/types';
+import { getGoogleMapsApiKey, isValidLatLng } from '#lib/server/gmp';
+import { parseDurationSeconds } from '#lib/rideshare';
+import type { LatLngLiteral } from '#lib/types';
 
+const ROUTE_MATRIX_URL = 'https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix';
 const FIELD_MASK = 'originIndex,destinationIndex,duration,distanceMeters,status,condition';
 
-interface MatrixRequestBody {
-	origins?: LatLngLiteral[];
-	destination?: LatLngLiteral;
-}
-
-function isValidLatLng(pt: unknown): pt is LatLngLiteral {
-	if (!pt || typeof pt !== 'object') return false;
-	const { lat, lng } = pt as LatLngLiteral;
-	return (
-		typeof lat === 'number' &&
-		typeof lng === 'number' &&
-		Number.isFinite(lat) &&
-		Number.isFinite(lng)
-	);
+interface MatrixElement {
+	originIndex?: number;
+	destinationIndex?: number;
+	duration?: string;
+	distanceMeters?: number;
+	status?: Record<string, unknown>;
+	condition?: string;
 }
 
 export const POST: RequestHandler = async ({ request }) => {
-	const apiKey = getServerApiKey();
+	const apiKey = getGoogleMapsApiKey();
 	if (!apiKey) {
-		return secureJson({ error: 'PUBLIC_GOOGLE_MAPS_API_KEY is not configured.' }, 503);
-	}
-
-	let body: MatrixRequestBody;
-	try {
-		body = await request.json();
-	} catch {
-		return secureJson({ error: 'Invalid JSON request body.' }, 400);
-	}
-
-	if (
-		!Array.isArray(body.origins) ||
-		body.origins.length === 0 ||
-		body.origins.length > 25 ||
-		!body.origins.every(isValidLatLng) ||
-		!isValidLatLng(body.destination)
-	) {
-		return secureJson(
-			{ error: 'Valid origins array (1-25) and destination lat/lng are required.' },
-			400
+		return json(
+			{ error: 'PUBLIC_GOOGLE_MAPS_API_KEY is not configured on the server.' },
+			{ status: 500 }
 		);
 	}
 
-	const payload = {
-		origins: body.origins.map((loc) => ({
+	let body: unknown;
+	try {
+		body = await request.json();
+	} catch {
+		return json({ error: 'Invalid JSON request body.' }, { status: 400 });
+	}
+
+	const payload = body as Record<string, unknown>;
+	const rawOrigins = Array.isArray(payload?.origins) ? payload.origins : [];
+	if (
+		rawOrigins.length === 0 ||
+		rawOrigins.length > 25 ||
+		!rawOrigins.every(isValidLatLng) ||
+		!isValidLatLng(payload?.destination)
+	) {
+		return json(
+			{ error: 'Valid origins array (1-25) and destination { lat, lng } are required.' },
+			{ status: 400 }
+		);
+	}
+
+	const origins = rawOrigins as LatLngLiteral[];
+	const destination = payload.destination as LatLngLiteral;
+
+	const upstreamBody = {
+		origins: origins.map((o) => ({
 			waypoint: {
 				location: {
 					latLng: {
-						latitude: loc.lat,
-						longitude: loc.lng
+						latitude: o.lat,
+						longitude: o.lng
 					}
 				}
 			}
@@ -62,41 +65,54 @@ export const POST: RequestHandler = async ({ request }) => {
 				waypoint: {
 					location: {
 						latLng: {
-							latitude: body.destination.lat,
-							longitude: body.destination.lng
+							latitude: destination.lat,
+							longitude: destination.lng
 						}
 					}
 				}
 			}
 		],
 		travelMode: 'DRIVE',
-		routingPreference: 'TRAFFIC_AWARE_OPTIMAL'
+		routingPreference: 'TRAFFIC_AWARE'
 	};
 
 	try {
-		const upstream = await fetch(
-			'https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix',
-			{
-				method: 'POST',
-				headers: buildGmpHeaders(apiKey, FIELD_MASK, request),
-				body: JSON.stringify(payload)
-			}
-		);
+		const upstreamRes = await fetch(ROUTE_MATRIX_URL, {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-Goog-Api-Key': apiKey,
+				'X-Goog-FieldMask': FIELD_MASK
+			},
+			body: JSON.stringify(upstreamBody)
+		});
 
-		const data = await upstream.json();
-		if (!upstream.ok) {
-			return secureJson(
+		const data = (await upstreamRes.json()) as
+			| MatrixElement[]
+			| { error?: { message?: string; status?: string } };
+
+		if (!upstreamRes.ok) {
+			const errObj = !Array.isArray(data) ? data.error : undefined;
+			return json(
 				{
-					error: data?.error?.message || 'Routes computeRouteMatrix request failed.',
-					code: upstream.status
+					error: errObj?.message || 'Routes API computeRouteMatrix request failed.',
+					status: errObj?.status || 'UPSTREAM_ERROR'
 				},
-				upstream.status
+				{ status: upstreamRes.status }
 			);
 		}
 
 		const elements = Array.isArray(data) ? data : [];
-		return secureJson({ elements }, 200);
+		const results = elements.map((el) => ({
+			originIndex: el.originIndex ?? 0,
+			destinationIndex: el.destinationIndex ?? 0,
+			durationSeconds: parseDurationSeconds(el.duration),
+			distanceMeters: el.distanceMeters ?? 0,
+			condition: el.condition ?? 'ROUTE_EXISTS'
+		}));
+
+		return json({ elements: results });
 	} catch {
-		return secureJson({ error: 'Failed to reach Routes API computeRouteMatrix.' }, 502);
+		return json({ error: 'Network error reaching Google Routes Matrix API.' }, { status: 502 });
 	}
 };

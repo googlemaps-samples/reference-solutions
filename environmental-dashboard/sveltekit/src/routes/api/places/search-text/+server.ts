@@ -1,47 +1,36 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { extractErrorMessage, getServerApiKey, missingKeyResponse } from '$lib/server/gmp';
+import { getApiKey, missingApiKeyResponse, proxyGmpJson } from '#lib/server/gmp';
 
 const FIELD_MASK = 'places.id,places.displayName,places.formattedAddress,places.location';
 
-export const POST: RequestHandler = async ({ request, fetch }) => {
-  const apiKey = getServerApiKey();
+export const POST: RequestHandler = async ({ request }) => {
+  const apiKey = getApiKey();
   if (!apiKey) {
-    return missingKeyResponse();
+    return missingApiKeyResponse();
   }
 
-  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const textQuery = typeof body?.textQuery === 'string' ? body.textQuery.trim() : '';
-
-  if (!textQuery) {
-    return json({ error: 'textQuery is required.' }, { status: 400 });
-  }
-
+  let body: { textQuery?: unknown };
   try {
-    const upstreamRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': FIELD_MASK
-      },
-      body: JSON.stringify({
-        textQuery,
-        languageCode: 'en',
-        maxResultCount: 1
-      })
-    });
-
-    const data = await upstreamRes.json().catch(() => null);
-    if (!upstreamRes.ok) {
-      return json(
-        { error: extractErrorMessage(data, `Places API returned ${upstreamRes.status}`) },
-        { status: upstreamRes.status }
-      );
-    }
-
-    return json(data);
+    body = (await request.json()) as { textQuery?: unknown };
   } catch {
-    return json({ error: 'Unable to reach Google Maps Places API.' }, { status: 502 });
+    return json({ error: 'INVALID_JSON', message: 'Request body must be valid JSON.' }, { status: 400 });
   }
+
+  const textQuery = typeof body.textQuery === 'string' ? body.textQuery.trim() : '';
+  if (!textQuery) {
+    return json({ error: 'INVALID_QUERY', message: 'textQuery is required.' }, { status: 400 });
+  }
+
+  return proxyGmpJson({
+    url: 'https://places.googleapis.com/v1/places:searchText',
+    method: 'POST',
+    apiKey,
+    fieldMask: FIELD_MASK,
+    body: {
+      textQuery,
+      pageSize: 1,
+      languageCode: 'en'
+    }
+  });
 };

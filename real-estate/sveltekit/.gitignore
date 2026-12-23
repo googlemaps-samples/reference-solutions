@@ -6,3 +6,6 @@ build/
 .venv/
 .env
 .env.local
+.env.*.local
+coverage/
+.DS_Store

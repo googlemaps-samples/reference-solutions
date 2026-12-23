@@ -53,7 +53,21 @@ NEVER introduce any of the following deprecated or unsafe APIs/patterns:
 
 ```bash
 # Install
-python3 -c import pathlib, venv; p=pathlib.Path('.venv'); venv.create(p, with_pip=True) if not (p/'bin'/'pip').exists() else None && .venv/bin/pip install -q -r requirements.txt
+python3 -c import pathlib, shutil, subprocess, sys, venv
+p = pathlib.Path('.venv')
+if (p / 'bin' / 'pip').exists():
+    sys.exit(0)
+try:
+    venv.create(p, with_pip=True)
+except (subprocess.CalledProcessError, SystemExit, OSError):
+    shutil.rmtree(p, ignore_errors=True)
+    poetry_py = pathlib.Path.home() / '.local/share/pypoetry/venv/bin/python'
+    cands = []
+    if shutil.which('virtualenv'): cands.append([shutil.which('virtualenv'), str(p)])
+    if shutil.which('uv'): cands.append([shutil.which('uv'), 'venv', '--seed', str(p)])
+    if poetry_py.exists(): cands.append([str(poetry_py), '-m', 'virtualenv', str(p)])
+    if not any(subprocess.run(c, check=False).returncode == 0 for c in cands): sys.exit(1)
+ && .venv/bin/pip install -q -r requirements.txt
 # Typecheck
 .venv/bin/python -m compileall -q -x ^\./?\.venv .
 # Build

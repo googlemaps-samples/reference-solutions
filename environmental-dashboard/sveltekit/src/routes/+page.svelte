@@ -1,249 +1,206 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import HeaderBar from '$lib/components/HeaderBar.svelte';
-  import EnvironmentalSidebar from '$lib/components/EnvironmentalSidebar.svelte';
-  import GoogleMapPanel from '$lib/components/GoogleMapPanel.svelte';
+  import { PUBLIC_GOOGLE_MAPS_API_KEY } from '$app/env/public';
+  import HeaderBar from '#lib/components/HeaderBar.svelte';
+  import EnvironmentalSidebar from '#lib/components/EnvironmentalSidebar.svelte';
+  import MapCanvas from '#lib/components/MapCanvas.svelte';
   import type {
-    ActiveLocation,
-    AirQualityCurrentResponse,
+    AirQualityResponse,
     BaseMapType,
-    EnvironmentalPanelState,
+    PlacesSearchTextResponse,
     PollenForecastResponse,
+    SelectedLocation,
     SolarBuildingInsightsResponse,
     UnitsSystem,
     WeatherCurrentResponse,
     WeatherForecastResponse
-  } from '$lib/types/environmental';
+  } from '#lib/types/environmental';
 
-  const DEFAULT_PHOENIX: ActiveLocation = {
+  const PHOENIX_SEED: SelectedLocation = {
     name: 'Phoenix City Hall',
-    address: '200 W Washington St, Phoenix, AZ 85003, USA',
+    formattedAddress: '200 W Washington St, Phoenix, AZ 85003, USA',
     lat: 33.4484,
     lng: -112.074,
     source: 'seed'
   };
 
-  let activeLocation = $state<ActiveLocation>({ ...DEFAULT_PHOENIX });
-  let unitsSystem = $state<UnitsSystem>('IMPERIAL');
-  let showAqiLayer = $state(false);
+  let location = $state<SelectedLocation>({ ...PHOENIX_SEED });
+  let units = $state<UnitsSystem>('IMPERIAL');
+  let aqiOverlayEnabled = $state<boolean>(false);
   let mapType = $state<BaseMapType>('roadmap');
+  let hasApiKey = $state<boolean>(false);
+  let autocompleteHost = $state<HTMLDivElement | null>(null);
 
-  let weatherCurrent = $state<EnvironmentalPanelState<WeatherCurrentResponse>>({
-    data: null,
-    loading: true,
-    error: null
-  });
-  let weatherForecast = $state<EnvironmentalPanelState<WeatherForecastResponse>>({
-    data: null,
-    loading: true,
-    error: null
-  });
-  let airQuality = $state<EnvironmentalPanelState<AirQualityCurrentResponse>>({
-    data: null,
-    loading: true,
-    error: null
-  });
-  let pollen = $state<EnvironmentalPanelState<PollenForecastResponse>>({
-    data: null,
-    loading: true,
-    error: null
-  });
-  let solar = $state<EnvironmentalPanelState<SolarBuildingInsightsResponse>>({
-    data: null,
-    loading: true,
-    error: null
-  });
+  let loading = $state<boolean>(false);
+  let weatherCurrent = $state<WeatherCurrentResponse | null>(null);
+  let weatherForecast = $state<WeatherForecastResponse | null>(null);
+  let weatherError = $state<string | null>(null);
 
-  let requestSeq = 0;
+  let airQuality = $state<AirQualityResponse | null>(null);
+  let airQualityError = $state<string | null>(null);
 
-  async function fetchWeatherOnly(lat: number, lng: number, units: UnitsSystem) {
-    weatherCurrent = { ...weatherCurrent, loading: true, error: null };
-    weatherForecast = { ...weatherForecast, loading: true, error: null };
+  let pollen = $state<PollenForecastResponse | null>(null);
+  let pollenError = $state<string | null>(null);
 
-    const [currRes, foreRes] = await Promise.allSettled([
-      fetch(`/api/weather/current?lat=${lat}&lng=${lng}&unitsSystem=${units}`),
-      fetch(`/api/weather/forecast?lat=${lat}&lng=${lng}&unitsSystem=${units}&days=5`)
-    ]);
+  let solar = $state<SolarBuildingInsightsResponse | null>(null);
+  let solarError = $state<string | null>(null);
 
-    if (currRes.status === 'fulfilled') {
-      const payload = await currRes.value.json().catch(() => null);
-      if (currRes.value.ok) {
-        weatherCurrent = { data: payload, loading: false, error: null };
-      } else {
-        weatherCurrent = {
-          data: null,
-          loading: false,
-          error: payload?.error || `Weather API error (${currRes.value.status})`
+  let activeRequestId = 0;
+
+  async function fetchJsonSafe<T>(input: RequestInfo | URL, init?: RequestInit): Promise<{
+    ok: boolean;
+    data?: T;
+    errorMessage?: string;
+  }> {
+    try {
+      const response = await fetch(input, init);
+      const data = (await response.json()) as T & { message?: string };
+      if (!response.ok) {
+        return {
+          ok: false,
+          errorMessage: data?.message ?? `Request failed with HTTP ${response.status}`
         };
       }
-    } else {
-      weatherCurrent = { data: null, loading: false, error: 'Failed to load current weather.' };
-    }
-
-    if (foreRes.status === 'fulfilled') {
-      const payload = await foreRes.value.json().catch(() => null);
-      if (foreRes.value.ok) {
-        weatherForecast = { data: payload, loading: false, error: null };
-      } else {
-        weatherForecast = {
-          data: null,
-          loading: false,
-          error: payload?.error || `Weather Forecast error (${foreRes.value.status})`
-        };
-      }
-    } else {
-      weatherForecast = { data: null, loading: false, error: 'Failed to load forecast.' };
+      return { ok: true, data };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage: err instanceof Error ? err.message : 'Network error'
+      };
     }
   }
 
-  async function loadAllEnvironmentalData(loc: ActiveLocation, units: UnitsSystem) {
-    const currentSeq = ++requestSeq;
-
-    weatherCurrent = { data: weatherCurrent.data, loading: true, error: null };
-    weatherForecast = { data: weatherForecast.data, loading: true, error: null };
-    airQuality = { data: airQuality.data, loading: true, error: null };
-    pollen = { data: pollen.data, loading: true, error: null };
-    solar = { data: solar.data, loading: true, error: null };
-
-    const { lat, lng } = loc;
-
-    const [currRes, foreRes, aqiRes, pollenRes, solarRes] = await Promise.allSettled([
-      fetch(`/api/weather/current?lat=${lat}&lng=${lng}&unitsSystem=${units}`),
-      fetch(`/api/weather/forecast?lat=${lat}&lng=${lng}&unitsSystem=${units}&days=5`),
-      fetch('/api/air-quality/current', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ latitude: lat, longitude: lng })
-      }),
-      fetch(`/api/pollen/forecast?lat=${lat}&lng=${lng}&days=5`),
-      fetch(`/api/solar/building-insights?lat=${lat}&lng=${lng}`)
+  async function fetchWeatherOnly(lat: number, lng: number, activeUnits: UnitsSystem) {
+    const reqId = ++activeRequestId;
+    const [curRes, fcRes] = await Promise.all([
+      fetchJsonSafe<WeatherCurrentResponse>(
+        `/api/weather/current?lat=${lat}&lng=${lng}&unitsSystem=${activeUnits}`
+      ),
+      fetchJsonSafe<WeatherForecastResponse>(
+        `/api/weather/forecast?lat=${lat}&lng=${lng}&unitsSystem=${activeUnits}`
+      )
     ]);
 
-    if (currentSeq !== requestSeq) return;
+    if (reqId !== activeRequestId) return;
 
-    if (currRes.status === 'fulfilled') {
-      const payload = await currRes.value.json().catch(() => null);
-      weatherCurrent = currRes.value.ok
-        ? { data: payload, loading: false, error: null }
-        : {
-            data: null,
-            loading: false,
-            error: payload?.error || `Weather API error (${currRes.value.status})`
-          };
+    if (curRes.ok && curRes.data) {
+      weatherCurrent = curRes.data;
+      weatherError = null;
     } else {
-      weatherCurrent = { data: null, loading: false, error: 'Failed to fetch current weather.' };
+      weatherError = curRes.errorMessage ?? 'Weather data unavailable.';
     }
 
-    if (foreRes.status === 'fulfilled') {
-      const payload = await foreRes.value.json().catch(() => null);
-      weatherForecast = foreRes.value.ok
-        ? { data: payload, loading: false, error: null }
-        : {
-            data: null,
-            loading: false,
-            error: payload?.error || `Forecast API error (${foreRes.value.status})`
-          };
-    } else {
-      weatherForecast = { data: null, loading: false, error: 'Failed to fetch weather forecast.' };
+    if (fcRes.ok && fcRes.data) {
+      weatherForecast = fcRes.data;
+    }
+  }
+
+  async function fetchEnvironmentalData(lat: number, lng: number, activeUnits: UnitsSystem) {
+    if (!hasApiKey) {
+      weatherError = 'Configure PUBLIC_GOOGLE_MAPS_API_KEY in .env to load live Weather data.';
+      airQualityError = 'Configure PUBLIC_GOOGLE_MAPS_API_KEY in .env to load live AQI data.';
+      pollenError = 'Configure PUBLIC_GOOGLE_MAPS_API_KEY in .env to load live Pollen data.';
+      solarError = 'Configure PUBLIC_GOOGLE_MAPS_API_KEY in .env to load live Solar insights.';
+      return;
     }
 
-    if (aqiRes.status === 'fulfilled') {
-      const payload = await aqiRes.value.json().catch(() => null);
-      airQuality = aqiRes.value.ok
-        ? { data: payload, loading: false, error: null }
-        : {
-            data: null,
-            loading: false,
-            error: payload?.error || `Air Quality API error (${aqiRes.value.status})`
-          };
+    const reqId = ++activeRequestId;
+    loading = true;
+    weatherError = null;
+    airQualityError = null;
+    pollenError = null;
+    solarError = null;
+
+    const [curRes, fcRes, aqRes, pollenRes, solarRes] = await Promise.all([
+      fetchJsonSafe<WeatherCurrentResponse>(
+        `/api/weather/current?lat=${lat}&lng=${lng}&unitsSystem=${activeUnits}`
+      ),
+      fetchJsonSafe<WeatherForecastResponse>(
+        `/api/weather/forecast?lat=${lat}&lng=${lng}&unitsSystem=${activeUnits}`
+      ),
+      fetchJsonSafe<AirQualityResponse>('/api/air-quality/current', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lat, lng })
+      }),
+      fetchJsonSafe<PollenForecastResponse>(`/api/pollen/forecast?lat=${lat}&lng=${lng}`),
+      fetchJsonSafe<SolarBuildingInsightsResponse>(
+        `/api/solar/building-insights?lat=${lat}&lng=${lng}`
+      )
+    ]);
+
+    if (reqId !== activeRequestId) return;
+
+    if (curRes.ok && curRes.data) {
+      weatherCurrent = curRes.data;
     } else {
-      airQuality = { data: null, loading: false, error: 'Failed to fetch air quality.' };
+      weatherCurrent = null;
+      weatherError = curRes.errorMessage ?? 'Weather data unavailable for this location.';
     }
 
-    if (pollenRes.status === 'fulfilled') {
-      const payload = await pollenRes.value.json().catch(() => null);
-      pollen = pollenRes.value.ok
-        ? { data: payload, loading: false, error: null }
-        : {
-            data: null,
-            loading: false,
-            error: payload?.error || `Pollen API error (${pollenRes.value.status})`
-          };
+    if (fcRes.ok && fcRes.data) {
+      weatherForecast = fcRes.data;
     } else {
-      pollen = { data: null, loading: false, error: 'Failed to fetch pollen forecast.' };
+      weatherForecast = null;
     }
 
-    if (solarRes.status === 'fulfilled') {
-      const payload = await solarRes.value.json().catch(() => null);
-      if (solarRes.value.ok) {
-        solar = { data: payload, loading: false, error: null };
-      } else if (solarRes.value.status === 404 || payload?.nonCoverage) {
-        solar = {
-          data: {
-            nonCoverage: true,
-            message:
-              payload?.message ||
-              'No building rooftop solar imagery found within 50m of this coordinate.'
-          },
-          loading: false,
-          error: null
-        };
-      } else {
-        solar = {
-          data: null,
-          loading: false,
-          error: payload?.error || `Solar API error (${solarRes.value.status})`
-        };
-      }
+    if (aqRes.ok && aqRes.data) {
+      airQuality = aqRes.data;
     } else {
-      solar = { data: null, loading: false, error: 'Failed to fetch solar building insights.' };
+      airQuality = null;
+      airQualityError = aqRes.errorMessage ?? 'Air quality data unavailable for this location.';
     }
+
+    if (pollenRes.ok && pollenRes.data) {
+      pollen = pollenRes.data;
+    } else {
+      pollen = null;
+      pollenError = pollenRes.errorMessage ?? 'Pollen forecast unavailable for this location.';
+    }
+
+    if (solarRes.ok && solarRes.data) {
+      solar = solarRes.data;
+    } else {
+      solar = null;
+      solarError = solarRes.errorMessage ?? 'Solar building insights unavailable.';
+    }
+
+    loading = false;
   }
 
   async function seedPhoenixLocation() {
-    try {
-      const res = await fetch('/api/places/search-text', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ textQuery: 'Phoenix City Hall, Phoenix, AZ' })
-      });
-
-      if (res.ok) {
-        const data = (await res.json().catch(() => null)) as {
-          places?: Array<{
-            id?: string;
-            displayName?: { text?: string };
-            formattedAddress?: string;
-            location?: { latitude: number; longitude: number };
-          }>;
-        } | null;
-
-        const first = data?.places?.[0];
-        if (first?.location) {
-          const seeded: ActiveLocation = {
-            name: first.displayName?.text || DEFAULT_PHOENIX.name,
-            address: first.formattedAddress || DEFAULT_PHOENIX.address,
-            lat: first.location.latitude,
-            lng: first.location.longitude,
-            placeId: first.id,
-            source: 'seed'
-          };
-          activeLocation = seeded;
-          await loadAllEnvironmentalData(seeded, unitsSystem);
-          return;
-        }
-      }
-    } catch {
-      // Fall back to default Phoenix City Hall coordinates if Places Text Search is unavailable
+    if (!hasApiKey) {
+      location = { ...PHOENIX_SEED };
+      await fetchEnvironmentalData(PHOENIX_SEED.lat, PHOENIX_SEED.lng, units);
+      return;
     }
 
-    activeLocation = { ...DEFAULT_PHOENIX };
-    await loadAllEnvironmentalData(activeLocation, unitsSystem);
+    const searchRes = await fetchJsonSafe<PlacesSearchTextResponse>('/api/places/search-text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ textQuery: 'Phoenix City Hall, Phoenix, AZ' })
+    });
+
+    const firstPlace = searchRes.data?.places?.[0];
+    if (searchRes.ok && firstPlace?.location) {
+      location = {
+        name: firstPlace.displayName?.text ?? PHOENIX_SEED.name,
+        formattedAddress: firstPlace.formattedAddress ?? PHOENIX_SEED.formattedAddress,
+        lat: firstPlace.location.latitude,
+        lng: firstPlace.location.longitude,
+        placeId: firstPlace.id,
+        source: 'seed'
+      };
+    } else {
+      location = { ...PHOENIX_SEED };
+    }
+
+    await fetchEnvironmentalData(location.lat, location.lng, units);
   }
 
-  function handleSelectLocation(loc: ActiveLocation) {
-    activeLocation = loc;
-    void loadAllEnvironmentalData(loc, unitsSystem);
+  function handleSelectLocation(nextLocation: SelectedLocation) {
+    location = nextLocation;
+    void fetchEnvironmentalData(nextLocation.lat, nextLocation.lng, units);
   }
 
   function handleResetPhoenix() {
@@ -251,31 +208,39 @@
   }
 
   function handleToggleUnits() {
-    const nextUnits: UnitsSystem = unitsSystem === 'IMPERIAL' ? 'METRIC' : 'IMPERIAL';
-    unitsSystem = nextUnits;
-    void fetchWeatherOnly(activeLocation.lat, activeLocation.lng, nextUnits);
+    units = units === 'IMPERIAL' ? 'METRIC' : 'IMPERIAL';
+    if (hasApiKey) {
+      void fetchWeatherOnly(location.lat, location.lng, units);
+    }
   }
 
   function handleToggleAqiLayer() {
-    showAqiLayer = !showAqiLayer;
+    aqiOverlayEnabled = !aqiOverlayEnabled;
   }
 
   function handleToggleMapType() {
     mapType = mapType === 'roadmap' ? 'hybrid' : 'roadmap';
   }
 
+  function handleApiKeyStatus(configured: boolean) {
+    hasApiKey = configured;
+  }
+
   onMount(() => {
+    const key = PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ?? '';
+    hasApiKey = Boolean(key && key !== 'your_google_maps_api_key_here');
     void seedPhoenixLocation();
   });
 </script>
 
 <div class="app-shell">
   <HeaderBar
-    {activeLocation}
-    {unitsSystem}
-    {showAqiLayer}
+    {location}
+    {units}
+    {aqiOverlayEnabled}
     {mapType}
-    onSelectLocation={handleSelectLocation}
+    {hasApiKey}
+    bind:autocompleteHost
     onResetPhoenix={handleResetPhoenix}
     onToggleUnits={handleToggleUnits}
     onToggleAqiLayer={handleToggleAqiLayer}
@@ -284,21 +249,28 @@
 
   <main class="workspace">
     <EnvironmentalSidebar
-      {activeLocation}
-      {unitsSystem}
+      {location}
+      {units}
+      {loading}
       {weatherCurrent}
       {weatherForecast}
+      {weatherError}
       {airQuality}
+      {airQualityError}
       {pollen}
+      {pollenError}
       {solar}
+      {solarError}
     />
 
-    <GoogleMapPanel
-      {activeLocation}
-      {showAqiLayer}
+    <MapCanvas
+      {location}
       {mapType}
-      solarData={solar.data}
+      {aqiOverlayEnabled}
+      solarBoundingBox={solar?.covered && solar.boundingBox ? solar.boundingBox : null}
+      {autocompleteHost}
       onSelectLocation={handleSelectLocation}
+      onApiKeyStatus={handleApiKeyStatus}
     />
   </main>
 </div>

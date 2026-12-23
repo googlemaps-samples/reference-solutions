@@ -387,7 +387,6 @@
     "elevation"
    ],
    "js_libraries": [
-    "core",
     "elevation",
     "maps",
     "maps3d",
@@ -528,7 +527,7 @@
     "react-vite": "client-js:PASS",
     "react18-vite": "client-js:PASS",
     "nextjs": "bff(3):PASS",
-    "sveltekit": "bff(3):PASS",
+    "sveltekit": "client-js:PASS",
     "vue-vite": "client-js:PASS",
     "angular": "client-js:PASS",
     "python-fastapi": "bff(3):PASS",
@@ -751,7 +750,7 @@
     "nextjs": "bff(3):PASS",
     "sveltekit": "bff(3):PASS",
     "vue-vite": "client+cors-rest:PASS",
-    "angular": "local-proxy(3):PASS",
+    "angular": "client+cors-rest:PASS",
     "python-fastapi": "bff(3):PASS",
     "nodejs-web": "bff(3):PASS"
    }
@@ -909,7 +908,7 @@
     "react-vite": "client-js:PASS",
     "react18-vite": "client-js:PASS",
     "nextjs": "bff(4):PASS",
-    "sveltekit": "bff(4):PASS",
+    "sveltekit": "client-js:PASS",
     "vue-vite": "client-js:PASS",
     "angular": "client-js:PASS",
     "python-fastapi": "bff(4):PASS",
@@ -1012,7 +1011,7 @@
     "nextjs": "bff(2):PASS",
     "sveltekit": "bff(2):PASS",
     "vue-vite": "client-js:PASS",
-    "angular": "local-proxy(2):PASS",
+    "angular": "client-js:PASS",
     "python-fastapi": "bff(2):PASS",
     "nodejs-web": "bff(2):PASS"
    }

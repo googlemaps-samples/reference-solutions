@@ -1,35 +1,42 @@
-# Agent Engineering Guidelines — Google Maps Platform (SvelteKit)
-
-This repository implements the **Field Workforce Geofenced Attendance & Site Audit Router** using **SvelteKit + TypeScript** and modern **Google Maps Platform** APIs.
+# AGENTS.md — Coding Agent Guidelines (`sveltekit`)
 
 ## Modern Google Maps Platform APIs Used
 
-- **Maps JavaScript API (`maps` library)**: `google.maps.Map` configured with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
-- **Advanced Markers (`marker` library)**: `AdvancedMarkerElement` and `PinElement` (passing `PinElement` directly as `content` and using `glyphText`; custom worker pins appended via `marker.append(element)`).
-- **Dynamic Loader**: `@googlemaps/js-api-loader` v2 functional API (`setOptions()` + `importLibrary()`).
-- **Polygon Drawing & Geofencing (`geometry` library + Terra Draw)**: `terra-draw` + `terra-draw-google-maps-adapter` (`TerraDraw`, `TerraDrawPolygonMode`, `TerraDrawSelectMode`, `TerraDrawGoogleMapsAdapter`) and `google.maps.geometry.poly.containsLocation` / `google.maps.geometry.encoding.decodePath`.
-- **Places API (New)**: Server-side BFF `POST /api/places/search` calling `https://places.googleapis.com/v1/places:searchText` with `X-Goog-FieldMask` (plus `Place.searchByText` client SDK fallback).
-- **Routes API (v2)**: Server-side BFF `POST /api/routes/compute` calling `https://routes.googleapis.com/directions/v2:computeRoutes` with `optimizeWaypointOrder: true`, `TRAFFIC_AWARE`, and `X-Goog-FieldMask` requesting `routes.optimizedIntermediateWaypointIndex` (plus `Route.computeRoutes` support).
-- **Geocoding API (v4)**: Server-side BFF `GET /api/geocode/reverse` calling `https://geocode.googleapis.com/v4/geocode/location/{lat},{lng}` with `X-Goog-FieldMask` (plus `Geocoder` client SDK fallback).
-- **Autocomplete (if extended)**: Always use `PlaceAutocompleteElement` (`gmp-select` event + `event.placePrediction.toPlace()` + `place.fetchFields()`).
+This standalone SvelteKit 3 + TypeScript application strictly uses modern, non-deprecated Google Maps Platform APIs and libraries:
 
-## Strict Zero-Deprecation & Security Rules for Future Agents
+- **Loader:** `@googlemaps/js-api-loader` v2 (`setOptions()` + `importLibrary()`)
+- **2D Map & InfoWindow:** `google.maps.Map` (`importLibrary('maps')`) with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`
+- **Markers & Pins:** `AdvancedMarkerElement` & `PinElement` (`importLibrary('marker')`) using `PinElementOptions.glyphText` directly
+- **Places (New):** `Place.searchByText` & `PlaceAutocompleteElement` (`importLibrary('places')`) listening to `'gmp-select'` + `event.placePrediction.toPlace()` + `place.fetchFields()`
+- **Routes (New):** `Route.computeRoutes` (`importLibrary('routes')`) with `optimizeWaypointOrder: true`, `routingPreference: 'TRAFFIC_AWARE'`, explicit `fields` mask, and `route.createPolylines()`
+- **Geocoding & Geometry:** `Geocoder` (`importLibrary('geocoding')`) for reverse geocoding and `google.maps.geometry.poly.containsLocation` (`importLibrary('geometry')`) for polygon containment
+- **Polygon Drawing:** `terra-draw` (`TerraDraw`, `TerraDrawPolygonMode`, `TerraDrawSelectMode`) + `terra-draw-google-maps-adapter` (`TerraDrawGoogleMapsAdapter`)
 
-1. **NEVER introduce deprecated or disabled Google Maps Platform APIs:**
-   - Do NOT use `google.maps.Marker` (use `AdvancedMarkerElement`).
-   - Do NOT use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement`, `Place.searchByText`, `Place.searchNearby`, or `AutocompleteSuggestion`).
-   - Do NOT listen to `gmp-placeselect` (always use `gmp-select`).
-   - Do NOT use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` or Routes API v2 REST).
-   - Do NOT use `google.maps.drawing` or `google.maps.visualization.HeatmapLayer` (use Terra Draw or deck.gl).
-   - Do NOT use `@googlemaps/js-api-loader` v1 `new Loader(...).load()` (use `setOptions()` + `importLibrary()`).
-   - Do NOT use `PinElement.element` or `PinElement.glyph` (use `PinElement` directly with `glyphText` / `glyphSrc`).
-2. **NEVER install banned wrapper packages:**
-   - No `svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`, or `@googlemaps/extended-component-library` (`<gmpx-*>`).
-3. **SSR & Security:**
-   - Guard all browser-only Google Maps calls inside Svelte `onMount`.
-   - Read `PUBLIC_GOOGLE_MAPS_API_KEY` from `$env/dynamic/public` (never hardcode API keys).
-   - Never use `innerHTML`, `outerHTML`, or raw HTML strings for `InfoWindow` or markers; use `document.createElement()` and `textContent`.
-   - Never call `places.googleapis.com`, `routes.googleapis.com`, or `geocode.googleapis.com` directly from browser `fetch()` (always route through SvelteKit `+server.ts` endpoints or official Maps JS SDK libraries).
+## Key Implementation Files
+
+- [vite.config.ts](vite.config.ts) — SvelteKit 3 Vite plugin config (`sveltekit({ adapter: adapter() })`) and `127.0.0.1` server/preview binding
+- [src/app.html](src/app.html) — HTML document shell
+- [src/app.css](src/app.css) — Viewport-locked split-screen layout and operational styling
+- [src/env.ts](src/env.ts) — Dynamic public `PUBLIC_GOOGLE_MAPS_API_KEY` declaration (`defineEnvVars`) for `$app/env/public`
+- [src/hooks.server.ts](src/hooks.server.ts) — Server hook adding `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`
+- [src/lib/austinData.ts](src/lib/austinData.ts) — Pre-seeded Austin geofence polygons, worker GPS presets, TypeScript interfaces, and formatting utilities
+- [src/routes/+layout.svelte](src/routes/+layout.svelte) — Svelte 5 root layout
+- [src/routes/+page.svelte](src/routes/+page.svelte) — Main interactive geofencing, Terra Draw, reverse geocoding, Places search/autocomplete, and Route optimization workspace
+
+## Mandatory Zero-Deprecation Rules for Future Edits
+
+NEVER introduce any of the following legacy/disabled APIs or insecure patterns:
+
+1. NEVER use `google.maps.Marker` (use `AdvancedMarkerElement`).
+2. NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` with `'gmp-select'`, `Place.searchByText`, or `AutocompleteSuggestion`).
+3. NEVER listen to retired `gmp-placeselect` (use `gmp-select`).
+4. NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes`).
+5. NEVER use `google.maps.drawing` or `google.maps.visualization.HeatmapLayer` (use Terra Draw for drawing).
+6. NEVER use `@googlemaps/js-api-loader` v1 `new Loader().load()` or third-party Svelte wrappers (`svelte-google-maps`, `@beyonk/svelte-google-maps`).
+7. NEVER use `PinElement.element` or `PinElement.glyph` (pass `PinElement` directly and use `glyphText`).
+8. NEVER use `svelte.config.js` or `$lib` imports in SvelteKit 3 (pass config in `vite.config.ts` and use relative imports).
+9. NEVER use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`; build DOM nodes with `document.createElement()` and `textContent`.
+10. NEVER hardcode API keys; always read `PUBLIC_GOOGLE_MAPS_API_KEY` dynamically via `$app/env/public` (`src/env.ts`) inside `onMount`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -38,19 +45,17 @@ This repository implements the **Field Workforce Geofenced Attendance & Site Aud
 
 - **Solution:** `driving-and-geofencing` — Field Workforce Geofenced Attendance & Site Audit Router (Logistics, Dispatch & Tracking)
 - **Framework:** `sveltekit` (SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components))
-- **Transport Mode:** Full-Stack Server BFF
+- **Transport Mode:** Client JS SDK
 - **API Key Tier:** Maps Demo Key supported (prototyping only)
 - **Environment Variable:** `PUBLIC_GOOGLE_MAPS_API_KEY` in `.env`
-- **Detected JS Libraries:** `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
+- **Detected JS Libraries:** `core`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Geo Libraries:** `terra-draw`
-- **Server `/api/*` Proxy Routes:** `/api/geocode/reverse`, `/api/places/search`, `/api/routes/compute`
 
 ### Key Implementation Files
 
 - **Map & Markers:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
 - **Places, Routes & Geo Services:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **Backend API Proxy:** [`src/routes/api/geocode/reverse/+server.ts`](./src/routes/api/geocode/reverse/+server.ts), [`src/routes/api/places/search/+server.ts`](./src/routes/api/places/search/+server.ts), [`src/routes/api/routes/compute/+server.ts`](./src/routes/api/routes/compute/+server.ts)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

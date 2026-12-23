@@ -1,31 +1,47 @@
-# AGENTS.md — Google Maps Platform Guardrails (`sveltekit`)
+# Agent Guidelines — `sveltekit` Storefront Sample
 
-This project implements the **Single-Venue Storefront, Booking & Get Directions Hub** in SvelteKit + TypeScript using **current, non-deprecated** Google Maps Platform APIs.
+This standalone SvelteKit 3 + Svelte 5 + TypeScript application implements the **Single-Venue Storefront, Booking & Get Directions Hub** using strictly modern, non-deprecated Google Maps Platform APIs.
 
 ## Modern Google Maps Platform APIs Used
 
-- `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) — NEVER use v1 `new Loader(...).load()`
-- `google.maps.Map` (`v: "weekly"`, `mapId: "DEMO_MAP_ID"`, `internalUsageAttributionIds: ["gmp_git_agentsamples_v1.0.0"]`)
-- `google.maps.marker.AdvancedMarkerElement` and `google.maps.marker.PinElement` (`glyphText` / `glyphSrc` — NEVER `PinElement.element` or `PinElement.glyph`)
-- `google.maps.Circle` (3.5 km San Francisco home-visit service-area overlay)
-- `google.maps.places.Place.searchByText` & `Place.fetchFields` (Places API New)
-- `google.maps.places.PlaceAutocompleteElement` (`gmp-select` event + `event.placePrediction.toPlace().fetchFields()`)
-- `google.maps.routes.Route.computeRoutes` & `route.createPolylines()` (`DRIVING`, `TRANSIT`, `WALKING`)
-- `google.maps.StreetViewService.getPanorama`, `google.maps.StreetViewPanorama`, and `google.maps.geometry.spherical.computeHeading`
+- **Loader**: `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) — guarded inside `onMount` for SSR safety.
+- **Interactive Map**: `google.maps.Map` (`importLibrary('maps')`) with `mapId: 'DEMO_MAP_ID'`, `v: 'weekly'`, and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
+- **Markers & Overlays**: `AdvancedMarkerElement` and `PinElement` (`importLibrary('marker')`), plus `google.maps.Circle` for the 3.5 km home-visit coverage radius.
+- **Places API (New)**: `Place.searchByText` and `PlaceAutocompleteElement` (`<gmp-place-autocomplete>` listening to `gmp-select` + `event.placePrediction.toPlace().fetchFields()`) (`importLibrary('places')`).
+- **Routes API**: `Route.computeRoutes` + `route.createPolylines()` (`importLibrary('routes')`) with explicit field masks (`['path', 'legs', 'durationMillis', 'distanceMeters', 'localizedValues', 'viewport']`).
+- **Street View & Geometry**: `StreetViewService.getPanorama` (using `sources: [StreetViewSource.OUTDOOR]`), `StreetViewPanorama` (`importLibrary('streetView')`), and `geometry.spherical.computeHeading` / `computeDistanceBetween` (`importLibrary('geometry')`).
 
-## Hard Rules for Future Coding Agents
+## Key Implementation Files
 
-1. **NEVER** introduce deprecated or disabled Google Maps Platform APIs:
-   - No `google.maps.Marker`
-   - No `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`
-   - No retired `gmp-placeselect` event (always use `gmp-select`)
-   - No `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService`
-   - No `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`
-   - No `@googlemaps/extended-component-library` (`<gmpx-*>`) or legacy Svelte map wrappers (`svelte-google-maps`, `@beyonk/svelte-google-maps`)
-2. **Channel Safety:** Do NOT call `Place.prototype.isOpen()` on `v: "weekly"`; compute open-now status from `regularOpeningHours.periods` and `utcOffsetMinutes`.
-3. **SSR Safety & Secrets:** Guard all `window`/`document`/Google Maps calls inside Svelte `onMount`, read `PUBLIC_GOOGLE_MAPS_API_KEY` via `$env/dynamic/public`, and NEVER hardcode API keys.
-4. **DOM Security:** Never use `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML`; construct custom marker DOM with `document.createElement`, `createElementNS`, and `textContent`.
-5. **No Hallucinated Place Data & ToS:** Always fetch clinic ratings, reviews, hours, and photos live from Places API (New) and preserve Google Maps attribution links. Never send HIPAA/medical records to GMP APIs.
+- `vite.config.ts` — SvelteKit 3 Vite plugin configuration (`adapter-auto`, `127.0.0.1` server/preview binding)
+- `tsconfig.json` — Extends `$app/tsconfig` with TypeScript 7 `@sveltejs/ts-content-mapper`
+- `src/env.ts` — Declares dynamic public `PUBLIC_GOOGLE_MAPS_API_KEY` (`static: false`)
+- `src/hooks.server.ts` — Sets `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`
+- `src/lib/types.ts` — Shared clinic, origin, route, and booking types + coordinates
+- `src/lib/maps.ts` — Channel-safe `computeIsOpenNow` helper (avoids beta-only `Place.prototype.isOpen()`) and safe DOM marker builder
+- `src/routes/+layout.svelte` — Viewport-locked desktop split-screen layout styles
+- `src/routes/+page.svelte` — Main client-side orchestration inside `onMount`
+- `src/lib/components/ClinicHeader.svelte` — Header bar, coverage toggle, and Street View mode controls
+- `src/lib/components/VenueDetailsCard.svelte` — Live Places details, photos with author attributions, hours, and reviews
+- `src/lib/components/DirectionsPlanner.svelte` — `PlaceAutocompleteElement` origin search, travel mode toggles, and route summary
+- `src/lib/components/BookingForm.svelte` — Non-PHI appointment scheduling inquiry form
+
+## Strict Zero-Deprecation & Security Rules for Future Agents
+
+1. **NEVER introduce deprecated or disabled Google Maps Platform APIs**:
+   - NEVER use `google.maps.Marker` (use `AdvancedMarkerElement`).
+   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` with `gmp-select`, or `Place` class).
+   - NEVER listen to retired `gmp-placeselect` (use `gmp-select`).
+   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes`).
+   - NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...)` (use `setOptions` + `importLibrary`).
+   - NEVER use `PinElement.element` or `PinElement.glyph` (pass `PinElement` directly and use `glyphText` / `glyphSrc`).
+   - NEVER call `Place.prototype.isOpen()` on `v: 'weekly'` (inspect `regularOpeningHours.periods` instead).
+   - NEVER use `StreetViewLocationRequest.source` (use `sources: [StreetViewSource.OUTDOOR]`).
+   - NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
+2. **NEVER install banned wrapper packages** (`@googlemaps/extended-component-library` / `<gmpx-*>`, `svelte-google-maps`, `@beyonk/svelte-google-maps`, etc.).
+3. **NEVER hardcode API keys** or use `innerHTML` / `outerHTML` / `document.write` / `insertAdjacentHTML`.
+4. **NEVER send HIPAA medical records / PHI** to Google Maps Platform APIs; keep the booking form strictly to non-PHI scheduling metadata.
+5. **ALWAYS preserve** `gmp_git_agentsamples_v1.0.0` usage attribution and `mapId: 'DEMO_MAP_ID'`.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -42,9 +58,9 @@ This project implements the **Single-Venue Storefront, Booking & Get Directions 
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/lib/maps/google-maps.ts`](./src/lib/maps/google-maps.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/maps/google-maps.ts`](./src/lib/maps/google-maps.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **Map & Markers:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **Places, Routes & Geo Services:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

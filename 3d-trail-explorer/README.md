@@ -16,7 +16,7 @@ With this sample, users can:
 ## Google Maps Platform APIs, JS Libraries & Geo Packages
 
 - **Canonical APIs & Libraries:** `Maps JS 2D`, `Photorealistic 3D`, `Places (New)`, `Elevation`
-- **Maps JS Libraries Used (Union Across Stacks):** `core`, `elevation`, `maps`, `maps3d`, `marker`, `places`
+- **Maps JS Libraries Used (Union Across Stacks):** `elevation`, `maps`, `maps3d`, `marker`, `places`
 - **3rd-Party Geo Libraries:** None
 - **Photorealistic 3D Map (`<gmp-map-3d>`):** Yes
 

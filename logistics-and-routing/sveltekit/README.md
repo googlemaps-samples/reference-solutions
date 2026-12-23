@@ -1,34 +1,68 @@
-# Fleet Telematics, Road-Snapped GPS & Dispatch Dashboard — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
+# Fleet Telematics, Road-Snapped GPS & Dispatch Dashboard — SvelteKit + TypeScript (`@googlemaps/js-api-loader` + Native Web Components: `Map`, `AdvancedMarkerElement`, `PinElement`, `PlaceAutocompleteElement`, `Place`, `Route`, `RouteMatrix`)
 
-Built with **SvelteKit 2 + Svelte 5 + TypeScript**, [`@googlemaps/js-api-loader`](https://developers.google.com/maps/documentation/javascript/load-maps-js-api?utm_campaign=gmp_git_agentsamples_v1.0.0) v2 (`setOptions` + `importLibrary`), and modern zero-deprecation Google Maps Platform APIs: **`AdvancedMarkerElement`**, **`PinElement`**, **`PlaceAutocompleteElement`**, **`Place.searchByText`**, **`Route.computeRoutes`**, **`RouteMatrix.computeRouteMatrix`**, and **Roads API `snapToRoads`**.
+A fleet telematics and multi-stop dispatch dashboard set in Dallas, with standalone implementations in 8 web frameworks. Use it as a starting point for logistics tools that track vehicle status, clean up GPS traces, and plan hub-to-stop routes.
 
----
+## Highlights
 
-## Features
+- **Streamlined Fleet Telematics Map:** Monitor active fleet vehicles on a distraction-free vector map (`mapId` with `clickableIcons: false` and optional `TrafficLayer`) with status-coded `AdvancedMarkerElement` pins (`En Route`, `Delayed`, `Idle`), status filter pills, and a telemetry sidebar showing speed, next stop, and live ETA.
+- **Raw GPS vs. Roads API Snapping:** Compare noisy raw GPS breadcrumb traces (dashed polyline) against paths snapped cleanly to actual Dallas road corridors (solid polyline) using the Roads API (`v1/snapToRoads` with `interpolate=true`).
+- **Multi-Stop Corridor Dispatch:** Calculate multi-stop dispatch routes between a central Dallas depot and drop-off hubs discovered via Places API (New), with optional `optimizeWaypointOrder` stop sequencing.
+- **Hub-to-Stop Travel Matrices:** Review travel times and distances across candidate hubs and active units using the Routes API (`computeRouteMatrix`).
 
-- **Distraction-Free Logistics Vector Map:** Initializes a Dallas vector map (`mapId: "DEMO_MAP_ID"`, `clickableIcons: false`, `internalUsageAttributionIds: ["gmp_git_agentsamples_v1.0.0"]`) with an optional live `TrafficLayer` toggle.
-- **Status-Coded Fleet Telemetry:** Displays active Dallas freight units (`En Route`, `Delayed`, `Idle`) using custom `AdvancedMarkerElement` badges, interactive `InfoWindow` popups, and synchronized status filter pills.
-- **Raw GPS vs. Roads API Road-Snapping:** Calls `/api/roads/snap` (proxying `https://roads.googleapis.com/v1/snapToRoads?interpolate=true`) to compare noisy raw GPS breadcrumbs (dashed red `Polyline`) against road-snapped interpolated geometry (solid blue `Polyline`), reporting unique road segment Place IDs and mean snap offset in meters.
-- **Live Dallas Hub Discovery & Autocomplete:** Discovers Dallas distribution centers at runtime via Places API (New) (`/api/places/search` + `Place.searchByText` fallback) and includes a native `PlaceAutocompleteElement` (`gmp-select` event) in the command bar to add custom stops.
-- **Multi-Stop Dispatch & Route Matrix:** Calculates traffic-aware multi-stop corridor routes (with optional `optimizeWaypointOrder`) and depot-to-hub ETA/distance matrices via `/api/routes/compute` and `/api/routes/matrix` (with `Route.computeRoutes` / `RouteMatrix.computeRouteMatrix` JS SDK fallback).
+## Google Maps Platform APIs & Classes Used
 
----
+- **Maps JavaScript API:** `Map`, `InfoWindow`, `Polyline`, `TrafficLayer`, `AdvancedMarkerElement`, `PinElement` ([Maps JS API Docs](https://developers.google.com/maps/documentation/javascript?utm_campaign=gmp_git_agentsamples_v1.0.0))
+- **Maps JavaScript API Geometry Library:** `encoding.decodePath` ([Geometry Library Docs](https://developers.google.com/maps/documentation/javascript/geometry?utm_campaign=gmp_git_agentsamples_v1.0.0))
+- **Places API (New):** `PlaceAutocompleteElement` (`gmp-select`), `Place.searchByText`, and server-side `places:searchText` ([Places API (New) Docs](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0))
+- **Routes API:** `Route.computeRoutes`, `RouteMatrix.computeRouteMatrix`, and server-side `directions/v2:computeRoutes` / `distanceMatrix/v2:computeRouteMatrix` ([Routes API Docs](https://developers.google.com/maps/documentation/routes?utm_campaign=gmp_git_agentsamples_v1.0.0))
+- **Roads API:** `v1/snapToRoads` ([Roads API Docs](https://developers.google.com/maps/documentation/roads/snap?utm_campaign=gmp_git_agentsamples_v1.0.0))
 
-## Quickstart & API Key Setup
+## Architecture Summary
+
+This standalone SvelteKit v3 + Svelte 5 + Vite 8 application combines client-side dynamic library loading (`@googlemaps/js-api-loader` v2 `setOptions` + `importLibrary`) guarded inside `onMount` with SvelteKit `+server.ts` Backend-for-Frontend (BFF) REST proxies:
+
+- [`src/routes/+page.svelte`](src/routes/+page.svelte) — Full-viewport split-screen dispatch console with top command bar, fleet telemetry cards, Roads API inspector, multi-stop dispatch & matrix panel, and interactive vector map.
+- [`src/routes/api/roads/snap/+server.ts`](src/routes/api/roads/snap/+server.ts) — Server-side proxy for Roads API `v1/snapToRoads` (`interpolate=true`, `X-Goog-Maps-Solution-ID: gmp_git_agentsamples_v1.0.0`).
+- [`src/routes/api/places/search/+server.ts`](src/routes/api/places/search/+server.ts) — Server-side proxy for Places API (New) `places:searchText` with explicit `X-Goog-FieldMask` (plus automatic client-side `Place.searchByText` fallback for browser-referrer-restricted keys).
+- [`src/routes/api/routes/compute/+server.ts`](src/routes/api/routes/compute/+server.ts) — Server-side proxy for Routes API `directions/v2:computeRoutes` with explicit `X-Goog-FieldMask` (plus `Route.computeRoutes` client fallback).
+- [`src/routes/api/routes/matrix/+server.ts`](src/routes/api/routes/matrix/+server.ts) — Server-side proxy for Routes API `distanceMatrix/v2:computeRouteMatrix` with explicit `X-Goog-FieldMask` (plus `RouteMatrix.computeRouteMatrix` client fallback).
+- [`src/lib/fleetData.ts`](src/lib/fleetData.ts) — Dallas corridor vehicle telemetry and raw GPS breadcrumb traces.
+
+### Core Implementation Snippet
+
+```ts
+import { setOptions, importLibrary } from '@googlemaps/js-api-loader';
+
+setOptions({ key: apiKey, v: 'weekly', language: 'en', region: 'US' });
+
+const [{ Map }, { AdvancedMarkerElement, PinElement }, { PlaceAutocompleteElement }] =
+	await Promise.all([
+		importLibrary('maps'),
+		importLibrary('marker'),
+		importLibrary('places')
+	]);
+
+const map = new Map(mapContainer, {
+	center: { lat: 32.7767, lng: -96.797 },
+	zoom: 12,
+	mapId: 'DEMO_MAP_ID',
+	clickableIcons: false,
+	internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
+});
+```
+
+## Quickstart & Setup
 
 ### 1. Obtain a Google Maps Platform API Key
 
-**Option A — Free Zero-Billing Maps Demo Key (Prototyping Only):**
-1. Open the [Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card required).
-3. Accept the Maps Demo Project Terms when prompted.
-4. Click to generate/reveal your Demo Key and copy it.
-*(Note: The Demo Key has a daily reset limit, is not for production, and may not include Roads API `snapToRoads`.)*
+**Prototyping (Zero-Cost Maps Demo Key — No Billing Card Required):**
+1. Open the [Maps Demo Key Portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account and accept the Maps Demo Project Terms.
+3. Generate and copy your demo key. *(Note: The Demo Key has daily reset quotas, is for prototyping only, and covers Maps JS, Places, and Routes `computeRoutes`; Roads API `snapToRoads` and `computeRouteMatrix` require a standard Google Cloud project key.)*
 
-**Option B — Google Cloud Console Key (Full Production & Roads API Support):**
-1. Create or select a project in [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Roads API**.
-3. Restrict your key following [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Adding API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
+**Production (Google Cloud Project Key):**
+1. Create a key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0) and enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Roads API**.
+2. Restrict your key by HTTP referrer / server IP and API scope following [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
 ### 2. Configure Environment & Run
 
@@ -42,53 +76,11 @@ npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-For local development with hot reload:
-
-```bash
-npm run dev
-```
-
----
-
-## Architecture Summary
-
-1. **SSR-Safe Dynamic Key & Loader:** The app reads `PUBLIC_GOOGLE_MAPS_API_KEY` via SvelteKit's `$env/dynamic/public` and initializes `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) strictly inside Svelte's `onMount` lifecycle so SSR never touches `window` or `document`.
-2. **SvelteKit BFF Server Proxies (`src/routes/api/.../+server.ts`):**
-   - `POST /api/places/search` → `places.googleapis.com/v1/places:searchText` (explicit `X-Goog-FieldMask`)
-   - `POST /api/roads/snap` → `roads.googleapis.com/v1/snapToRoads` (`interpolate=true`)
-   - `POST /api/routes/compute` → `routes.googleapis.com/directions/v2:computeRoutes` (explicit `X-Goog-FieldMask`)
-   - `POST /api/routes/matrix` → `routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix` (explicit `X-Goog-FieldMask`)
-3. **Core Client Initialization Snippet (`src/lib/maps/loader.ts`):**
-
-```ts
-import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
-
-setOptions({ key: apiKey, v: 'weekly', language: 'en', region: 'US' });
-
-const [core, maps, marker, places, routes, geometry] = await Promise.all([
-	importLibrary('core'),
-	importLibrary('maps'),
-	importLibrary('marker'),
-	importLibrary('places'),
-	importLibrary('routes'),
-	importLibrary('geometry')
-]);
-
-const map = new maps.Map(mapElement, {
-	center: { lat: 32.7767, lng: -96.797 },
-	zoom: 12,
-	mapId: 'DEMO_MAP_ID',
-	clickableIcons: false,
-	internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
-});
-```
-
----
-
-## Sample Implementations Across Stacks
+## Other Standalone Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/) *(current implementation)*
 - [`vue-vite`](../vue-vite/)
@@ -96,11 +88,10 @@ const map = new maps.Map(mapElement, {
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
 
----
+## Terms of Service & License Notice
 
-## Compliance & Terms
-
-Use of Google Maps Platform APIs and SDKs is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- Usage of Google Maps Platform APIs and SDKs may incur costs against your Google Cloud billing account in production and is governed by the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- Google-sourced code snippets are provided "as-is" under the Apache 2.0 License. This license covers only the Google-sourced snippets, not the full project output; review and test your deployment for security and ToS compliance.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

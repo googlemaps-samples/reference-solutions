@@ -10,6 +10,6 @@
     "build": "node --check app.js && node --check server.mjs && node -e \"import('node:fs').then(fs=>{for(const f of ['index.html','app.js','styles.css','server.mjs']){if(!fs.existsSync(f))throw new Error('Missing '+f);}console.log('Static vanilla JS build verification passed.');})\""
   },
   "dependencies": {
-    "@googlemaps/js-api-loader": "^2.0.0"
+    "@googlemaps/js-api-loader": "^2.1.3"
   }
 }

@@ -1,88 +1,49 @@
-# Photorealistic 3D Map Explorer, Camera Tour & 3D Trail Route — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
+# SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components) — Map3DElement, Polyline3DElement, Marker3DInteractiveElement, PinElement, PlaceAutocompleteElement, Place & ElevationService — Photorealistic 3D Map Explorer, Camera Tour & 3D Trail Route
 
-An interactive **Photorealistic 3D terrain storytelling and trail exploration** web application in **Lake Tahoe (Emerald Bay & Rubicon Ridge)** built with **SvelteKit + TypeScript** and modern Google Maps Platform Web Components & APIs:
+An interactive 3D trail explorer and guided camera tour set in Lake Tahoe, with standalone implementations in 8 web frameworks. Use it as a starting point to let visitors inspect realistic terrain, follow a hiking route, and move through a guided set of viewpoints.
 
-- [`Map3DElement`](https://developers.google.com/maps/documentation/javascript/reference/3d-map#Map3DElement?utm_campaign=gmp_git_agentsamples_v1.0.0) (`<gmp-map-3d>`) with `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`
-- `Polyline3DElement` rendering an extruded bright-red `rgb(255, 0, 0)` 3D hiking trail route (`altitudeMode: 'RELATIVE_TO_GROUND'`, `extruded: true`)
-- `Marker3DInteractiveElement` + `PinElement` (`glyphText`) + `PopoverElement` with `gmp-click` listeners
-- `PlaceAutocompleteElement` (`gmp-select` + `placePrediction.toPlace().fetchFields(...)`) & `Place.searchByText` / Places API (New) BFF endpoints
-- `ElevationService.getElevationAlongPath` & Elevation REST API BFF proxy for interactive trail elevation profiling and gain/loss metrics
+## Highlights
 
-## Sample Implementations Across Frameworks
+- Explore photorealistic 3D terrain with a highlighted hiking route and clickable trailhead and viewpoint markers.
+- Step through guided tour stops or turn on auto-play to move smoothly across scenic overlooks.
+- Check an interactive elevation chart with trail distance, minimum and maximum altitude, and total climb and descent.
+- Search for any landmark to jump straight to it and view live place details.
 
-- [`static-vanilla-js`](../static-vanilla-js/)
-- [`react-vite`](../react-vite/)
-- [`nextjs`](../nextjs/)
-- [`sveltekit`](../sveltekit/) *(current implementation)*
-- [`vue-vite`](../vue-vite/)
-- [`angular`](../angular/)
-- [`python-fastapi`](../python-fastapi/)
-- [`nodejs-web`](../nodejs-web/)
+## Google Maps Platform APIs & Classes Used
 
-## Architecture Summary
+- **Maps JavaScript API (`maps3d`)**: [`Map3DElement`](https://developers.google.com/maps/documentation/javascript/reference/3d-map?utm_campaign=gmp_git_agentsamples_v1.0.0), `Polyline3DElement`, `Marker3DInteractiveElement`, `Marker3DElement`, `PopoverElement`, and `flyCameraTo()`
+- **Maps JavaScript API (`marker`)**: `PinElement` (`glyphText`, `background`, `borderColor`, `glyphColor`)
+- **Places API (New)**: `PlaceAutocompleteElement` (`gmp-select` event), `Place.searchByText`, `Place.fetchFields`, plus server BFF proxies to `places.googleapis.com/v1/places:searchText` and `places.googleapis.com/v1/places:autocomplete`
+- **Elevation API**: `ElevationService.getElevationAlongPath` & `getElevationForLocations`, plus server BFF proxy to `maps.googleapis.com/maps/api/elevation/json`
+- **Map Tiles API**: Photorealistic 3D Tiles rendered through `Map3DElement` (`HYBRID` / `SATELLITE` modes)
 
-- **SSR-Safe Client Initialization (`src/routes/+page.svelte`, `src/lib/maps3dClient.ts`)**: All browser-only Google Maps loading is guarded inside Svelte's `onMount` lifecycle using `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary('maps3d' | 'marker' | 'places' | 'elevation' | 'core')`) and `$env/dynamic/public` (`env.PUBLIC_GOOGLE_MAPS_API_KEY`).
-- **Server-Side BFF Proxy Endpoints (`src/routes/api/.../+server.ts`)**:
-  - `POST /api/places/search`: Proxies Places API (New) `places:searchText` and Place Details with `X-Goog-FieldMask` to eliminate browser CORS failures.
-  - `POST /api/places/autocomplete`: Proxies Places API (New) `places:autocomplete` with `X-Goog-FieldMask`.
-  - `POST /api/elevation/profile`: Proxies the Google Maps Elevation API (`maps.googleapis.com/maps/api/elevation/json`) for equidistant path sampling and point elevations.
-- **Security Headers (`src/hooks.server.ts`)**: Sets `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN` on all responses.
+## Quickstart & Setup
 
-### Core 3D Map & Extruded Trail Snippet
+### 1. Obtain a Google Maps API Key (Maps Demo Key for Zero-Billing Prototyping)
 
-```ts
-const modules = await loadMaps3DLibraries(apiKey);
-await customElements.whenDefined('gmp-map-3d');
+To prototype without setting up Cloud billing, obtain a free **Maps Demo Key**:
 
-const { Polyline3DElement, Marker3DInteractiveElement } = modules.maps3d;
-const { PinElement } = modules.marker;
+1. Open [Google Maps Platform Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account (no billing card requested) and accept the Maps Demo Project Terms.
+3. Generate and copy your demo key.
 
-map3d.internalUsageAttributionIds = ['gmp_git_agentsamples_v1.0.0'];
-map3d.mode = 'HYBRID';
+For production workloads, create a restricted key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Map Tiles API**, **Places API (New)**, and **Elevation API**, and follow the [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Add API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0) guides.
 
-const trailPolyline = new Polyline3DElement({
-  path: EMERALD_BAY_TRAIL_PATH.map((pt) => ({ lat: pt.lat, lng: pt.lng, altitude: 18 })),
-  strokeColor: 'rgb(255, 0, 0)',
-  strokeWidth: 8,
-  altitudeMode: 'RELATIVE_TO_GROUND',
-  extruded: true,
-  drawsOccludedSegments: true
-});
-map3d.append(trailPolyline);
-
-// Smooth 3D camera storytelling animation
-map3d.flyCameraTo({
-  endCamera: {
-    center: chapter.camera.center,
-    altitudeMode: 'RELATIVE_TO_GROUND',
-    heading: chapter.camera.heading,
-    tilt: chapter.camera.tilt,
-    range: chapter.camera.range
-  },
-  durationMillis: 2000
-});
-```
-
-## Quickstart & API Key Setup
-
-### Option A: Zero-Billing Prototyping with Maps Demo Key
-
-1. Open the [Maps Demo Key portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card required).
-3. Accept the Maps Demo Project Terms when prompted and generate/reveal your demo key.
-4. Copy `.env.example` to `.env` and set `PUBLIC_GOOGLE_MAPS_API_KEY`:
+### 2. Configure Environment Variables
 
 ```bash
 cp .env.example .env
 ```
 
-### Option B: Production Google Cloud API Key
+Edit `.env` and set your key:
 
-1. Create an API key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Enable **Maps JavaScript API**, **Map Tiles API**, **Places API (New)**, and **Elevation API**.
-3. Follow [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) to restrict your key by HTTP referrer / server IP and allowed APIs.
+```env
+PUBLIC_GOOGLE_MAPS_API_KEY=your_google_maps_api_key_here
+```
 
-## Install, Typecheck, Build & Preview
+### 3. Install, Typecheck, Build & Run
+
+Requires **Node.js >= 22.0.0**.
 
 ```bash
 npm install --no-audit --no-fund
@@ -91,12 +52,72 @@ npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-## Google Maps Platform Resources & Terms
+For local development with hot module reload:
 
-- [Maps JavaScript API Photorealistic 3D Maps](https://developers.google.com/maps/documentation/javascript/3d-maps-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) Documentation](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Elevation API Documentation](https://developers.google.com/maps/documentation/elevation/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
+```bash
+npm run dev
+```
+
+## Architecture Summary
+
+1. **Browser-Only 3D Map Initialization ([`src/lib/components/Map3DViewer.svelte`](src/lib/components/Map3DViewer.svelte))**: Uses Svelte 5 `onMount` so SSR never touches `window` or `document`. Configures `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) and mounts `Map3DElement` with `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`, an extruded red `rgb(255, 0, 0)` `Polyline3DElement`, interactive `Marker3DInteractiveElement` + `PinElement` stops, `PopoverElement` cards, and smooth `flyCameraTo()` chapter transitions.
+2. **SvelteKit BFF Proxy Endpoints**:
+   - [`src/routes/api/places/search/+server.ts`](src/routes/api/places/search/+server.ts) — `POST /api/places/search` proxying `places:searchText` with strict `X-Goog-FieldMask`
+   - [`src/routes/api/places/autocomplete/+server.ts`](src/routes/api/places/autocomplete/+server.ts) — `POST /api/places/autocomplete` proxying `places:autocomplete`
+   - [`src/routes/api/elevation/profile/+server.ts`](src/routes/api/elevation/profile/+server.ts) — `POST /api/elevation/profile` proxying the Elevation REST API for path profiles and point altitudes
+   - [`src/lib/mapsClient.ts`](src/lib/mapsClient.ts) automatically falls back to client-side `Place.searchByText`, `AutocompleteSuggestion.fetchAutocompleteSuggestions`, and `ElevationService` if a browser-referrer-restricted API key is used.
+3. **Interactive SVG Elevation Profile ([`src/lib/components/ElevationProfile.svelte`](src/lib/components/ElevationProfile.svelte))**: Computes trail distance, min/max altitude, and climb/descent metrics from live Elevation API samples and lets visitors hover or click any point along the chart to fly the 3D camera directly to that coordinate.
+
+### Core Implementation Snippet
+
+```ts
+import { setOptions, importLibrary } from '@googlemaps/js-api-loader';
+
+setOptions({
+  key: apiKey,
+  v: 'beta',
+  libraries: ['maps3d', 'marker', 'places', 'elevation']
+});
+
+const [{ Map3DElement, Polyline3DElement, Marker3DInteractiveElement }, { PinElement }] =
+  await Promise.all([importLibrary('maps3d'), importLibrary('marker')]);
+
+const map3d = new Map3DElement({
+  center: { lat: 38.9555, lng: -120.1055, altitude: 1930 },
+  range: 3400,
+  tilt: 64,
+  heading: 312,
+  mode: 'HYBRID',
+  internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
+});
+
+const trailPolyline = new Polyline3DElement({
+  path: trailPath3D,
+  strokeColor: 'rgb(255, 0, 0)',
+  strokeWidth: 8,
+  altitudeMode: 'RELATIVE_TO_GROUND',
+  extruded: true
+});
+map3d.append(trailPolyline);
+```
+
+## Other Framework Implementations
+
+- [`static-vanilla-js`](../static-vanilla-js/)
+- [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
+- [`nextjs`](../nextjs/)
+- [`sveltekit`](../sveltekit/) *(current implementation)*
+- [`vue-vite`](../vue-vite/)
+- [`angular`](../angular/)
+- [`python-fastapi`](../python-fastapi/)
+- [`nodejs-web`](../nodejs-web/)
+
+## Terms of Service & Licensing Notice
+
+- Usage of Google Maps Platform products and services may incur costs against your Google Cloud project billing account once you move beyond the free Maps Demo Key.
+- Use of this code is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), including applicable regional and [EEA Maps Service Terms](https://cloud.google.com/terms/maps-platform/eea/maps-service-terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output; review and test your deployment to ensure security and ToS compliance.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

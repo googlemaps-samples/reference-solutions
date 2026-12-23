@@ -3,9 +3,7 @@ dist/
 build/
 .next/
 .svelte-kit/
+.angular/
 .venv/
 .env
 .env.local
-.angular/
-*.log
-.DS_Store

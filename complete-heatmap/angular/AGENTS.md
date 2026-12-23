@@ -1,31 +1,46 @@
-# AGENTS.md — Coding Agent Mandates for `complete-heatmap/angular`
+# AGENTS.md — Angular Standalone Implementation Guide
 
-This repository implements the **Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router** using **Angular Standalone Components + TypeScript (`@angular/google-maps`)** and modern **Google Maps Platform** APIs.
+This repository implements the **Disaster Hazard Heatmap, Civic Incident & Safe Shelter Router** (`complete-heatmap`) using **Angular 22 Standalone Components**, **`@angular/google-maps`**, **`@googlemaps/js-api-loader` v2**, and **deck.gl**.
 
-## Modern Google Maps Platform APIs Used Here
+## Modern Google Maps Platform APIs Used
 
-- **Bootstrap & Library Loading:** `@googlemaps/js-api-loader` v2 functional API (`setOptions()` + `importLibrary()`) loading `core`, `maps`, `marker`, `places`, `routes`, `geocoding`, `elevation`, and `geometry`.
-- **Attribution & Map ID:** `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
-- **Map & Markers:** `@angular/google-maps` `GoogleMap`, `MapAdvancedMarker` (`AdvancedMarkerElement`), `PinElement` (`glyphText`, `background`, `borderColor`, `glyphColor`), `MapPolygon`, `MapPolyline`, `MapInfoWindow`.
-- **Heatmap Visualization:** `@deck.gl/aggregation-layers` `HeatmapLayer` mounted via `@deck.gl/google-maps` `GoogleMapsOverlay` (with graceful 2D fallback when WebGL2 is unavailable).
-- **Places Search:** `Place.searchByText` (Places API New).
-- **Evacuation Routing:** `Route.computeRoutes` (Routes API) combined with `geometry.poly.containsLocation` / `isLocationOnEdge` and `via: true` perimeter bypass waypoints.
-- **Incident Enrichment:** `Geocoder` (reverse geocoding), `ElevationService` (`getElevationForLocations`), and Weather API v1 (`https://weather.googleapis.com/v1/currentConditions:lookup`).
-- **Runtime Secrets:** `GOOGLE_MAPS_API_KEY` injected at runtime via `/env-config.js` served by `serve-dist.mjs` (reading `.env` / `process.env`, bound strictly to `127.0.0.1`).
+- **Maps JS Loader (`@googlemaps/js-api-loader` v2)**: `setOptions()` + `importLibrary()` (`core`, `maps`, `marker`, `places`, `routes`, `geocoding`, `elevation`, `geometry`)
+- **Vector Map & Attribution**: `<google-map>` (`@angular/google-maps`) with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`
+- **Markers**: `<map-advanced-marker>` (`AdvancedMarkerElement`) + `PinElement` with `glyphText`
+- **Heatmap**: `@deck.gl/aggregation-layers` `HeatmapLayer` + `@deck.gl/google-maps` `GoogleMapsOverlay` (with graceful 2D Canvas fallback when WebGL2 is unavailable)
+- **Places API (New)**: `Place.searchByText` (`importLibrary('places')`)
+- **Routes API**: `Route.computeRoutes` (`importLibrary('routes')`) with explicit `fields` mask and `via: true` perimeter waypoints
+- **Geocoding & Elevation**: `Geocoder` (`importLibrary('geocoding')`) and `ElevationService` (`importLibrary('elevation')`)
+- **Geometry**: `google.maps.geometry.poly.containsLocation` & `isLocationOnEdge` (`importLibrary('geometry')`)
+- **Weather API**: `https://weather.googleapis.com/v1/currentConditions:lookup`
+
+## Key Implementation Files
+
+- [`package.json`](package.json) — Angular 22, `@angular/google-maps`, deck.gl 9.4, `@googlemaps/js-api-loader` v2, TypeScript 6.0
+- [`angular.json`](angular.json) — `@angular/build:application` build config
+- [`serve-dist.mjs`](serve-dist.mjs) — Loopback-only (`127.0.0.1`) static server serving `dist/` and runtime `/env-config.js` from `.env`
+- [`src/index.html`](src/index.html) — Loads `/env-config.js` before Angular bootstrap
+- [`src/app/models/hazard.models.ts`](src/app/models/hazard.models.ts) — Domain interfaces
+- [`src/app/data/miami-hazard-seed.ts`](src/app/data/miami-hazard-seed.ts) — Miami flood-hazard zone polygons & simulated incident telemetry seed points
+- [`src/app/services/gmp-loader.service.ts`](src/app/services/gmp-loader.service.ts) — Dynamic Maps JS `importLibrary()` loader
+- [`src/app/services/hazard-api.service.ts`](src/app/services/hazard-api.service.ts) — Geocoding, Elevation, Weather, Places Search, and Flood-Bypass Routing
+- [`src/app/app.component.ts`](src/app/app.component.ts) — Standalone root component, map lifecycle, deck.gl overlay & 2D fallback
+- [`src/app/app.component.html`](src/app/app.component.html) — Split-screen UI template
 
 ## Strict Zero-Deprecation & Security Rules for Future Agents
 
-NEVER introduce any of the following deprecated, disabled, or insecure patterns:
-
-1. **NEVER use legacy markers:** Do NOT use `google.maps.Marker` or `<map-marker>`. Always use `AdvancedMarkerElement` / `<map-advanced-marker>` with `mapId`.
-2. **NEVER use deprecated Places APIs:** Do NOT use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`. Always use `PlaceAutocompleteElement` (`gmp-select`), `AutocompleteSuggestion.fetchAutocompleteSuggestions`, `Place.searchByText`, or `Place.searchNearby`. Never listen to `gmp-placeselect`.
-3. **NEVER use legacy routing services:** Do NOT use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService`. Always use `Route.computeRoutes`.
-4. **NEVER use deprecated visualization/drawing libraries:** Do NOT use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`. Always use deck.gl `HeatmapLayer` via `GoogleMapsOverlay`.
-5. **NEVER use `@googlemaps/js-api-loader` v1:** Do NOT use `new Loader(...).load()`. Always use `setOptions()` + `importLibrary()`.
-6. **NEVER use deprecated `PinElement` properties:** Do NOT access `PinElement.element` or `PinElement.glyph`. Pass `PinElement` directly and use `glyphText` / `glyphSrc`.
-7. **NEVER use banned wrappers or `gmpx-*` components:** Do NOT install `@googlemaps/extended-component-library`, `google-map-react`, `@react-google-maps/api`, etc.
-8. **NEVER hardcode API keys or bind to `0.0.0.0`:** Always load `GOOGLE_MAPS_API_KEY` from `.env` via `/env-config.js` at runtime and bind servers strictly to `127.0.0.1`.
-9. **NEVER hallucinate place data:** All shelters, ratings, addresses, and statuses must originate from live Places API (New) calls.
+1. **NEVER introduce deprecated GMP APIs**:
+   - NEVER use `google.maps.Marker` or `<map-marker>` (use `<map-advanced-marker>` / `AdvancedMarkerElement` with `mapId`).
+   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement` with `gmp-select`, `Place.searchByText`, `Place.searchNearby`, or `AutocompleteSuggestion`).
+   - NEVER listen to retired `gmp-placeselect` (use `gmp-select`).
+   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes`).
+   - NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
+   - NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()` (use `setOptions()` + `importLibrary()`).
+   - NEVER access `PinElement.element` or `PinElement.glyph` (pass `PinElement` directly and use `glyphText` / `glyphSrc`).
+   - NEVER install `@gmpx-*` (`@googlemaps/extended-component-library`).
+2. **Preserve `gmp_git_agentsamples_v1.0.0`** in `internalUsageAttributionIds`.
+3. **Never hardcode `GOOGLE_MAPS_API_KEY`** in source files or `.env.example`; keep it loaded via `/env-config.js` in `serve-dist.mjs` bound strictly to `127.0.0.1`.
+4. **Never use `innerHTML` / `outerHTML` / `document.write` / `insertAdjacentHTML`**; keep all rendering declarative in Angular templates.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -44,7 +59,7 @@ NEVER introduce any of the following deprecated, disabled, or insecure patterns:
 ### Key Implementation Files
 
 - **Map & Markers:** [`src/app/app.component.html`](./src/app/app.component.html), [`src/app/app.component.ts`](./src/app/app.component.ts)
-- **Places, Routes & Geo Services:** [`src/app/services/hazard-intelligence.service.ts`](./src/app/services/hazard-intelligence.service.ts)
+- **Places, Routes & Geo Services:** [`src/app/services/hazard-api.service.ts`](./src/app/services/hazard-api.service.ts)
 - **App Entry & Config:** [`serve-dist.mjs`](./serve-dist.mjs), [`src/app/app.component.ts`](./src/app/app.component.ts)
 
 ### Verified Commands

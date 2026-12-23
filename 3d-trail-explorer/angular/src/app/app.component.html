@@ -1,0 +1,257 @@
+<div class="explorer-shell" data-testid="trail-explorer-app">
+  <!-- Top Floating Glassmorphic Header -->
+  <header class="top-header">
+    <div class="brand-block">
+      <div class="brand-badge" aria-hidden="true">3D</div>
+      <div>
+        <h1>Lake Tahoe 3D Trail Explorer</h1>
+        <p class="brand-subtitle">Emerald Bay Photorealistic Terrain &amp; Camera Tour</p>
+      </div>
+    </div>
+
+    <div class="search-cluster">
+      <form class="search-form" (ngSubmit)="onSearchSubmit()">
+        <input
+          type="text"
+          data-testid="landmark-search-input"
+          class="search-input"
+          name="searchQuery"
+          [(ngModel)]="searchQuery"
+          placeholder="Search Lake Tahoe landmark (e.g. Vikingsholm)..."
+          aria-label="Search Lake Tahoe landmark"
+        />
+        <button
+          type="submit"
+          data-testid="landmark-search-submit"
+          class="search-submit"
+          [disabled]="searchBusy() || missingApiKey()"
+        >
+          {{ searchBusy() ? 'Flying...' : 'Fly To' }}
+        </button>
+      </form>
+
+      <div
+        #autocompleteHost
+        class="autocomplete-host"
+        aria-label="Google Places Autocomplete"
+      ></div>
+    </div>
+
+    <div class="header-actions">
+      <div class="view-switcher" role="group" aria-label="Map Dimension Mode">
+        <button
+          type="button"
+          class="mode-btn"
+          [class.active]="viewMode() === '3d'"
+          (click)="setViewMode('3d')"
+        >
+          3D Terrain
+        </button>
+        <button
+          type="button"
+          class="mode-btn"
+          [class.active]="viewMode() === '2d'"
+          (click)="setViewMode('2d')"
+        >
+          2D Topo
+        </button>
+      </div>
+
+      <div class="telemetry-badge" data-testid="camera-telemetry-badge">
+        <div class="telemetry-item">
+          <span>HDG</span>
+          <strong>{{ formatHeading(cameraState().heading) }}</strong>
+        </div>
+        <div class="telemetry-item">
+          <span>TILT</span>
+          <strong>{{ Math.round(cameraState().tilt) }}°</strong>
+        </div>
+        <div class="telemetry-item">
+          <span>RNG</span>
+          <strong>{{ formatRange(cameraState().range) }}</strong>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Split-Screen Workspace -->
+  <main class="workspace">
+    <!-- Left Floating / Docked Alpine Sidebar -->
+    <aside class="sidebar" [class.collapsed]="sidebarCollapsed()">
+      <button
+        type="button"
+        class="mobile-drawer-toggle"
+        (click)="toggleSidebar()"
+      >
+        {{ sidebarCollapsed() ? 'Show Trail Controls' : 'Hide Trail Controls' }}
+      </button>
+
+      <div class="sidebar-scroll">
+        @if (missingApiKey()) {
+          <div class="setup-banner" role="status">
+            <strong>API Key Required for Live 3D Tiles &amp; Services</strong>
+            <p>
+              Copy <code>.env.example</code> to <code>.env</code> and set
+              <code>GOOGLE_MAPS_API_KEY</code> (supports a free Maps Demo Key).
+            </p>
+          </div>
+        }
+
+        <!-- 1. Guided Chapter Tour -->
+        <section class="panel-card" data-testid="chapter-tour-panel">
+          <div class="section-header">
+            <div>
+              <span class="eyebrow">Guided 3D Flight</span>
+              <h2>Chapter Tour</h2>
+            </div>
+            <button
+              type="button"
+              data-testid="tour-autoplay-toggle"
+              class="autoplay-btn"
+              [class.active]="autoPlayActive()"
+              (click)="toggleAutoPlay()"
+            >
+              {{ autoPlayActive() ? 'Pause Tour' : 'Auto-Play' }}
+            </button>
+          </div>
+
+          <div class="chapter-list">
+            @for (chapter of chapters; track chapter.id) {
+              <button
+                type="button"
+                class="chapter-btn"
+                [attr.data-testid]="chapter.testId"
+                [class.active]="activeChapterId() === chapter.id"
+                (click)="selectChapter(chapter)"
+              >
+                <span class="chapter-title">{{ chapter.label }}</span>
+                <span class="chapter-sub">{{ chapter.subtitle }}</span>
+              </button>
+            }
+          </div>
+        </section>
+
+        <!-- 2. Selected Viewpoint / Searched Landmark Card -->
+        <section class="panel-card" data-testid="selected-viewpoint-card">
+          <div class="section-header">
+            <div>
+              <span class="eyebrow">Live Places &amp; Terrain</span>
+              <h2>{{ selectedPlace()?.displayName || activeChapter().shortTitle }}</h2>
+            </div>
+            @if (selectedPlace()?.elevationM !== null && selectedPlace()?.elevationM !== undefined) {
+              <span class="elev-pill">
+                {{ Math.round(selectedPlace()!.elevationM!) }} m
+              </span>
+            }
+          </div>
+
+          <p class="viewpoint-desc">{{ activeChapter().description }}</p>
+
+          @if (placeLoading()) {
+            <p class="muted-note">Fetching live Places API (New) details...</p>
+          } @else if (placeError()) {
+            <p class="muted-note">{{ placeError() }}</p>
+          } @else if (selectedPlace(); as place) {
+            <div class="place-meta">
+              @if (place.formattedAddress) {
+                <div class="meta-row">
+                  <span class="meta-key">Address</span>
+                  <span class="meta-val">{{ place.formattedAddress }}</span>
+                </div>
+              }
+              <div class="meta-row">
+                <span class="meta-key">Coordinates</span>
+                <span class="meta-val mono">
+                  {{ place.location.lat.toFixed(4) }}, {{ place.location.lng.toFixed(4) }}
+                </span>
+              </div>
+              @if (place.rating !== null) {
+                <div class="meta-row">
+                  <span class="meta-key">Rating</span>
+                  <span class="meta-val">
+                    ★ {{ place.rating.toFixed(1) }}
+                    @if (place.userRatingCount !== null) {
+                      ({{ place.userRatingCount }} reviews)
+                    }
+                  </span>
+                </div>
+              }
+              @if (place.googleMapsURI) {
+                <a
+                  class="maps-link"
+                  [href]="place.googleMapsURI"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open in Google Maps ↗
+                </a>
+              }
+            </div>
+          }
+        </section>
+
+        <!-- 3. Interactive Elevation Profile & Trail Metrics -->
+        <app-elevation-profile
+          [elevationSummary]="elevationSummary()"
+          [loading]="elevationLoading()"
+          [errorMessage]="elevationError()"
+          (sampleSelected)="onElevationSampleSelected($event)"
+        />
+      </div>
+    </aside>
+
+    <!-- Right / Main Photorealistic 3D Map Canvas -->
+    <section class="map-stage" data-testid="map-3d-container">
+      <gmp-map-3d
+        #map3dElement
+        data-testid="gmp-map-3d"
+        class="map-3d-canvas"
+        [class.is-hidden]="viewMode() === '2d'"
+        mode="HYBRID"
+        center="38.9542,-120.1103,1920"
+        range="3200"
+        tilt="64"
+        heading="318"
+        gesture-handling="greedy"
+        internal-usage-attribution-ids="gmp_git_agentsamples_v1.0.0"
+      ></gmp-map-3d>
+
+      @if (mapsReady() && viewMode() === '2d') {
+        <div class="map-2d-wrapper">
+          <google-map
+            width="100%"
+            height="100%"
+            [center]="map2dCenter()"
+            [zoom]="map2dZoom()"
+            [options]="map2dOptions"
+          >
+            <map-polyline [path]="trailPath2d" [options]="polyline2dOptions" />
+            @for (chapter of chapters; track chapter.id) {
+              <map-advanced-marker
+                [position]="{ lat: chapter.markerPosition.lat, lng: chapter.markerPosition.lng }"
+                [title]="chapter.label"
+                (mapClick)="selectChapter(chapter)"
+              />
+            }
+          </google-map>
+        </div>
+      }
+
+      @if (map3dUnavailableReason() && viewMode() === '3d') {
+        <div class="webgl-notice" role="status">
+          <p>{{ map3dUnavailableReason() }}</p>
+          @if (mapsReady()) {
+            <button type="button" class="fallback-btn" (click)="setViewMode('2d')">
+              Switch to 2D Topo Map
+            </button>
+          }
+        </div>
+      }
+
+      <div class="trail-legend-chip">
+        <span class="legend-swatch"></span>
+        <span>Emerald Bay – Rubicon 3D Trail</span>
+      </div>
+    </section>
+  </main>
+</div>

@@ -8,28 +8,29 @@ import {
   OnDestroy,
   OnInit,
   ViewChild,
+  computed,
   inject,
+  signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ChapterTourComponent } from './components/chapter-tour/chapter-tour.component';
+import { GoogleMap, MapAdvancedMarker, MapPolyline } from '@angular/google-maps';
 import { ElevationProfileComponent } from './components/elevation-profile/elevation-profile.component';
-import { TrailMap2dComponent } from './components/trail-map-2d/trail-map-2d.component';
 import {
-  CameraFlyTarget,
-  TrailMap3dComponent,
-} from './components/trail-map-3d/trail-map-3d.component';
-import {
-  CameraTelemetry,
   ElevationSample,
+  LoadedMapsLibraries,
+  MapsLoaderService,
+  PlaceSummary,
+  TrailElevationSummary,
+} from './services/maps-loader.service';
+import {
+  ATTRIBUTION_ID,
+  CameraState,
   INITIAL_CENTER,
+  LAKE_TAHOE_TRAIL_PATH,
   SEED_SEARCH_QUERY,
-  SelectedViewpointInfo,
   TOUR_CHAPTERS,
   TourChapter,
-  TrailMetrics,
-} from './data/tahoe-trail.data';
-import { MapsLoaderService } from './services/maps-loader.service';
-import { TrailGeospatialService } from './services/trail-geospatial.service';
+} from './trail-data';
 
 @Component({
   selector: 'app-root',
@@ -37,884 +38,398 @@ import { TrailGeospatialService } from './services/trail-geospatial.service';
   imports: [
     CommonModule,
     FormsModule,
-    ChapterTourComponent,
+    GoogleMap,
+    MapAdvancedMarker,
+    MapPolyline,
     ElevationProfileComponent,
-    TrailMap3dComponent,
-    TrailMap2dComponent,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  template: `
-    <div class="explorer-shell" data-testid="trail-explorer-app">
-      <!-- Full-bleed Map Canvas -->
-      <main class="map-stage" data-testid="map-3d-container">
-        @if (viewMode === '3d') {
-          <app-trail-map-3d
-            [flyTarget]="flyTarget"
-            [mapMode]="map3dStyleMode"
-            [searchedPlace]="searchedPlaceMarker"
-            [hoveredElevationSample]="hoveredElevationSample"
-            (telemetryChange)="onTelemetryChange($event)"
-            (chapterSelected)="selectChapter($event)"
-          />
-        } @else {
-          <app-trail-map-2d
-            [searchedPlace]="searchedPlaceMarker"
-            (chapterSelected)="selectChapter($event)"
-          />
-        }
-      </main>
-
-      <!-- Floating Glassmorphic Top Header -->
-      <header class="floating-header">
-        <div class="brand-group">
-          <div class="brand-badge">3D</div>
-          <div class="brand-text">
-            <h1>Lake Tahoe 3D Trail Explorer</h1>
-            <p>Emerald Bay · Rubicon Trail Story Map</p>
-          </div>
-        </div>
-
-        <div class="search-cluster">
-          <form class="search-form" (submit)="onSearchSubmit($event)">
-            <input
-              type="text"
-              class="search-input"
-              data-testid="landmark-search-input"
-              [(ngModel)]="searchQuery"
-              name="landmarkSearch"
-              placeholder="Search Tahoe landmark (e.g. Vikingsholm, Eagle Rock)…"
-              aria-label="Search Lake Tahoe landmark"
-            />
-            <button
-              type="submit"
-              class="search-submit"
-              data-testid="landmark-search-submit"
-              [disabled]="searchLoading"
-            >
-              {{ searchLoading ? 'Flying…' : 'Fly To' }}
-            </button>
-          </form>
-
-          <div
-            #autocompleteSlot
-            class="autocomplete-slot"
-            title="Google Places Autocomplete"
-          ></div>
-        </div>
-
-        <div class="header-controls">
-          <div class="segmented-control" role="group" aria-label="Map Dimension">
-            <button
-              type="button"
-              class="seg-btn"
-              [class.active]="viewMode === '3d'"
-              (click)="setViewMode('3d')"
-            >
-              3D Terrain
-            </button>
-            <button
-              type="button"
-              class="seg-btn"
-              [class.active]="viewMode === '2d'"
-              (click)="setViewMode('2d')"
-            >
-              2D Map
-            </button>
-          </div>
-
-          @if (viewMode === '3d') {
-            <button
-              type="button"
-              class="mode-pill"
-              (click)="toggleMap3dStyle()"
-              title="Toggle 3D Map Mode (HYBRID / SATELLITE)"
-            >
-              {{ map3dStyleMode }}
-            </button>
-          }
-
-          <div
-            class="telemetry-badge"
-            data-testid="camera-telemetry-badge"
-            aria-label="Live 3D camera telemetry"
-          >
-            <span>HDG {{ telemetry.heading | number: '1.0-0' }}°</span>
-            <span class="sep">·</span>
-            <span>TILT {{ telemetry.tilt | number: '1.0-0' }}°</span>
-            <span class="sep">·</span>
-            <span>RNG {{ telemetry.range | number: '1.0-0' }}m</span>
-          </div>
-        </div>
-      </header>
-
-      <!-- Floating Left Sidebar -->
-      <aside class="floating-sidebar" [class.collapsed]="mobileDrawerCollapsed">
-        <div class="mobile-drawer-bar">
-          <span>Trail Story &amp; Elevation</span>
-          <button
-            type="button"
-            class="drawer-toggle"
-            (click)="mobileDrawerCollapsed = !mobileDrawerCollapsed"
-          >
-            {{ mobileDrawerCollapsed ? 'Expand' : 'Collapse' }}
-          </button>
-        </div>
-
-        <div class="sidebar-scroll">
-          @if (!hasApiKey) {
-            <div class="api-warning-banner" role="alert">
-              <strong>API Key Needed:</strong> Add
-              <code>GOOGLE_MAPS_API_KEY</code> to <code>.env</code> and restart
-              <code>serve-dist.mjs</code> to load 3D Tiles, Places, and Elevation
-              data.
-            </div>
-          }
-
-          @if (searchError) {
-            <div class="search-error-banner" role="status">
-              {{ searchError }}
-            </div>
-          }
-
-          <app-chapter-tour
-            [chapters]="chapters"
-            [activeChapterId]="activeChapterId"
-            [isAutoPlaying]="isAutoPlaying"
-            (selectChapter)="selectChapter($event)"
-            (toggleAutoPlay)="toggleAutoPlay()"
-          />
-
-          <section class="viewpoint-card" data-testid="selected-viewpoint-card">
-            <div class="card-top">
-              <span class="eyebrow">
-                {{
-                  selectedViewpoint.source === 'places-search'
-                    ? 'Places API (New) Result'
-                    : selectedViewpoint.source === 'elevation-sample'
-                      ? 'Elevation Profile Sample'
-                      : 'Active Trail Chapter'
-                }}
-              </span>
-              @if (
-                selectedViewpoint.elevationMeters !== null &&
-                selectedViewpoint.elevationMeters !== undefined
-              ) {
-                <span class="elev-badge">
-                  {{ selectedViewpoint.elevationMeters | number: '1.0-0' }} m
-                  ({{
-                    selectedViewpoint.elevationMeters * 3.28084
-                      | number: '1.0-0'
-                  }}
-                  ft)
-                </span>
-              }
-            </div>
-
-            <h3>{{ selectedViewpoint.title }}</h3>
-            <p class="viewpoint-sub">{{ selectedViewpoint.subtitle }}</p>
-
-            @if (selectedViewpoint.address) {
-              <p class="viewpoint-address">{{ selectedViewpoint.address }}</p>
-            }
-            @if (selectedViewpoint.description) {
-              <p class="viewpoint-desc">{{ selectedViewpoint.description }}</p>
-            }
-
-            <div class="viewpoint-meta-row">
-              <span class="coords">
-                {{ selectedViewpoint.lat | number: '1.4-4' }},
-                {{ selectedViewpoint.lng | number: '1.4-4' }}
-              </span>
-
-              @if (selectedViewpoint.rating) {
-                <span class="rating-pill">
-                  ★ {{ selectedViewpoint.rating | number: '1.1-1' }}
-                  @if (selectedViewpoint.userRatingCount) {
-                    ({{ selectedViewpoint.userRatingCount }})
-                  }
-                </span>
-              }
-            </div>
-
-            @if (selectedViewpoint.googleMapsUri) {
-              <a
-                class="gmaps-link"
-                [href]="selectedViewpoint.googleMapsUri"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open in Google Maps ↗
-              </a>
-            }
-          </section>
-
-          <app-elevation-profile
-            [samples]="elevationSamples"
-            [metrics]="trailMetrics"
-            [loading]="elevationLoading"
-            [errorMessage]="elevationError"
-            (hoverSample)="onElevationHover($event)"
-            (selectSample)="onElevationSelect($event)"
-          />
-        </div>
-      </aside>
-    </div>
-  `,
-  styles: [
-    `
-      .explorer-shell {
-        position: relative;
-        width: 100%;
-        height: 100vh;
-        min-height: 600px;
-        overflow: hidden;
-        background: #060b14;
-        display: flex;
-      }
-
-      .map-stage {
-        position: relative;
-        flex: 1;
-        width: 100%;
-        height: 100%;
-        min-width: 300px;
-        min-height: 520px;
-      }
-
-      /* Floating Top Glassmorphic Header */
-      .floating-header {
-        position: absolute;
-        top: 14px;
-        left: 14px;
-        right: 14px;
-        z-index: 20;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 14px;
-        padding: 10px 14px;
-        border-radius: 16px;
-        background: var(--bg-glass);
-        border: 1px solid var(--border-glass);
-        backdrop-filter: blur(16px);
-        box-shadow: var(--shadow-glass);
-      }
-
-      .brand-group {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 0;
-        flex-shrink: 0;
-      }
-
-      .brand-badge {
-        width: 36px;
-        height: 36px;
-        border-radius: 10px;
-        background: linear-gradient(135deg, #ef4444, #b91c1c);
-        color: #ffffff;
-        font-weight: 800;
-        font-size: 13px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 4px 14px rgba(239, 68, 68, 0.4);
-        flex-shrink: 0;
-      }
-
-      .brand-text h1 {
-        margin: 0;
-        font-size: 15px;
-        font-weight: 700;
-        color: #f8fafc;
-        letter-spacing: -0.01em;
-        white-space: nowrap;
-      }
-
-      .brand-text p {
-        margin: 1px 0 0;
-        font-size: 11px;
-        color: #94a3b8;
-        white-space: nowrap;
-      }
-
-      .search-cluster {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex: 1;
-        max-width: 560px;
-        min-width: 240px;
-      }
-
-      .search-form {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex: 1;
-        min-width: 0;
-      }
-
-      .search-input {
-        flex: 1;
-        min-width: 140px;
-        height: 36px;
-        padding: 0 12px;
-        border-radius: 10px;
-        border: 1px solid rgba(148, 163, 184, 0.25);
-        background: rgba(15, 23, 42, 0.85);
-        color: #f8fafc;
-        font-size: 12.5px;
-        outline: none;
-        transition: border-color 0.16s ease;
-      }
-
-      .search-input::placeholder {
-        color: #64748b;
-      }
-
-      .search-input:focus {
-        border-color: #38bdf8;
-      }
-
-      .search-submit {
-        height: 36px;
-        padding: 0 13px;
-        border-radius: 10px;
-        border: 1px solid rgba(239, 68, 68, 0.65);
-        background: linear-gradient(135deg, #ef4444, #dc2626);
-        color: #ffffff;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-        white-space: nowrap;
-        transition: opacity 0.16s ease, transform 0.16s ease;
-      }
-
-      .search-submit:hover:not(:disabled) {
-        transform: translateY(-1px);
-      }
-
-      .search-submit:disabled {
-        opacity: 0.6;
-        cursor: wait;
-      }
-
-      .autocomplete-slot {
-        width: 190px;
-        flex-shrink: 0;
-      }
-
-      .header-controls {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-shrink: 0;
-      }
-
-      .segmented-control {
-        display: inline-flex;
-        padding: 2px;
-        border-radius: 10px;
-        background: rgba(15, 23, 42, 0.85);
-        border: 1px solid rgba(148, 163, 184, 0.2);
-      }
-
-      .seg-btn {
-        border: none;
-        background: transparent;
-        color: #94a3b8;
-        font-size: 11.5px;
-        font-weight: 600;
-        padding: 6px 10px;
-        border-radius: 8px;
-        cursor: pointer;
-        transition: all 0.15s ease;
-      }
-
-      .seg-btn.active {
-        background: rgba(56, 189, 248, 0.2);
-        color: #e0f2fe;
-      }
-
-      .mode-pill {
-        height: 32px;
-        padding: 0 10px;
-        border-radius: 9px;
-        border: 1px solid rgba(148, 163, 184, 0.24);
-        background: rgba(15, 23, 42, 0.78);
-        color: #cbd5e1;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        cursor: pointer;
-      }
-
-      .mode-pill:hover {
-        border-color: rgba(56, 189, 248, 0.5);
-        color: #f8fafc;
-      }
-
-      .telemetry-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 7px 11px;
-        border-radius: 10px;
-        background: rgba(2, 6, 23, 0.78);
-        border: 1px solid rgba(56, 189, 248, 0.28);
-        color: #bae6fd;
-        font-size: 11px;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-      }
-
-      .telemetry-badge .sep {
-        color: #475569;
-      }
-
-      /* Floating Left Sidebar */
-      .floating-sidebar {
-        position: absolute;
-        top: 84px;
-        left: 14px;
-        bottom: 14px;
-        width: 360px;
-        z-index: 18;
-        border-radius: 16px;
-        background: var(--bg-glass);
-        border: 1px solid var(--border-glass);
-        backdrop-filter: blur(16px);
-        box-shadow: var(--shadow-glass);
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-      }
-
-      .mobile-drawer-bar {
-        display: none;
-      }
-
-      .sidebar-scroll {
-        flex: 1;
-        overflow-y: auto;
-        padding: 14px;
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-      }
-
-      .api-warning-banner {
-        padding: 10px 12px;
-        border-radius: 10px;
-        background: rgba(120, 53, 15, 0.55);
-        border: 1px solid rgba(251, 191, 36, 0.45);
-        color: #fef3c7;
-        font-size: 11.5px;
-        line-height: 1.45;
-      }
-
-      .api-warning-banner code {
-        background: rgba(0, 0, 0, 0.35);
-        padding: 1px 4px;
-        border-radius: 4px;
-      }
-
-      .search-error-banner {
-        padding: 8px 10px;
-        border-radius: 8px;
-        background: rgba(127, 29, 29, 0.55);
-        border: 1px solid rgba(248, 113, 113, 0.45);
-        color: #fecaca;
-        font-size: 11.5px;
-      }
-
-      .viewpoint-card {
-        background: rgba(15, 23, 42, 0.72);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        border-radius: 12px;
-        padding: 11px 12px;
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-      }
-
-      .card-top {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-      }
-
-      .eyebrow {
-        font-size: 10px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: #38bdf8;
-      }
-
-      .elev-badge {
-        font-size: 10.5px;
-        font-weight: 600;
-        color: #a7f3d0;
-        background: rgba(16, 185, 129, 0.16);
-        border: 1px solid rgba(52, 211, 153, 0.38);
-        padding: 2px 7px;
-        border-radius: 999px;
-      }
-
-      .viewpoint-card h3 {
-        margin: 2px 0 0;
-        font-size: 14px;
-        font-weight: 700;
-        color: #f8fafc;
-      }
-
-      .viewpoint-sub {
-        margin: 0;
-        font-size: 12px;
-        color: #cbd5e1;
-      }
-
-      .viewpoint-address {
-        margin: 0;
-        font-size: 11px;
-        color: #94a3b8;
-      }
-
-      .viewpoint-desc {
-        margin: 2px 0 0;
-        font-size: 11.5px;
-        line-height: 1.45;
-        color: #cbd5e1;
-      }
-
-      .viewpoint-meta-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-top: 3px;
-      }
-
-      .coords {
-        font-size: 11px;
-        font-variant-numeric: tabular-nums;
-        color: #94a3b8;
-      }
-
-      .rating-pill {
-        font-size: 11px;
-        font-weight: 600;
-        color: #fde68a;
-        background: rgba(245, 158, 11, 0.16);
-        border: 1px solid rgba(251, 191, 36, 0.35);
-        padding: 2px 7px;
-        border-radius: 999px;
-      }
-
-      .gmaps-link {
-        margin-top: 4px;
-        font-size: 11.5px;
-        font-weight: 600;
-        color: #38bdf8;
-        text-decoration: none;
-        align-self: flex-start;
-      }
-
-      .gmaps-link:hover {
-        text-decoration: underline;
-      }
-
-      @media (max-width: 1160px) {
-        .autocomplete-slot {
-          display: none;
-        }
-      }
-
-      @media (max-width: 900px) {
-        .explorer-shell {
-          flex-direction: column;
-          height: auto;
-          min-height: 100vh;
-          overflow: visible;
-        }
-
-        .map-stage {
-          height: 58vh;
-          min-height: 460px;
-        }
-
-        .floating-header {
-          position: relative;
-          top: 0;
-          left: 0;
-          right: 0;
-          border-radius: 0;
-          flex-wrap: wrap;
-          order: -1;
-        }
-
-        .floating-sidebar {
-          position: relative;
-          top: auto;
-          left: auto;
-          bottom: auto;
-          width: 100%;
-          border-radius: 0;
-          max-height: none;
-        }
-
-        .floating-sidebar.collapsed .sidebar-scroll {
-          display: none;
-        }
-
-        .mobile-drawer-bar {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          padding: 10px 14px;
-          border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-          font-size: 12.5px;
-          font-weight: 600;
-        }
-
-        .drawer-toggle {
-          padding: 4px 10px;
-          border-radius: 8px;
-          border: 1px solid rgba(148, 163, 184, 0.28);
-          background: rgba(15, 23, 42, 0.8);
-          color: #f8fafc;
-          font-size: 11.5px;
-          cursor: pointer;
-        }
-      }
-    `,
-  ],
+  templateUrl: './app.component.html',
+  styleUrl: './app.component.css',
 })
 export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
-  @ViewChild('autocompleteSlot')
-  private autocompleteSlotRef?: ElementRef<HTMLDivElement>;
-
   private readonly mapsLoader = inject(MapsLoaderService);
-  private readonly geospatialService = inject(TrailGeospatialService);
   private readonly ngZone = inject(NgZone);
 
-  readonly chapters = TOUR_CHAPTERS;
-  readonly hasApiKey = this.mapsLoader.hasApiKey();
+  @ViewChild('map3dElement', { static: false })
+  private map3dRef?: ElementRef<google.maps.maps3d.Map3DElement>;
 
-  activeChapterId: string | null = TOUR_CHAPTERS[0].id;
-  isAutoPlaying = false;
-  viewMode: '3d' | '2d' = '3d';
-  map3dStyleMode: 'HYBRID' | 'SATELLITE' = 'HYBRID';
-  mobileDrawerCollapsed = false;
+  @ViewChild('autocompleteHost', { static: false })
+  private autocompleteHostRef?: ElementRef<HTMLDivElement>;
+
+  readonly Math = Math;
+  readonly chapters = TOUR_CHAPTERS;
+  readonly trailPath2d: google.maps.LatLngLiteral[] = LAKE_TAHOE_TRAIL_PATH.map((p) => ({
+    lat: p.lat,
+    lng: p.lng,
+  }));
+
+  readonly polyline2dOptions: google.maps.PolylineOptions = {
+    strokeColor: 'rgb(255, 0, 0)',
+    strokeOpacity: 0.95,
+    strokeWeight: 5,
+    geodesic: true,
+  };
+
+  readonly map2dOptions: google.maps.MapOptions = {
+    mapId: 'DEMO_MAP_ID',
+    mapTypeId: 'hybrid',
+    disableDefaultUI: false,
+    gestureHandling: 'greedy',
+    internalUsageAttributionIds: [ATTRIBUTION_ID],
+  };
+
+  // Reactive UI state
+  readonly mapsReady = signal(false);
+  readonly missingApiKey = signal(false);
+  readonly map3dUnavailableReason = signal<string | null>(null);
+  readonly viewMode = signal<'3d' | '2d'>('3d');
+  readonly sidebarCollapsed = signal(false);
+
+  readonly activeChapterId = signal<TourChapter['id']>('overview');
+  readonly autoPlayActive = signal(false);
+  readonly cameraState = signal<CameraState>(TOUR_CHAPTERS[0].camera);
+
+  readonly elevationSummary = signal<TrailElevationSummary | null>(null);
+  readonly elevationLoading = signal(false);
+  readonly elevationError = signal<string | null>(null);
+
+  readonly selectedPlace = signal<PlaceSummary | null>(null);
+  readonly placeLoading = signal(false);
+  readonly placeError = signal<string | null>(null);
 
   searchQuery = '';
-  searchLoading = false;
-  searchError: string | null = null;
+  readonly searchBusy = signal(false);
 
-  elevationSamples: ElevationSample[] = [];
-  trailMetrics: TrailMetrics | null = null;
-  elevationLoading = false;
-  elevationError: string | null = null;
-  hoveredElevationSample: ElevationSample | null = null;
+  readonly activeChapter = computed(
+    () =>
+      this.chapters.find((c) => c.id === this.activeChapterId()) ?? this.chapters[0]
+  );
 
-  telemetry: CameraTelemetry = {
-    lat: INITIAL_CENTER.lat,
-    lng: INITIAL_CENTER.lng,
-    altitude: INITIAL_CENTER.altitude,
-    heading: TOUR_CHAPTERS[0].camera.heading,
-    tilt: TOUR_CHAPTERS[0].camera.tilt,
-    range: TOUR_CHAPTERS[0].camera.range,
-  };
+  readonly map2dCenter = computed<google.maps.LatLngLiteral>(() => ({
+    lat: this.cameraState().center.lat,
+    lng: this.cameraState().center.lng,
+  }));
 
-  flyTarget: CameraFlyTarget | null = null;
-  private flyNonce = 0;
+  readonly map2dZoom = computed(() => {
+    const range = this.cameraState().range;
+    if (range > 2600) return 14;
+    if (range > 1600) return 15;
+    return 16;
+  });
 
-  selectedViewpoint: SelectedViewpointInfo = {
-    title: TOUR_CHAPTERS[0].title,
-    subtitle: TOUR_CHAPTERS[0].subtitle,
-    description: TOUR_CHAPTERS[0].description,
-    lat: TOUR_CHAPTERS[0].camera.center.lat,
-    lng: TOUR_CHAPTERS[0].camera.center.lng,
-    source: 'trail-chapter',
-  };
-
-  searchedPlaceMarker: SelectedViewpointInfo | null = null;
-
+  private libs: LoadedMapsLibraries | null = null;
+  private searchedMarker3d: google.maps.maps3d.Marker3DInteractiveElement | null = null;
+  private searchedPopover3d: google.maps.maps3d.PopoverElement | null = null;
+  private focusMarker3d: google.maps.maps3d.Marker3DElement | null = null;
   private autoPlayTimer: ReturnType<typeof setInterval> | null = null;
-  private autocompleteElement: google.maps.places.PlaceAutocompleteElement | null =
-    null;
-  private autocompleteCleanup: (() => void) | null = null;
+  private placeCache = new Map<string, PlaceSummary>();
+  private cleanupListeners: Array<() => void> = [];
+  private destroyed = false;
 
   ngOnInit(): void {
-    if (this.hasApiKey) {
-      void this.loadLiveElevationProfile();
-      void this.runSeedLandmarkLookup();
-    } else {
-      this.elevationError = 'Elevation API requires GOOGLE_MAPS_API_KEY.';
+    if (!this.mapsLoader.hasValidApiKey()) {
+      this.missingApiKey.set(true);
+      this.elevationError.set('Add GOOGLE_MAPS_API_KEY in .env for live Elevation API data');
+      this.placeError.set('Add GOOGLE_MAPS_API_KEY in .env to enable live Places API search.');
+      return;
     }
   }
 
   async ngAfterViewInit(): Promise<void> {
-    if (!this.hasApiKey || !this.autocompleteSlotRef) {
+    if (this.missingApiKey()) {
       return;
     }
-    await this.mountPlaceAutocomplete();
+    await this.initializeGoogleMaps();
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.stopAutoPlay();
-    if (this.autocompleteCleanup) {
-      this.autocompleteCleanup();
-      this.autocompleteCleanup = null;
+    for (const unlisten of this.cleanupListeners) {
+      unlisten();
     }
+    this.cleanupListeners = [];
   }
 
-  private async mountPlaceAutocomplete(): Promise<void> {
+  private async initializeGoogleMaps(): Promise<void> {
     try {
-      const { PlaceAutocompleteElement } =
-        await this.mapsLoader.loadPlacesLibrary();
-
-      const slot = this.autocompleteSlotRef?.nativeElement;
-      if (!slot) return;
-
-      const autocomplete = new PlaceAutocompleteElement({
-        locationBias: {
-          north: 39.25,
-          south: 38.82,
-          east: -119.85,
-          west: -120.32,
-        },
-      });
-      autocomplete.setAttribute('aria-label', 'Landmark autocomplete search');
-
-      const onSelect = async (event: Event) => {
-        const selectEvent =
-          event as google.maps.places.PlacePredictionSelectEvent;
-        if (!selectEvent.placePrediction) return;
-
-        this.ngZone.run(() => {
-          this.searchLoading = true;
-          this.searchError = null;
-          this.stopAutoPlay();
-        });
-
-        try {
-          const info = await this.geospatialService.resolvePlacePrediction(
-            selectEvent.placePrediction
-          );
-          this.ngZone.run(() => {
-            if (info) {
-              this.applySearchedLandmark(info);
-            }
-            this.searchLoading = false;
-          });
-        } catch {
-          this.ngZone.run(() => {
-            this.searchError = 'Unable to load details for selected place.';
-            this.searchLoading = false;
-          });
-        }
-      };
-
-      autocomplete.addEventListener('gmp-select', onSelect);
-      slot.replaceChildren(autocomplete);
-      this.autocompleteElement = autocomplete;
-      this.autocompleteCleanup = () => {
-        autocomplete.removeEventListener('gmp-select', onSelect);
-      };
-    } catch {
-      // Autocomplete widget optional when API key is missing/restricted
-    }
-  }
-
-  private async loadLiveElevationProfile(): Promise<void> {
-    this.elevationLoading = true;
-    this.elevationError = null;
-    try {
-      const { samples, metrics } =
-        await this.geospatialService.fetchTrailElevationProfile(64);
-      this.elevationSamples = samples;
-      this.trailMetrics = metrics;
-    } catch {
-      this.elevationError =
-        'Unable to fetch live Elevation API profile. Check API key enablement.';
-    } finally {
-      this.elevationLoading = false;
-    }
-  }
-
-  private async runSeedLandmarkLookup(): Promise<void> {
-    try {
-      const seedResult =
-        await this.geospatialService.searchLandmarkByText(SEED_SEARCH_QUERY);
-      if (seedResult && this.activeChapterId === TOUR_CHAPTERS[0].id) {
-        this.selectedViewpoint = {
-          ...seedResult,
-          subtitle: TOUR_CHAPTERS[0].subtitle,
-          description: TOUR_CHAPTERS[0].description,
-          source: 'trail-chapter',
-        };
+      const libs = await this.mapsLoader.loadLibraries();
+      if (this.destroyed) {
+        return;
       }
-    } catch {
-      // Non-fatal if Places API (New) is not enabled on key
+      this.libs = libs;
+      this.mapsReady.set(true);
+
+      await this.setupMap3D(libs);
+      this.setupPlaceAutocomplete(libs);
+      void this.loadElevationProfile();
+      void this.loadSeedPlace();
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to load Google Maps Platform libraries.';
+      this.map3dUnavailableReason.set(message);
     }
   }
 
-  selectChapter(chapter: TourChapter): void {
-    this.activeChapterId = chapter.id;
-    this.searchError = null;
+  private async setupMap3D(libs: LoadedMapsLibraries): Promise<void> {
+    if (typeof customElements !== 'undefined' && customElements.whenDefined) {
+      await customElements.whenDefined('gmp-map-3d');
+    }
+    const map3d = this.map3dRef?.nativeElement;
+    if (!map3d || this.destroyed) {
+      return;
+    }
 
-    this.flyNonce += 1;
-    this.flyTarget = {
-      center: { ...chapter.camera.center },
-      heading: chapter.camera.heading,
-      tilt: chapter.camera.tilt,
-      range: chapter.camera.range,
-      durationMillis: 2400,
-      nonce: this.flyNonce,
-    };
+    map3d.internalUsageAttributionIds = [ATTRIBUTION_ID];
 
-    this.selectedViewpoint = {
-      title: chapter.title,
-      subtitle: chapter.subtitle,
-      description: chapter.description,
-      lat: chapter.markerPosition.lat,
-      lng: chapter.markerPosition.lng,
-      source: 'trail-chapter',
-    };
-
-    void this.geospatialService
-      .fetchPointElevation(chapter.markerPosition.lat, chapter.markerPosition.lng)
-      .then((elev) => {
-        if (this.activeChapterId === chapter.id && elev !== null) {
-          this.selectedViewpoint = {
-            ...this.selectedViewpoint,
-            elevationMeters: elev,
-          };
-        }
+    const onMapError = () => {
+      this.ngZone.run(() => {
+        this.map3dUnavailableReason.set(
+          'Photorealistic 3D WebGL context could not initialize in this browser. Switch to 2D Topo Map or enable hardware WebGL2.'
+        );
       });
+    };
+    map3d.addEventListener('gmp-error', onMapError);
+    this.cleanupListeners.push(() => map3d.removeEventListener('gmp-error', onMapError));
+
+    const syncCameraTelemetry = () => {
+      this.ngZone.run(() => {
+        const current = this.cameraState();
+        const center = map3d.center;
+        this.cameraState.set({
+          center: center
+            ? {
+                lat: center.lat,
+                lng: center.lng,
+                altitude: center.altitude ?? current.center.altitude,
+              }
+            : current.center,
+          heading:
+            typeof map3d.heading === 'number' && Number.isFinite(map3d.heading)
+              ? map3d.heading
+              : current.heading,
+          tilt:
+            typeof map3d.tilt === 'number' && Number.isFinite(map3d.tilt)
+              ? map3d.tilt
+              : current.tilt,
+          range:
+            typeof map3d.range === 'number' && Number.isFinite(map3d.range)
+              ? map3d.range
+              : current.range,
+        });
+      });
+    };
+
+    const telemetryEvents = [
+      'gmp-headingchange',
+      'gmp-tiltchange',
+      'gmp-rangechange',
+      'gmp-centerchange',
+    ] as const;
+    for (const evtName of telemetryEvents) {
+      map3d.addEventListener(evtName, syncCameraTelemetry);
+      this.cleanupListeners.push(() => map3d.removeEventListener(evtName, syncCameraTelemetry));
+    }
+
+    // Extruded bright-red RGB(255, 0, 0) 3D trail polyline
+    const { Polyline3DElement, Marker3DInteractiveElement, PopoverElement } = libs.maps3d;
+    const { PinElement } = libs.marker;
+
+    const trailPolyline = new Polyline3DElement({
+      path: LAKE_TAHOE_TRAIL_PATH.map((pt) => ({
+        lat: pt.lat,
+        lng: pt.lng,
+        altitude: 18,
+      })),
+      strokeColor: 'rgb(255, 0, 0)',
+      outerColor: 'rgba(255, 255, 255, 0.85)',
+      outerWidth: 0.25,
+      strokeWidth: 8,
+      altitudeMode: 'RELATIVE_TO_GROUND',
+      extruded: true,
+      drawsOccludedSegments: true,
+    });
+    map3d.append(trailPolyline);
+
+    // Interactive 3D trailhead and viewpoint markers
+    for (const chapter of this.chapters) {
+      const pin = new PinElement({
+        glyphText: String(chapter.stepNumber),
+        scale: 1.2,
+        background: '#dc2626',
+        borderColor: '#ffffff',
+        glyphColor: '#ffffff',
+      });
+
+      const popover = new PopoverElement();
+      const header = document.createElement('span');
+      header.slot = 'header';
+      header.textContent = chapter.shortTitle;
+
+      const body = document.createElement('div');
+      body.textContent = `${chapter.subtitle} — ${chapter.description}`;
+      popover.append(header, body);
+
+      const marker = new Marker3DInteractiveElement({
+        position: chapter.markerPosition,
+        altitudeMode: 'RELATIVE_TO_GROUND',
+        extruded: true,
+        title: chapter.label,
+        gmpPopoverTargetElement: popover,
+      });
+      marker.append(pin);
+
+      const onMarkerClick = () => {
+        this.ngZone.run(() => {
+          this.selectChapter(chapter, false);
+        });
+      };
+      marker.addEventListener('gmp-click', onMarkerClick);
+      this.cleanupListeners.push(() => marker.removeEventListener('gmp-click', onMarkerClick));
+
+      map3d.append(marker);
+      map3d.append(popover);
+    }
+  }
+
+  private setupPlaceAutocomplete(libs: LoadedMapsLibraries): void {
+    const host = this.autocompleteHostRef?.nativeElement;
+    if (!host || this.destroyed) {
+      return;
+    }
+
+    const { PlaceAutocompleteElement } = libs.places;
+    const autocomplete = new PlaceAutocompleteElement({
+      locationBias: {
+        center: { lat: INITIAL_CENTER.lat, lng: INITIAL_CENTER.lng },
+        radius: 35000,
+      },
+      placeholder: 'Autocomplete Lake Tahoe landmark...',
+      internalUsageAttributionIds: [ATTRIBUTION_ID],
+    });
+
+    const onSelect = async (event: Event) => {
+      const selectEvent = event as google.maps.places.PlacePredictionSelectEvent;
+      if (!selectEvent.placePrediction) {
+        return;
+      }
+      this.stopAutoPlay();
+      this.ngZone.run(() => {
+        this.searchBusy.set(true);
+        this.placeError.set(null);
+      });
+      try {
+        const place = selectEvent.placePrediction.toPlace();
+        const summary = await this.mapsLoader.hydrateSelectedPlace(place);
+        if (summary && !this.destroyed) {
+          this.ngZone.run(() => {
+            this.searchQuery = summary.displayName;
+            this.focusSearchedPlace(summary);
+          });
+        }
+      } catch (err) {
+        this.ngZone.run(() => {
+          this.placeError.set(
+            err instanceof Error ? err.message : 'Unable to fetch selected place details.'
+          );
+        });
+      } finally {
+        this.ngZone.run(() => this.searchBusy.set(false));
+      }
+    };
+
+    autocomplete.addEventListener('gmp-select', onSelect);
+    this.cleanupListeners.push(() => autocomplete.removeEventListener('gmp-select', onSelect));
+
+    host.replaceChildren(autocomplete);
+  }
+
+  private async loadElevationProfile(): Promise<void> {
+    this.elevationLoading.set(true);
+    this.elevationError.set(null);
+    try {
+      const summary = await this.mapsLoader.fetchTrailElevationProfile(LAKE_TAHOE_TRAIL_PATH, 64);
+      if (!this.destroyed) {
+        this.elevationSummary.set(summary);
+      }
+    } catch (error) {
+      if (!this.destroyed) {
+        this.elevationError.set(
+          error instanceof Error ? error.message : 'Elevation profile request failed.'
+        );
+      }
+    } finally {
+      if (!this.destroyed) {
+        this.elevationLoading.set(false);
+      }
+    }
+  }
+
+  private async loadSeedPlace(): Promise<void> {
+    await this.enrichViewpointPlace(SEED_SEARCH_QUERY, 'overview');
+  }
+
+  private async enrichViewpointPlace(query: string, cacheKey?: string): Promise<void> {
+    if (!this.mapsLoader.hasValidApiKey()) {
+      return;
+    }
+    if (cacheKey && this.placeCache.has(cacheKey)) {
+      this.selectedPlace.set(this.placeCache.get(cacheKey)!);
+      this.placeError.set(null);
+      return;
+    }
+
+    this.placeLoading.set(true);
+    this.placeError.set(null);
+    try {
+      const summary = await this.mapsLoader.searchPlaceByText(query);
+      if (summary && !this.destroyed) {
+        if (cacheKey) {
+          this.placeCache.set(cacheKey, summary);
+        }
+        this.selectedPlace.set(summary);
+      }
+    } catch (error) {
+      if (!this.destroyed) {
+        this.placeError.set(
+          error instanceof Error ? error.message : 'Places API lookup unavailable.'
+        );
+      }
+    } finally {
+      if (!this.destroyed) {
+        this.placeLoading.set(false);
+      }
+    }
+  }
+
+  selectChapter(chapter: TourChapter, fromAutoPlay = false): void {
+    if (!fromAutoPlay) {
+      this.stopAutoPlay();
+    }
+
+    this.activeChapterId.set(chapter.id);
+    this.cameraState.set({ ...chapter.camera });
+    this.flyToCamera(chapter.camera, 2400);
+    void this.enrichViewpointPlace(chapter.placeQuery, chapter.id);
   }
 
   toggleAutoPlay(): void {
-    if (this.isAutoPlaying) {
+    if (this.autoPlayActive()) {
       this.stopAutoPlay();
       return;
     }
-    this.isAutoPlaying = true;
-    const advance = () => {
-      const currentIdx = this.chapters.findIndex(
-        (ch) => ch.id === this.activeChapterId
-      );
-      const nextIdx = (currentIdx + 1) % this.chapters.length;
-      this.selectChapter(this.chapters[nextIdx]);
-    };
-    advance();
-    this.autoPlayTimer = setInterval(advance, 5500);
+    this.autoPlayActive.set(true);
+    this.advanceAutoPlayStep();
+    this.autoPlayTimer = setInterval(() => {
+      this.advanceAutoPlayStep();
+    }, 4200);
+  }
+
+  private advanceAutoPlayStep(): void {
+    const idx = this.chapters.findIndex((c) => c.id === this.activeChapterId());
+    const nextChapter = this.chapters[(idx + 1) % this.chapters.length];
+    this.selectChapter(nextChapter, true);
   }
 
   private stopAutoPlay(): void {
@@ -922,106 +437,209 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       clearInterval(this.autoPlayTimer);
       this.autoPlayTimer = null;
     }
-    this.isAutoPlaying = false;
+    this.autoPlayActive.set(false);
   }
 
-  async onSearchSubmit(event: Event): Promise<void> {
-    event.preventDefault();
+  async onSearchSubmit(): Promise<void> {
     const query = this.searchQuery.trim();
-    if (!query) return;
-
+    if (!query || !this.mapsLoader.hasValidApiKey()) {
+      return;
+    }
     this.stopAutoPlay();
-    this.searchError = null;
+    this.searchBusy.set(true);
+    this.placeError.set(null);
+    try {
+      const summary = await this.mapsLoader.searchPlaceByText(query);
+      if (!summary) {
+        this.placeError.set(`No place found for "${query}". Try a Lake Tahoe landmark.`);
+        return;
+      }
+      this.focusSearchedPlace(summary);
+    } catch (error) {
+      this.placeError.set(
+        error instanceof Error ? error.message : 'Unable to complete landmark search.'
+      );
+    } finally {
+      this.searchBusy.set(false);
+    }
+  }
 
-    if (!this.hasApiKey) {
-      this.searchError =
-        'Configure GOOGLE_MAPS_API_KEY in .env to search Lake Tahoe landmarks.';
+  private focusSearchedPlace(summary: PlaceSummary): void {
+    this.selectedPlace.set(summary);
+    this.placeError.set(null);
+
+    const altitude = typeof summary.elevationM === 'number' ? summary.elevationM + 35 : 1950;
+    const targetCamera: CameraState = {
+      center: {
+        lat: summary.location.lat,
+        lng: summary.location.lng,
+        altitude,
+      },
+      heading: 25,
+      tilt: 66,
+      range: 1300,
+    };
+
+    this.cameraState.set(targetCamera);
+    this.flyToCamera(targetCamera, 2600);
+    this.upsertSearchedMarker3D(summary);
+  }
+
+  private upsertSearchedMarker3D(summary: PlaceSummary): void {
+    const map3d = this.map3dRef?.nativeElement;
+    if (!map3d || !this.libs) {
       return;
     }
 
-    this.searchLoading = true;
-    try {
-      const result = await this.geospatialService.searchLandmarkByText(query);
-      if (!result) {
-        this.searchError = `No place found for "${query}". Try "Emerald Bay State Park" or "Vikingsholm".`;
-      } else {
-        this.applySearchedLandmark(result);
-      }
-    } catch {
-      this.searchError =
-        'Places search failed. Ensure Places API (New) is enabled on your key.';
-    } finally {
-      this.searchLoading = false;
+    if (this.searchedMarker3d) {
+      this.searchedMarker3d.remove();
+      this.searchedMarker3d = null;
     }
-  }
+    if (this.searchedPopover3d) {
+      this.searchedPopover3d.remove();
+      this.searchedPopover3d = null;
+    }
 
-  private applySearchedLandmark(info: SelectedViewpointInfo): void {
-    this.activeChapterId = null;
-    this.selectedViewpoint = info;
-    this.searchedPlaceMarker = info;
+    const { Marker3DInteractiveElement, PopoverElement } = this.libs.maps3d;
+    const { PinElement } = this.libs.marker;
 
-    const altitude = info.elevationMeters ? info.elevationMeters + 80 : 1960;
-    this.flyNonce += 1;
-    this.flyTarget = {
-      center: {
-        lat: info.lat,
-        lng: info.lng,
-        altitude,
+    const pin = new PinElement({
+      glyphText: '★',
+      scale: 1.3,
+      background: '#0ea5e9',
+      borderColor: '#ffffff',
+      glyphColor: '#ffffff',
+    });
+
+    const popover = new PopoverElement({ open: true });
+    const header = document.createElement('span');
+    header.slot = 'header';
+    header.textContent = summary.displayName;
+    const body = document.createElement('div');
+    body.textContent = summary.formattedAddress || 'Searched Lake Tahoe Landmark';
+    popover.append(header, body);
+
+    const marker = new Marker3DInteractiveElement({
+      position: {
+        lat: summary.location.lat,
+        lng: summary.location.lng,
+        altitude: 45,
       },
-      heading: 38,
-      tilt: 68,
-      range: 1400,
-      durationMillis: 2300,
-      nonce: this.flyNonce,
-    };
+      altitudeMode: 'RELATIVE_TO_GROUND',
+      extruded: true,
+      title: summary.displayName,
+      gmpPopoverTargetElement: popover,
+    });
+    marker.append(pin);
+
+    map3d.append(marker);
+    map3d.append(popover);
+    this.searchedMarker3d = marker;
+    this.searchedPopover3d = popover;
   }
 
-  onTelemetryChange(telemetry: CameraTelemetry): void {
-    this.telemetry = telemetry;
-  }
-
-  onElevationHover(sample: ElevationSample | null): void {
-    this.hoveredElevationSample = sample;
-  }
-
-  onElevationSelect(sample: ElevationSample): void {
+  onElevationSampleSelected(sample: ElevationSample): void {
     this.stopAutoPlay();
-    this.activeChapterId = null;
-
-    this.flyNonce += 1;
-    this.flyTarget = {
+    const targetCamera: CameraState = {
       center: {
         lat: sample.lat,
         lng: sample.lng,
-        altitude: sample.elevationMeters + 45,
+        altitude: sample.elevationM + 30,
       },
-      heading: this.telemetry.heading,
+      heading: this.cameraState().heading,
       tilt: 68,
-      range: 900,
-      durationMillis: 1800,
-      nonce: this.flyNonce,
+      range: 950,
     };
 
-    this.selectedViewpoint = {
-      title: `Trail Milepost (${sample.distanceKm.toFixed(2)} km)`,
-      subtitle: 'Live Elevation API Sample Point',
-      lat: sample.lat,
-      lng: sample.lng,
-      elevationMeters: sample.elevationMeters,
-      description: `Interpolated resolution: ${sample.resolutionMeters.toFixed(1)} m along the Rubicon Trail corridor.`,
-      source: 'elevation-sample',
-    };
+    this.cameraState.set(targetCamera);
+    this.flyToCamera(targetCamera, 1600);
+    this.upsertElevationFocusMarker(sample);
   }
 
-  setViewMode(mode: '3d' | '2d'): void {
-    this.viewMode = mode;
-    if (mode === '2d') {
-      this.stopAutoPlay();
+  private upsertElevationFocusMarker(sample: ElevationSample): void {
+    const map3d = this.map3dRef?.nativeElement;
+    if (!map3d || !this.libs) {
+      return;
+    }
+    const { Marker3DElement } = this.libs.maps3d;
+    const { PinElement } = this.libs.marker;
+
+    if (this.focusMarker3d) {
+      this.focusMarker3d.remove();
+      this.focusMarker3d = null;
+    }
+
+    const pin = new PinElement({
+      glyphText: `${Math.round(sample.elevationM)}`,
+      scale: 1.0,
+      background: '#f59e0b',
+      borderColor: '#0f172a',
+      glyphColor: '#0f172a',
+    });
+
+    const marker = new Marker3DElement({
+      position: {
+        lat: sample.lat,
+        lng: sample.lng,
+        altitude: 28,
+      },
+      altitudeMode: 'RELATIVE_TO_GROUND',
+      extruded: true,
+      label: `${Math.round(sample.elevationM)} m`,
+    });
+    marker.append(pin);
+    map3d.append(marker);
+    this.focusMarker3d = marker;
+  }
+
+  private flyToCamera(camera: CameraState, durationMillis: number): void {
+    const map3d = this.map3dRef?.nativeElement;
+    if (!map3d || typeof map3d.flyCameraTo !== 'function') {
+      return;
+    }
+    try {
+      if (typeof map3d.stopCameraAnimation === 'function') {
+        map3d.stopCameraAnimation();
+      }
+      map3d.flyCameraTo({
+        endCamera: {
+          center: {
+            lat: camera.center.lat,
+            lng: camera.center.lng,
+            altitude: camera.center.altitude,
+          },
+          heading: camera.heading,
+          tilt: camera.tilt,
+          range: camera.range,
+        },
+        durationMillis,
+      });
+    } catch {
+      // Fallback to direct property updates if flyCameraTo cannot run (e.g. headless WebGL absent)
+      map3d.center = camera.center;
+      map3d.heading = camera.heading;
+      map3d.tilt = camera.tilt;
+      map3d.range = camera.range;
     }
   }
 
-  toggleMap3dStyle(): void {
-    this.map3dStyleMode =
-      this.map3dStyleMode === 'HYBRID' ? 'SATELLITE' : 'HYBRID';
+  setViewMode(mode: '3d' | '2d'): void {
+    this.viewMode.set(mode);
+  }
+
+  toggleSidebar(): void {
+    this.sidebarCollapsed.update((v) => !v);
+  }
+
+  formatHeading(deg: number): string {
+    const normalized = ((Math.round(deg) % 360) + 360) % 360;
+    return `${normalized}°`;
+  }
+
+  formatRange(meters: number): string {
+    if (meters >= 1000) {
+      return `${(meters / 1000).toFixed(2)} km`;
+    }
+    return `${Math.round(meters)} m`;
   }
 }

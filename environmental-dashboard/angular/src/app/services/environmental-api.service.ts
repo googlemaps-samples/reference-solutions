@@ -1,116 +1,104 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, map, of } from 'rxjs';
+import { Injectable } from '@angular/core';
 import {
-  AirQualityCurrentResponse,
+  AirQualityResponse,
   PlacesSearchTextResponse,
   PollenForecastResponse,
   SolarBuildingInsightsResponse,
-  SolarInsightState,
   UnitsSystem,
   WeatherCurrentResponse,
   WeatherForecastResponse,
-} from '../models/environment.models';
+} from '../models/environmental.models';
 
 @Injectable({
   providedIn: 'root',
 })
 export class EnvironmentalApiService {
-  private readonly http = inject(HttpClient);
+  private async requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+    const response = await fetch(url, init);
+    const payload = (await response.json()) as T & { error?: { message?: string } | string; message?: string };
+    if (!response.ok) {
+      const errMsg =
+        typeof payload?.error === 'object'
+          ? payload.error?.message
+          : payload?.message || `HTTP ${response.status}`;
+      throw new Error(errMsg || `Request failed with status ${response.status}`);
+    }
+    return payload;
+  }
 
-  getCurrentWeather(
+  getWeatherCurrent(lat: number, lng: number, unitsSystem: UnitsSystem, signal?: AbortSignal) {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lng: String(lng),
+      unitsSystem,
+    });
+    return this.requestJson<WeatherCurrentResponse>(`/api/weather/current?${params.toString()}`, { signal });
+  }
+
+  getWeatherForecast(lat: number, lng: number, unitsSystem: UnitsSystem, days = 5, signal?: AbortSignal) {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lng: String(lng),
+      unitsSystem,
+      days: String(days),
+    });
+    return this.requestJson<WeatherForecastResponse>(`/api/weather/forecast?${params.toString()}`, { signal });
+  }
+
+  getAirQualityCurrent(lat: number, lng: number, signal?: AbortSignal) {
+    return this.requestJson<AirQualityResponse>('/api/air-quality/current', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat, lng }),
+      signal,
+    });
+  }
+
+  getPollenForecast(lat: number, lng: number, days = 3, signal?: AbortSignal) {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lng: String(lng),
+      days: String(days),
+    });
+    return this.requestJson<PollenForecastResponse>(`/api/pollen/forecast?${params.toString()}`, { signal });
+  }
+
+  async getSolarBuildingInsights(
     lat: number,
     lng: number,
-    unitsSystem: UnitsSystem,
-  ): Observable<WeatherCurrentResponse> {
-    return this.http.get<WeatherCurrentResponse>('/api/weather/current', {
-      params: {
-        lat: lat.toFixed(6),
-        lng: lng.toFixed(6),
-        unitsSystem,
-      },
+    signal?: AbortSignal
+  ): Promise<SolarBuildingInsightsResponse> {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lng: String(lng),
     });
+    const response = await fetch(`/api/solar/building-insights?${params.toString()}`, { signal });
+    const payload = (await response.json()) as SolarBuildingInsightsResponse & {
+      error?: { message?: string };
+    };
+    if (response.status === 404 || payload.available === false) {
+      return {
+        available: false,
+        upstreamStatus: payload.upstreamStatus ?? 404,
+        status: payload.status ?? 'NOT_FOUND',
+        message:
+          payload.message ||
+          payload.error?.message ||
+          'No rooftop solar building insights available within 50m of this location.',
+      };
+    }
+    if (!response.ok) {
+      throw new Error(payload.error?.message || payload.message || `Solar API error (${response.status})`);
+    }
+    return { available: true, ...payload };
   }
 
-  getDailyWeatherForecast(
-    lat: number,
-    lng: number,
-    unitsSystem: UnitsSystem,
-    days = 5,
-  ): Observable<WeatherForecastResponse> {
-    return this.http.get<WeatherForecastResponse>('/api/weather/forecast', {
-      params: {
-        lat: lat.toFixed(6),
-        lng: lng.toFixed(6),
-        unitsSystem,
-        days: String(days),
-      },
-    });
-  }
-
-  getCurrentAirQuality(lat: number, lng: number): Observable<AirQualityCurrentResponse> {
-    return this.http.post<AirQualityCurrentResponse>('/api/air-quality/current', {
-      lat,
-      lng,
-      languageCode: 'en',
-    });
-  }
-
-  getPollenForecast(lat: number, lng: number, days = 5): Observable<PollenForecastResponse> {
-    return this.http.get<PollenForecastResponse>('/api/pollen/forecast', {
-      params: {
-        lat: lat.toFixed(6),
-        lng: lng.toFixed(6),
-        days: String(days),
-      },
-    });
-  }
-
-  getSolarBuildingInsights(lat: number, lng: number): Observable<SolarInsightState> {
-    return this.http
-      .get<SolarBuildingInsightsResponse>('/api/solar/building-insights', {
-        params: {
-          lat: lat.toFixed(6),
-          lng: lng.toFixed(6),
-          requiredQuality: 'BASE',
-        },
-      })
-      .pipe(
-        map((data): SolarInsightState => {
-          if (data?.nonCoverage) {
-            return {
-              status: 'non-coverage',
-              message:
-                data.message ||
-                'No building rooftop solar insights found within 50m of these coordinates.',
-            };
-          }
-          return { status: 'success', data };
-        }),
-        catchError((err: HttpErrorResponse): Observable<SolarInsightState> => {
-          if (err.status === 404 || err.error?.nonCoverage) {
-            return of({
-              status: 'non-coverage',
-              message:
-                err.error?.message ||
-                'No building rooftop solar insights found within 50m of these coordinates.',
-            });
-          }
-          return of({
-            status: 'error',
-            message:
-              err.error?.error?.message ||
-              err.error?.error ||
-              'Unable to load Solar API building insights.',
-          });
-        }),
-      );
-  }
-
-  searchSeedPlace(textQuery: string): Observable<PlacesSearchTextResponse> {
-    return this.http.post<PlacesSearchTextResponse>('/api/places/search-text', {
-      textQuery,
-      languageCode: 'en',
+  searchText(textQuery: string, signal?: AbortSignal) {
+    return this.requestJson<PlacesSearchTextResponse>('/api/places/search-text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ textQuery }),
+      signal,
     });
   }
 }

@@ -1,65 +1,58 @@
-# Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard — Angular Standalone Components + TypeScript (@angular/google-maps) (`GoogleMap`, `MapAdvancedMarker`, `AdvancedMarkerElement`, `PlaceAutocompleteElement`, `PinElement`, `Geocoder`, `ImageMapType`)
+# Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard — Angular Standalone Components + TypeScript (`@angular/google-maps`, `AdvancedMarkerElement`, `PlaceAutocompleteElement`, `Place`, `Geocoder`, `ImageMapType`)
 
-A hyperlocal environmental intelligence and rooftop sustainability dashboard built with **Angular Standalone Components**, **TypeScript**, **`@angular/google-maps`**, and **`@googlemaps/js-api-loader` (`setOptions` + `importLibrary`)**. Pre-seeded in Downtown Phoenix (`Phoenix City Hall`), the application lets users search any address or city via `PlaceAutocompleteElement` or click any building on the interactive 2D map to inspect real-time Weather, Air Quality, Pollen, and Rooftop Solar Building Insights.
+A hyperlocal weather, air quality, pollen, and rooftop solar dashboard set in Phoenix, with standalone implementations in 9 web frameworks. Use it as a starting point for environmental monitoring or property sustainability apps.
 
-## Google Maps Platform Products & Modern APIs Used
+## Highlights
 
-- **[Maps JavaScript API](https://developers.google.com/maps/documentation/javascript?utm_campaign=gmp_git_agentsamples_v1.0.0)**: Vector 2D Map (`mapId: 'DEMO_MAP_ID'`, `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`), `MapAdvancedMarker` (`AdvancedMarkerElement`), `PinElement`, `MapRectangle`, `Geocoder` (reverse geocoding on map click), and native `ImageMapType` for WebGL-free US AQI tile overlays.
-- **[Places API (New)](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)**: `PlaceAutocompleteElement` (`<gmp-place-autocomplete>` listening to `gmp-select` + `placePrediction.toPlace().fetchFields()`) and server-side `places:searchText` with `X-Goog-FieldMask`.
-- **[Weather API](https://developers.google.com/maps/documentation/weather?utm_campaign=gmp_git_agentsamples_v1.0.0)**: `currentConditions:lookup` and `forecast/days:lookup` (5-day forecast, `IMPERIAL` / `METRIC` toggle).
-- **[Air Quality API](https://developers.google.com/maps/documentation/air-quality?utm_campaign=gmp_git_agentsamples_v1.0.0)**: `currentConditions:lookup` (Universal + Local US EPA AQI, pollutant concentrations, health recommendations) and `mapTypes/US_AQI/heatmapTiles` PNG overlay.
-- **[Pollen API](https://developers.google.com/maps/documentation/pollen?utm_campaign=gmp_git_agentsamples_v1.0.0)**: `forecast:lookup` (Tree, Grass, and Weed UPI levels, in-season status, plant allergens, and allergy guidance).
-- **[Solar API](https://developers.google.com/maps/documentation/solar?utm_campaign=gmp_git_agentsamples_v1.0.0)**: `buildingInsights:findClosest` (maximum panel capacity, array kW, annual sunshine hours, roof area, carbon offset factor, building bounding box highlight, and graceful 404 non-coverage fallback).
+- Search for any address or city using `PlaceAutocompleteElement` (`gmp-select`), or click a building on the map (reverse-geocoded via `Geocoder`), to inspect local conditions.
+- Check current weather conditions and 5-day forecasts via the Google Maps Platform Weather API with Imperial/Metric unit switching.
+- Review the local Air Quality Index, dominant pollutant, pollutant concentrations, health guidance, an optional US AQI `ImageMapType` raster tile overlay, and tree, grass, and weed pollen levels via the Air Quality and Pollen APIs.
+- Inspect rooftop solar panel capacity, array kW, roof area, CO₂ offset, and annual sunshine hours for the selected building via the Solar API, with a clear status fallback when coverage is unavailable.
 
 ## Architecture Summary
 
-- **Frontend (`src/app/`)**: Standalone Angular 19 components (`AppComponent`, `HeaderBarComponent`, `EnvironmentalSidebarComponent`, `EnvironmentalMapComponent`) using `@angular/google-maps` (`GoogleMap`, `MapAdvancedMarker`, `MapRectangle`) and `CUSTOM_ELEMENTS_SCHEMA` for `<gmp-*>` Web Components.
-- **Dynamic Loader (`MapsLoaderService`)**: Reads `window.__ENV__.GOOGLE_MAPS_API_KEY` injected at runtime via `/env-config.js` (never hardcoded in `environment.ts`), initializes `@googlemaps/js-api-loader` via `setOptions()` and `importLibrary()`, and renders the map only after libraries resolve.
-- **Backend-for-Frontend (`serve-dist.mjs`)**: Lightweight Node.js server bound strictly to `127.0.0.1` that serves Angular's built `dist/environmental-dashboard/browser` assets, generates `/env-config.js` from `process.env.GOOGLE_MAPS_API_KEY`, sets security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`), and proxies `/api/weather/*`, `/api/air-quality/*`, `/api/pollen/*`, `/api/solar/*`, and `/api/places/search-text` with `X-Goog-Api-Key` and `X-Goog-FieldMask`.
+- **Frontend (`src/app/`)**: Angular 22 Standalone Components using `@angular/google-maps` (`GoogleMap`, `MapAdvancedMarker`, `MapRectangle`) dynamically initialized via `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) with `mapId="DEMO_MAP_ID"` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
+- **Runtime Config & BFF Proxy (`serve-dist.mjs`)**: Bound strictly to `127.0.0.1`, serving the production Angular bundle, injecting `GOOGLE_MAPS_API_KEY` from `.env` via `/env-config.js`, and proxying `/api/weather/*`, `/api/air-quality/*`, `/api/pollen/*`, `/api/solar/*`, and `/api/places/*` with `X-Goog-Api-Key`, `X-Goog-FieldMask`, and security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`).
 
 ### Core Implementation Snippet
 
 ```typescript
-// Dynamic Maps JS v2 initialization + PlaceAutocompleteElement selection
 setOptions({
   key: apiKey,
   v: 'weekly',
-  libraries: ['maps', 'marker', 'places', 'geocoding'],
-  mapIds: ['DEMO_MAP_ID'],
+  language: 'en',
+  region: 'US',
 });
 
-const { PlaceAutocompleteElement } = await importLibrary('places');
-const autocomplete = new PlaceAutocompleteElement({
-  placeholder: 'Search any address, building, or city...',
-});
-
-autocomplete.addEventListener('gmp-select', async (event) => {
-  const { placePrediction } = event as google.maps.places.PlacePredictionSelectEvent;
-  const place = placePrediction.toPlace();
-  await place.fetchFields({ fields: ['id', 'displayName', 'formattedAddress', 'location'] });
-  // Inspect Weather, Air Quality, Pollen, and Solar at place.location
-});
+const [coreLib, mapsLib, markerLib, placesLib, geocodingLib] = await Promise.all([
+  importLibrary('core'),
+  importLibrary('maps'),
+  importLibrary('marker'),
+  importLibrary('places'),
+  importLibrary('geocoding'),
+]);
 ```
 
-## Setup & Running Locally
+## Quickstart
 
-### 1. Obtain an API Key
+### 1. Obtain a Google Maps Platform API Key
 
-- **Fast Prototyping (Maps Demo Key — No Billing Required):**
-  1. Open [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-  2. Sign in with a Google account and accept the Maps Demo Project Terms.
-  3. Generate and copy your demo key. *(Note: daily quota limits apply; not for production.)*
-- **Full Production / All Environment APIs:**
-  Create an API key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, **Geocoding API**, **Weather API**, **Air Quality API**, **Pollen API**, and **Solar API**, and follow [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) to restrict your key by HTTP referrer (browser) / IP address (server) and API scope.
+For zero-cost prototyping (no billing setup required for supported APIs):
+
+1. Open the [Maps Demo Key portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account and accept the Maps Demo Project Terms.
+3. Generate and copy your Demo Key.
+
+For production deployments, create a key in the [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0), enable **Maps JavaScript API**, **Places API (New)**, **Geocoding API**, **Weather API**, **Air Quality API**, **Pollen API**, and **Solar API**, and apply [API key restrictions](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
 ### 2. Configure `.env`
 
 ```bash
 cp .env.example .env
-# Edit .env and set GOOGLE_MAPS_API_KEY=<your-key>
+# Edit .env and set GOOGLE_MAPS_API_KEY=<your_key>
 ```
 
-### 3. Install, Typecheck, Build, and Serve
+### 3. Install, Typecheck, Build, and Run
 
 ```bash
 npm install --no-audit --no-fund
@@ -68,12 +61,27 @@ npm run build
 node serve-dist.mjs --host 127.0.0.1 --port 4200
 ```
 
-Open `http://127.0.0.1:4200` in your browser.
+Then open `http://127.0.0.1:4200` in your browser.
+
+## Key Files
+
+- [package.json](package.json) — Angular 22, `@angular/google-maps`, `@googlemaps/js-api-loader`, TypeScript 6 dependencies and scripts
+- [serve-dist.mjs](serve-dist.mjs) — Local HTTP server (`127.0.0.1`), `/env-config.js`, and `/api/*` BFF proxies
+- [src/app/services/google-maps-loader.service.ts](src/app/services/google-maps-loader.service.ts) — Dynamic `setOptions` / `importLibrary` loader, `Place.searchByText`, `Geocoder`, `PinElement`, and `ImageMapType`
+- [src/app/services/environmental-api.service.ts](src/app/services/environmental-api.service.ts) — Typed BFF client for Weather, Air Quality, Pollen, Solar, and Places
+- [src/app/app.component.ts](src/app/app.component.ts) — Standalone dashboard state, map click inspection, and telemetry cards
+
+## Compliance & Licensing
+
+- **Cost Notice:** Usage of Google Maps Platform products and services may incur costs against your Google Cloud project billing account once moving beyond prototyping quotas.
+- **Terms of Service:** Use of this application and Google Maps Platform data is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), [Maps Service Specific Terms](https://cloud.google.com/maps-platform/terms/maps-service-terms?utm_campaign=gmp_git_agentsamples_v1.0.0), and applicable regional terms ([EEA Terms](https://cloud.google.com/terms/maps-platform/eea?utm_campaign=gmp_git_agentsamples_v1.0.0)).
+- **License Scope:** Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output. You are responsible for review and testing to ensure security and compliance with relevant Terms of Service.
 
 ## Other Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/)
 - [`vue-vite`](../vue-vite/)

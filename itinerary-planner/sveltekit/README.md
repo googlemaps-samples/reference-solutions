@@ -1,80 +1,79 @@
-# Multi-Day Trip Itinerary Planner, Hotels & Time Zone Hub — SvelteKit + TypeScript (`@googlemaps/js-api-loader` + Native Web Components: `AdvancedMarkerElement`, `PlaceAutocompleteElement`, `Place`, `Route.computeRoutes`, `StreetViewPanorama`)
+# Multi-Day Trip Itinerary Planner, Hotels & Time Zone Hub — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 
-An interactive multi-day city trip planner and hotel/attraction discovery app built with **SvelteKit + TypeScript**, pre-seeded for **Tokyo**, and powered by modern Google Maps Platform APIs.
+Built with **SvelteKit 3**, **Svelte 5**, **TypeScript**, and the modern Google Maps Platform JavaScript SDK (`@googlemaps/js-api-loader` v2 `setOptions` + `importLibrary`) using `Map`, `AdvancedMarkerElement`, `PinElement`, `Place`, `PlaceAutocompleteElement`, `Route.computeRoutes`, `StreetViewPanorama`, and `StreetViewService`.
 
-## Google Maps Platform Products & Classes Used
+A multi-day city trip planner and hotel and attraction discovery app set in Tokyo, with standalone implementations in multiple web frameworks. Use it as a starting point for travel apps where visitors discover places, organize daily schedules, and preview stops before going.
 
-- **Maps JavaScript API**: `Map` (`mapId: 'DEMO_MAP_ID'`, `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`), `InfoWindow`, `Polyline`
-- **Markers Library**: `AdvancedMarkerElement`, `PinElement` (`glyphText`, `background`, `borderColor`)
-- **Places API (New)**: `PlaceAutocompleteElement` (`gmp-select` event + `placePrediction.toPlace()`), `Place.searchByText`, `Place.searchNearby`, `place.fetchFields`, `photo.getURI`
-- **Routes API**: `Route.computeRoutes` (`optimizeWaypointOrder`, `createPolylines`, `RouteLeg`)
-- **Street View Service**: `StreetViewService.getPanorama`, `StreetViewPanorama`
-- **Time Zone API**: Server-side SvelteKit endpoint (`/api/timezone` -> `maps.googleapis.com/maps/api/timezone/json`) with graceful `Place.utcOffsetMinutes` / `Place.timeZone` fallback
+## Highlights
 
-> **Cost & Terms Notice:** Utilizing Google Maps Platform services in production may incur costs against your Google Cloud billing account. Review the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- **Live Destination Discovery:** Search a destination city or landmark with `PlaceAutocompleteElement` (`gmp-select`) or switch presets to browse top-rated attractions, restaurants, and nearby hotels via Places API (New) (`Place.searchByText` and `Place.searchNearby`) with live ratings, photos, author attributions, and opening hours.
+- **Multi-Day Schedule Organization:** Organize stops into separate **Day 1** (Teal `#0F766E`) and **Day 2** (Amber `#D97706`) itinerary tabs with live reordering and removal.
+- **Destination Time Zone Hub:** Check the destination's live local time, IANA/localized time zone name, and UTC offset via the server-side [Time Zone API proxy](src/routes/api/timezone/+server.ts) with graceful `Place.utcOffsetMinutes` fallback.
+- **Routes & Street View:** Follow numbered, day-colored `AdvancedMarkerElement` pins with multi-stop route polylines and waypoint optimization (`Route.computeRoutes` + `optimizeWaypointOrder`) and preview selected hotels or landmarks in the embedded `StreetViewPanorama`.
 
-## Setup & Local Development
+## Prerequisites & Setup
 
-### 1. Obtain a Google Maps Platform API Key
+1. **Node.js `>=22.0.0`** and npm installed.
+2. **Obtain a Google Maps Platform API Key:**
+   - **Fast Prototyping (Maps Demo Key — no billing required):**
+     1. Open [Google Maps Platform Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+     2. Sign in with a Google account and accept the Maps Demo Project Terms.
+     3. Generate and copy your demo key. *(Note: Maps Demo Keys have daily limits and are not intended for production.)*
+   - **Production Key:**
+     1. Create a key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
+     2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, **Time Zone API**, and **Street View**.
+     3. Restrict your key by HTTP referrer and allowed APIs following [API Key Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) and [Adding API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
+3. **Configure Environment Variables:**
 
-#### Option A: Free Zero-Billing Maps Demo Key (Prototyping)
-1. Open the [Maps Demo Key Quickstart](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card required).
-3. Accept the Maps Demo Project Terms when prompted.
-4. Click to generate/reveal your demo key and copy it. *(Note: The Demo Key has a daily quota reset and is strictly for prototyping, not production.)*
+   ```bash
+   cp .env.example .env
+   ```
 
-#### Option B: Production Google Cloud Key
-1. Create an API key in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Enable **Maps JavaScript API**, **Places API (New)**, **Routes API**, and **Time Zone API**.
-3. Restrict the key by HTTP referrer and API scope as described in [Add API Key Restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
+   Edit `.env` and set `PUBLIC_GOOGLE_MAPS_API_KEY` to your key.
 
-### 2. Configure Environment Variables
+4. **Install, Typecheck, Build, and Preview:**
 
-```bash
-cp .env.example .env
-```
-
-Set `PUBLIC_GOOGLE_MAPS_API_KEY` in `.env`:
-
-```env
-PUBLIC_GOOGLE_MAPS_API_KEY=your_google_maps_api_key_here
-```
-
-### 3. Install, Typecheck, Build & Run
-
-```bash
-npm install --no-audit --no-fund
-npm run check
-npm run build
-npx vite preview --host 127.0.0.1 --port 4173 --strictPort
-```
+   ```bash
+   npm install --no-audit --no-fund
+   npm run check
+   npm run build
+   npx vite preview --host 127.0.0.1 --port 4173 --strictPort
+   ```
 
 ## Architecture Summary
 
-- **SSR-Safe Maps Loading**: All `@googlemaps/js-api-loader` (`setOptions` + `importLibrary`) calls and DOM mounting (`Map`, `PlaceAutocompleteElement`, `StreetViewPanorama`) run strictly inside Svelte's `onMount` lifecycle.
-- **Dynamic Environment Reading**: Reads `PUBLIC_GOOGLE_MAPS_API_KEY` via `$env/dynamic/public` so production builds succeed cleanly without baking secrets into client bundles.
-- **Server-Side Time Zone Endpoint**: [`src/routes/api/timezone/+server.ts`](src/routes/api/timezone/+server.ts) proxies requests to `maps.googleapis.com/maps/api/timezone/json` without browser CORS issues, with automatic fallback to Places API (New) `utcOffsetMinutes` and `timeZone`.
-- **Security Headers**: [`src/hooks.server.ts`](src/hooks.server.ts) sets `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`, and Vite binds strictly to `127.0.0.1`.
+- **Browser-Guarded Loader ([`src/lib/maps.ts`](src/lib/maps.ts)):** Calls `setOptions()` and `importLibrary()` exclusively inside Svelte's `onMount` lifecycle so SSR never touches `window` or `document`. Reads `PUBLIC_GOOGLE_MAPS_API_KEY` dynamically at runtime via [`src/env.ts`](src/env.ts) and `$app/env/public`.
+- **Server-Side Time Zone Endpoint ([`src/routes/api/timezone/+server.ts`](src/routes/api/timezone/+server.ts)):** Proxies Time Zone API requests to `https://maps.googleapis.com/maps/api/timezone/json` without exposing the key in browser REST queries, with security headers configured in [`src/hooks.server.ts`](src/hooks.server.ts).
+- **Split-Screen Workspace ([`src/routes/+page.svelte`](src/routes/+page.svelte)):** Locks the desktop workspace to `100vh` with a scrollable left itinerary/discovery sidebar and a right pane housing the 2D `Map` (`mapId: 'DEMO_MAP_ID'`, `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`) and docked 240px `StreetViewPanorama`.
 
-### Core Implementation Snippet (`src/lib/maps.ts`)
+### Core Implementation Snippet
 
 ```ts
 import { setOptions, importLibrary } from '@googlemaps/js-api-loader';
 
 setOptions({ key: apiKey, v: 'weekly', language: 'en', region: 'US' });
 
-const [{ Map }, { AdvancedMarkerElement, PinElement }, { Place }, { Route }] = await Promise.all([
+const [{ Map }, { AdvancedMarkerElement, PinElement }, { Route }] = await Promise.all([
 	importLibrary('maps'),
 	importLibrary('marker'),
-	importLibrary('places'),
 	importLibrary('routes')
 ]);
 
-const { places } = await Place.searchByText({
-	textQuery: 'top tourist attractions in Tokyo',
-	fields: ['id', 'displayName', 'formattedAddress', 'location', 'rating', 'regularOpeningHours', 'photos'],
+const map = new Map(mapContainer, {
+	center: { lat: 35.6812, lng: 139.7671 },
+	zoom: 12,
+	mapId: 'DEMO_MAP_ID',
 	internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
 });
+
+const pin = new PinElement({
+	background: '#0F766E',
+	borderColor: '#115E59',
+	glyphColor: '#FFFFFF',
+	glyphText: '1'
+});
+const marker = new AdvancedMarkerElement({ map, position: { lat: 35.6812, lng: 139.7671 } });
+marker.append(pin);
 
 const { routes } = await Route.computeRoutes({
 	origin: stops[0].location,
@@ -82,20 +81,35 @@ const { routes } = await Route.computeRoutes({
 	intermediates: stops.slice(1, -1).map((s) => ({ location: s.location })),
 	travelMode: 'DRIVING',
 	optimizeWaypointOrder: true,
-	fields: ['path', 'distanceMeters', 'durationMillis', 'legs', 'optimizedIntermediateWaypointIndices']
+	fields: ['path', 'distanceMeters', 'durationMillis', 'legs', 'optimizedIntermediateWaypointIndices'],
+	internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
 });
 ```
 
-## Sample Implementations Across Web Stacks
+## Google Maps Platform Products Used
+
+- [Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`Map`, `AdvancedMarkerElement`, `PinElement`, `Polyline`, `InfoWindow`, `StreetViewPanorama`, `StreetViewService`)
+- [Places API (New)](https://developers.google.com/maps/documentation/javascript/place-class-overview?utm_campaign=gmp_git_agentsamples_v1.0.0) (`Place.searchByText`, `Place.searchNearby`, `PlaceAutocompleteElement`, `Place.fetchFields`, Place Photos)
+- [Routes API](https://developers.google.com/maps/documentation/javascript/routes/get-a-route?utm_campaign=gmp_git_agentsamples_v1.0.0) (`Route.computeRoutes` with `optimizeWaypointOrder`)
+- [Time Zone API](https://developers.google.com/maps/documentation/timezone/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+
+## Related Sample Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/) *(current implementation)*
 - [`vue-vite`](../vue-vite/)
 - [`angular`](../angular/)
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
+
+## Compliance & Licensing
+
+- **Cost Notice:** Usage of Google Maps Platform products and services may incur costs against your Google Cloud project billing account once you move beyond prototyping with the free Maps Demo Key.
+- **Terms of Service:** Use of this application and Google Maps Platform data is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0), including applicable regional terms and prohibited territories.
+- **License Scope:** Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output. You are responsible for review and testing to ensure security and compliance with relevant Terms of Service.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

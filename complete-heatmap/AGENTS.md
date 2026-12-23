@@ -50,12 +50,12 @@ Jump directly to the verified source files for your target stack:
 - **App Entry & Config:** [`next.config.ts`](./nextjs/next.config.ts), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
-- **Transport:** Client JS SDK + Browser CORS REST | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1035x844) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)
+- **Transport:** Client JS SDK + Browser CORS REST | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1030x844) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)
 - **Detected JS Libraries:** `core`, `elevation`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Geo Libraries:** `deck.gl`
-- **Map & Markers:** [`src/lib/maps/heatmapOverlay.ts`](./sveltekit/src/lib/maps/heatmapOverlay.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/maps/gmpClient.ts`](./sveltekit/src/lib/maps/gmpClient.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
-- **App Entry & Config:** [`src/hooks.server.ts`](./sveltekit/src/hooks.server.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`svelte.config.js`](./sveltekit/svelte.config.js), [`vite.config.ts`](./sveltekit/vite.config.ts)
+- **Map & Markers:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/mapsClient.ts`](./sveltekit/src/lib/mapsClient.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
+- **App Entry & Config:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`vite.config.ts`](./sveltekit/vite.config.ts)
 
 ### [`vue-vite`](./vue-vite/) — Vue 3 + Vite + TypeScript (@googlemaps/js-api-loader + Custom Elements)
 - **Transport:** Client JS SDK + Browser CORS REST | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x844) | **Docs:** [`AGENTS.md`](./vue-vite/AGENTS.md) · [`README.md`](./vue-vite/README.md)
@@ -70,7 +70,7 @@ Jump directly to the verified source files for your target stack:
 - **Detected JS Libraries:** `core`, `elevation`, `geocoding`, `geometry`, `maps`, `marker`, `places`, `routes`
 - **Geo Libraries:** `deck.gl`
 - **Map & Markers:** [`src/app/app.component.html`](./angular/src/app/app.component.html), [`src/app/app.component.ts`](./angular/src/app/app.component.ts)
-- **Places, Routes & Geo Services:** [`src/app/services/hazard-intelligence.service.ts`](./angular/src/app/services/hazard-intelligence.service.ts)
+- **Places, Routes & Geo Services:** [`src/app/services/hazard-api.service.ts`](./angular/src/app/services/hazard-api.service.ts)
 - **App Entry & Config:** [`serve-dist.mjs`](./angular/serve-dist.mjs), [`src/app/app.component.ts`](./angular/src/app/app.component.ts)
 
 ### [`python-fastapi`](./python-fastapi/) — Python FastAPI Backend + Interactive Web Frontend

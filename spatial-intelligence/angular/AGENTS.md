@@ -1,37 +1,42 @@
-# Coding Agent Guidelines — Google Maps Platform (Angular)
+# AGENTS.md — Spatial Intelligence Angular Workbench
 
-This Angular application strictly adheres to the **Zero-Deprecation Google Maps Platform Mandate**. Any coding agent modifying or extending this repository MUST maintain full compliance with the rules below.
+## Modern Google Maps Platform APIs & Conventions
 
-## Modern Google Maps Platform APIs Used
+This standalone Angular 22 application (`@angular/google-maps` + `@googlemaps/js-api-loader` v2) strictly enforces zero-deprecation Google Maps Platform engineering:
 
-- **Bootstrap & Dynamic Loading:** `@googlemaps/js-api-loader` v2 functional API (`setOptions()` + `importLibrary('core' | 'maps' | 'marker' | 'places' | 'elevation')`).
-- **Angular Map Component:** `@angular/google-maps` (`GoogleMap`, `MapAdvancedMarker`) with `schemas: [CUSTOM_ELEMENTS_SCHEMA]` for `<gmp-*>` web components.
-- **Map Initialization & Attribution:** `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']` passed in `google.maps.MapOptions`.
-- **Markers:** `MapAdvancedMarker` / `AdvancedMarkerElement` (never legacy `google.maps.Marker` or `<map-marker>`).
-- **Places Search & Autocomplete:**
-  - `Place.searchByText()` (`importLibrary('places')`) with explicit `fields`.
-  - `PlaceAutocompleteElement` (`<gmp-place-autocomplete>`) listening to the `gmp-select` event (`event.placePrediction.toPlace()` + `place.fetchFields(...)`).
-- **Elevation:** `ElevationService` (`importLibrary('elevation')`).
-- **GeoJSON Zones:** `google.maps.Data` (`map.data.addGeoJson`).
-- **Drawing Tools:** `terra-draw` + `terra-draw-google-maps-adapter` (`isolatedData: true`).
-- **Large-Scale Point/Hex Visualization:** `@deck.gl/google-maps` (`GoogleMapsOverlay`) with `@deck.gl/layers` (`ScatterplotLayer`) and `@deck.gl/aggregation-layers` (`HexagonLayer`), guarded by `WebGL2` availability checks.
+- **Loader:** `@googlemaps/js-api-loader` v2 functional API (`setOptions()` + `importLibrary()` for `core`, `maps`, `marker`, `places`, `elevation`).
+- **Map & Attribution:** `@angular/google-maps` `<google-map>` configured with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
+- **Markers:** `AdvancedMarkerElement` via `<map-advanced-marker>` and `(mapClick)` (compatible with `v: 'weekly'`).
+- **Places API (New):**
+  - `PlaceAutocompleteElement` (`gmp-select` event -> `event.placePrediction.toPlace()` -> `place.fetchFields()`).
+  - `Place.searchByText()` for live NYC civic reference hubs (no hardcoded place names/ratings/addresses).
+- **Elevation API:** `ElevationService.getElevationForLocations()` for terrain elevation profiling across selected districts and Terra Draw polygons.
+- **GeoJSON & Drawing:** Dedicated `google.maps.Data` layer for district polygons + **Terra Draw** (`terra-draw` + `terra-draw-google-maps-adapter` with `isolatedData: true`) for interactive polygon study zones.
+- **High-Density Visualization:** `GoogleMapsOverlay` (`@deck.gl/google-maps`) with `ScatterplotLayer` (`@deck.gl/layers`) and `HexagonLayer` (`@deck.gl/aggregation-layers`), guarded by `checkWebGL2Support()` so headless browsers emit zero console errors.
 
-## Strictly Forbidden Legacy / Deprecated APIs & Packages
+## Strict Prohibition on Legacy / Deprecated APIs
 
-NEVER introduce any of the following:
-
-- `google.maps.Marker` or `<map-marker>`
-- `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService`
-- `gmp-placeselect` (retired event — always use `gmp-select`)
-- `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (always use `Route.computeRoutes` or Routes API v2)
-- `google.maps.drawing` (always use Terra Draw)
-- `google.maps.visualization.HeatmapLayer` (always use `@deck.gl/aggregation-layers` `HeatmapLayer` with `GoogleMapsOverlay`)
+Future coding agents modifying this repository **MUST NEVER** introduce:
+- `google.maps.Marker` or `@angular/google-maps` `<map-marker>`
+- `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or `gmp-placeselect`
+- `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` / Routes API v2 if routing is added)
+- `google.maps.drawing` (use Terra Draw) or `google.maps.visualization.HeatmapLayer` (use deck.gl)
 - `@googlemaps/js-api-loader` v1 `new Loader(...).load()`
-- `PinElement.element` or `PinElement.glyph` (pass `PinElement` directly and use `glyphText` / `glyphSrc`)
-- `@googlemaps/extended-component-library` (`<gmpx-*>`) or banned wrapper packages (`google-map-react`, `@react-google-maps/api`, `use-places-autocomplete`, `@googlemaps/react-wrapper`)
-- Hardcoded API keys in source files, `environment.ts`, or `.env.example` (always inject `GOOGLE_MAPS_API_KEY` at runtime via `serve-dist.mjs` `/env-config.js`)
-- `innerHTML`, `outerHTML`, `document.write`, or `insertAdjacentHTML` (use `document.createElement`, `textContent`, `replaceChildren`)
-- Binding local servers to `0.0.0.0` (strictly bind to `127.0.0.1`)
+- `PinElement.element` / `PinElement.glyph`
+- `@googlemaps/extended-component-library` (`<gmpx-*>`)
+- Hardcoded API keys, `innerHTML` / `outerHTML` / `insertAdjacentHTML`, or binding servers to `0.0.0.0`
+
+## Key Implementation Files
+
+- `src/app/app.component.ts` — Main GIS workbench component, map initialization, GeoJSON Data layer, deck.gl overlay, Terra Draw integration, and signal-driven state
+- `src/app/components/workbench-header.component.ts` — Header bar with basemap switcher, deck.gl/GeoJSON controls, and autocomplete jumper
+- `src/app/components/place-autocomplete-jumper.component.ts` — Imperative `PlaceAutocompleteElement` wrapper (`gmp-select`)
+- `src/app/components/analytics-sidebar.component.ts` — Analytical sidebar (Zone KPIs, Elevation Inspector, District Selector, Live Civic Hubs)
+- `src/app/services/google-maps-loader.service.ts` — `@googlemaps/js-api-loader` v2 bootstrap service reading runtime `window.__ENV__`
+- `src/app/services/gis-api.service.ts` — `Place.searchByText` and `ElevationService` wrappers
+- `src/app/data/nyc-spatial-data.ts` — NYC District GeoJSON polygons, 2,400 deterministic sensor points, point-in-polygon & area utilities
+- `src/app/utils/webgl-check.ts` — Headless-safe WebGL2 probe
+- `serve-dist.mjs` — `127.0.0.1`-bound production server injecting `/env-config.js` from `.env`
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -40,20 +45,18 @@ NEVER introduce any of the following:
 
 - **Solution:** `spatial-intelligence` — Enterprise GIS Workbench, GeoJSON Zones & Deck.gl Analytics (Advanced Spatial Analytics & 3D)
 - **Framework:** `angular` (Angular Standalone Components + TypeScript (@angular/google-maps))
-- **Transport Mode:** Client + Local Server Proxy (`serve-dist.mjs`)
+- **Transport Mode:** Client JS SDK
 - **API Key Tier:** Billed Google Cloud key required (Elevation API (REST))
 - **Environment Variable:** `GOOGLE_MAPS_API_KEY` in `.env`
 - **Detected JS Libraries:** `core`, `elevation`, `maps`, `marker`, `places`
 - **Geo Libraries:** `deck.gl`, `terra-draw`
-- **Server `/api/*` Proxy Routes:** `/api/elevation`, `/api/places/search`
 - **Run Note:** Run `npm run build && node serve-dist.mjs --host 127.0.0.1 --port 4176` (`serve-dist.mjs` injects `/env-config.js` from `.env`; plain `ng serve` uses an empty stub).
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/app/app.component.html`](./src/app/app.component.html), [`src/app/app.component.ts`](./src/app/app.component.ts), [`src/app/services/spatial-gis.service.ts`](./src/app/services/spatial-gis.service.ts)
-- **Places, Routes & Geo Services:** [`src/app/app.component.ts`](./src/app/app.component.ts), [`src/app/services/spatial-gis.service.ts`](./src/app/services/spatial-gis.service.ts)
-- **Backend API Proxy:** [`serve-dist.mjs`](./serve-dist.mjs)
-- **App Entry & Config:** [`src/app/app.component.ts`](./src/app/app.component.ts)
+- **Map & Markers:** [`src/app/app.component.ts`](./src/app/app.component.ts)
+- **Places, Routes & Geo Services:** [`src/app/components/analytics-sidebar.component.ts`](./src/app/components/analytics-sidebar.component.ts), [`src/app/components/place-autocomplete-jumper.component.ts`](./src/app/components/place-autocomplete-jumper.component.ts), [`src/app/services/gis-api.service.ts`](./src/app/services/gis-api.service.ts)
+- **App Entry & Config:** [`serve-dist.mjs`](./serve-dist.mjs), [`src/app/app.component.ts`](./src/app/app.component.ts)
 
 ### Verified Commands
 

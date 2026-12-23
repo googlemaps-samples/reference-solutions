@@ -7,15 +7,21 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 function loadEnvFile(filePath) {
-  if (!fs.existsSync(filePath)) return;
-  const content = fs.readFileSync(filePath, 'utf8');
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const eqIndex = line.indexOf('=');
-    if (eqIndex <= 0) continue;
-    const key = line.slice(0, eqIndex).trim();
-    let value = line.slice(eqIndex + 1).trim();
+  if (!fs.existsSync(filePath)) {
+    return;
+  }
+  const raw = fs.readFileSync(filePath, 'utf8');
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) {
+      continue;
+    }
+    const eqIndex = trimmed.indexOf('=');
+    if (eqIndex <= 0) {
+      continue;
+    }
+    const key = trimmed.slice(0, eqIndex).trim();
+    let value = trimmed.slice(eqIndex + 1).trim();
     if (
       (value.startsWith('"') && value.endsWith('"')) ||
       (value.startsWith("'") && value.endsWith("'"))
@@ -28,12 +34,16 @@ function loadEnvFile(filePath) {
   }
 }
 
-loadEnvFile(path.join(__dirname, '.env'));
-loadEnvFile(path.join(__dirname, '.env.local'));
+loadEnvFile(path.join(process.cwd(), '.env'));
+loadEnvFile(path.join(process.cwd(), '.env.local'));
+if (process.cwd() !== __dirname) {
+  loadEnvFile(path.join(__dirname, '.env'));
+  loadEnvFile(path.join(__dirname, '.env.local'));
+}
 
 function parseArgs(argv) {
   let host = '127.0.0.1';
-  let port = Number(process.env.PORT) || 4200;
+  let port = Number(process.env.PORT || 4200);
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -43,29 +53,41 @@ function parseArgs(argv) {
     } else if (arg.startsWith('--host=')) {
       host = arg.slice('--host='.length);
     } else if (arg === '--port' && i + 1 < argv.length) {
-      port = Number(argv[i + 1]) || port;
+      port = Number(argv[i + 1]);
       i += 1;
     } else if (arg.startsWith('--port=')) {
-      port = Number(arg.slice('--port='.length)) || port;
+      port = Number(arg.slice('--port='.length));
     }
   }
 
-  // Strictly bind to loopback address
-  const safeHost = host === 'localhost' ? '127.0.0.1' : '127.0.0.1';
-  return { host: safeHost, port };
+  // Strictly bind to loopback unless explicitly overridden to localhost
+  const safeHost = host === 'localhost' ? 'localhost' : '127.0.0.1';
+  const safePort = Number.isFinite(port) && port > 0 && port < 65536 ? port : 4200;
+  return { host: safeHost, port: safePort };
 }
 
 function resolveDistDir() {
-  const candidates = [
-    path.join(__dirname, 'dist', 'trail-explorer', 'browser'),
-    path.join(__dirname, 'dist', 'trail-explorer'),
-  ];
-  for (const candidate of candidates) {
-    if (fs.existsSync(path.join(candidate, 'index.html'))) {
-      return candidate;
+  const preferred = path.join(__dirname, 'dist', '3d-trail-explorer', 'browser');
+  if (fs.existsSync(path.join(preferred, 'index.html'))) {
+    return preferred;
+  }
+  const distRoot = path.join(__dirname, 'dist');
+  if (fs.existsSync(distRoot)) {
+    for (const entry of fs.readdirSync(distRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      const browserDir = path.join(distRoot, entry.name, 'browser');
+      if (fs.existsSync(path.join(browserDir, 'index.html'))) {
+        return browserDir;
+      }
+      const directDir = path.join(distRoot, entry.name);
+      if (fs.existsSync(path.join(directDir, 'index.html'))) {
+        return directDir;
+      }
     }
   }
-  return candidates[0];
+  return preferred;
 }
 
 const MIME_TYPES = {
@@ -81,22 +103,30 @@ const MIME_TYPES = {
   '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
   '.txt': 'text/plain; charset=utf-8',
 };
+
+function applySecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+}
 
 const { host, port } = parseArgs(process.argv.slice(2));
 const distDir = resolveDistDir();
 
-function setSecurityHeaders(res) {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-}
-
 const server = http.createServer((req, res) => {
-  setSecurityHeaders(res);
+  applySecurityHeaders(res);
 
-  const reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
-  const pathname = decodeURIComponent(reqUrl.pathname);
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Method Not Allowed');
+    return;
+  }
+
+  const requestUrl = new URL(req.url || '/', `http://${host}:${port}`);
+  const pathname = decodeURIComponent(requestUrl.pathname);
 
   if (pathname === '/env-config.js') {
     const apiKey = process.env.GOOGLE_MAPS_API_KEY || '';
@@ -104,57 +134,54 @@ const server = http.createServer((req, res) => {
       'Content-Type': 'application/javascript; charset=utf-8',
       'Cache-Control': 'no-store',
     });
-    res.end(`window.__ENV__ = ${JSON.stringify({ GOOGLE_MAPS_API_KEY: apiKey })};\n`);
-    return;
-  }
-
-  if (pathname === '/api/health') {
-    res.writeHead(200, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    });
-    res.end(JSON.stringify({ status: 'ok' }));
-    return;
-  }
-
-  if (!fs.existsSync(distDir)) {
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Build output not found. Run `npm run build` first.\n');
-    return;
-  }
-
-  const relativePath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  const candidatePath = path.resolve(distDir, relativePath);
-
-  if (!candidatePath.startsWith(distDir + path.sep) && candidatePath !== distDir) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Forbidden\n');
-    return;
-  }
-
-  let fileToServe = candidatePath;
-  if (!fs.existsSync(fileToServe) || fs.statSync(fileToServe).isDirectory()) {
-    // SPA fallback for client routes; return 404 for missing static assets with extensions
-    if (path.extname(relativePath) && relativePath !== 'index.html') {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Not found\n');
+    if (req.method === 'HEAD') {
+      res.end();
       return;
     }
-    fileToServe = path.join(distDir, 'index.html');
+    res.end(`window.__ENV__ = Object.freeze({ GOOGLE_MAPS_API_KEY: ${JSON.stringify(apiKey)} });\n`);
+    return;
   }
 
-  const ext = path.extname(fileToServe).toLowerCase();
-  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-  const cacheControl =
-    ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable';
+  if (pathname === '/healthz') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
 
+  const safeRelPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  let targetPath = path.resolve(distDir, safeRelPath);
+
+  if (!targetPath.startsWith(distDir + path.sep) && targetPath !== distDir) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden');
+    return;
+  }
+
+  if (!fs.existsSync(targetPath) || fs.statSync(targetPath).isDirectory()) {
+    const fallbackIndex = path.join(distDir, 'index.html');
+    if (!fs.existsSync(fallbackIndex)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Built distribution not found. Run `npm run build` first.');
+      return;
+    }
+    targetPath = fallbackIndex;
+  }
+
+  const ext = path.extname(targetPath).toLowerCase();
+  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
   res.writeHead(200, {
     'Content-Type': contentType,
-    'Cache-Control': cacheControl,
+    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
   });
-  fs.createReadStream(fileToServe).pipe(res);
+
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+
+  fs.createReadStream(targetPath).pipe(res);
 });
 
 server.listen(port, host, () => {
-  console.log(`Lake Tahoe 3D Trail Explorer listening at http://${host}:${port}`);
+  console.log(`3D Trail Explorer serving ${distDir} at http://${host}:${port}`);
 });

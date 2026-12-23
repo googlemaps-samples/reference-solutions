@@ -1,208 +1,195 @@
 <div class="app-shell">
-  <!-- Top Command Header (56px) -->
+  <!-- Top Command Header Bar (56px) -->
   <header class="top-header">
-    <div class="brand-group">
+    <div class="header-left">
       <button
         type="button"
-        class="mobile-menu-btn"
-        (click)="mobileDrawerOpen.set(!mobileDrawerOpen())"
-        aria-label="Toggle civic dashboard sidebar"
+        class="mobile-drawer-btn"
+        (click)="mobileSidebarOpen.set(!mobileSidebarOpen())"
+        aria-label="Toggle controls sidebar"
       >
-        ☰
+        {{ mobileSidebarOpen() ? '✕' : '☰' }}
       </button>
-      <div class="brand-badge" aria-hidden="true">⚡</div>
-      <div class="brand-titles">
-        <h1>Miami Civic Flood &amp; Shelter Router</h1>
-        <span class="brand-sub">Real-Time Hazard Heatmap &amp; Evacuation Portal</span>
+      <div class="brand-lockup">
+        <span class="brand-badge">MIAMI-DADE CIVIC</span>
+        <h1 class="brand-title">Flood Hazard Heatmap &amp; Safe Shelter Router</h1>
       </div>
     </div>
 
-    <div class="header-actions">
-      @if (headerWeather(); as hw) {
-        <div class="weather-pill" title="Live Miami Weather (Weather API)">
-          <span class="pulse-dot"></span>
-          @if (!hw.error) {
+    <div class="header-right">
+      <!-- Live Miami Weather / Alert Status Pill -->
+      <div class="weather-pill" [class.weather-pill--live]="headerWeather()?.source === 'live'">
+        <span class="weather-dot"></span>
+        @if (headerWeather(); as wx) {
+          @if (wx.source === 'live') {
             <span>
-              {{ hw.conditionText }}
-              @if (hw.temperatureC !== null) {
-                · {{ hw.temperatureC }}°C
-              }
-              @if (hw.windSpeedKmh !== null) {
-                · Wind {{ hw.windSpeedKmh }} km/h {{ hw.windDirection }}
-              }
-              @if (hw.precipProbability !== null) {
-                · {{ hw.precipProbability }}% precip
-              }
+              Miami: {{ wx.conditionText }}
+              @if (wx.temperatureF !== null) { · {{ wx.temperatureF | number: '1.0-0' }}°F }
+              @if (wx.windSpeedMph !== null) { · Wind {{ wx.windSpeedMph | number: '1.0-0' }} mph {{ wx.windCardinal }} }
             </span>
           } @else {
-            <span>Miami Live Monitor</span>
+            <span>Miami Advisory: Coastal Flood Watch</span>
           }
-        </div>
-      }
+        } @else {
+          <span>Miami Weather: Syncing...</span>
+        }
+      </div>
 
-      <button
-        type="button"
-        class="layer-toggle-btn"
-        [class.active]="showHeatmap()"
-        data-testid="layer-toggle-heatmap"
-        (click)="toggleHeatmapLayer()"
-      >
-        <span class="dot dot-heat"></span>
-        Heatmap ({{ incidents().length }})
-      </button>
+      <!-- Layer Visibility Toggles -->
+      <div class="layer-toggles" role="group" aria-label="Map layer visibility">
+        <button
+          id="layer-toggle-heatmap"
+          type="button"
+          class="toggle-chip"
+          [class.toggle-chip--active]="showHeatmap()"
+          (click)="toggleHeatmapLayer()"
+          [attr.aria-pressed]="showHeatmap()"
+        >
+          <span class="chip-swatch chip-swatch--heat"></span>
+          Heatmap ({{ heatmapPoints().length }})
+        </button>
 
-      <button
-        type="button"
-        class="layer-toggle-btn"
-        [class.active]="showPolygons()"
-        data-testid="layer-toggle-polygons"
-        (click)="toggleFloodPolygons()"
-      >
-        <span class="dot dot-zone"></span>
-        Flood Zones ({{ floodZones.length }})
-      </button>
+        <button
+          id="layer-toggle-polygons"
+          type="button"
+          class="toggle-chip"
+          [class.toggle-chip--active]="showPolygons()"
+          (click)="togglePolygonLayer()"
+          [attr.aria-pressed]="showPolygons()"
+        >
+          <span class="chip-swatch chip-swatch--zone"></span>
+          Flood Zones ({{ floodZones.length }})
+        </button>
+      </div>
 
+      <!-- Primary CTA -->
       <button
+        id="find-shelter-btn"
         type="button"
         class="primary-cta-btn"
-        data-testid="find-shelter-btn"
-        [disabled]="!mapsLoader.isLoaded() || isComputingRoute()"
-        (click)="onFindSafeShelter()"
+        [disabled]="!mapsReady() || sheltersLoading()"
+        (click)="findSafeShelters(true)"
       >
-        @if (isComputingRoute()) {
-          Routing...
-        } @else {
-          Find Safe Shelter
-        }
+        {{ sheltersLoading() ? 'Searching...' : 'Find Safe Shelter' }}
       </button>
     </div>
   </header>
 
-  <!-- Main Split-Screen Workspace -->
-  <div class="workspace-body">
+  <!-- Split-Screen Workspace -->
+  <div class="workspace-split">
     <!-- Left Control Sidebar -->
-    <aside class="control-sidebar" [class.drawer-collapsed]="!mobileDrawerOpen()">
-      <!-- [A] Civic Incident Reporter -->
-      <section class="panel-card" data-testid="incident-report-panel">
-        <div class="card-header">
+    <aside class="control-sidebar" [class.control-sidebar--open]="mobileSidebarOpen()">
+      <!-- [A] Civic Incident Reporter Card -->
+      <section id="incident-report-panel" class="panel-card">
+        <div class="panel-header">
           <div>
-            <span class="card-kicker">Step 1 · Click Map to Geotag</span>
-            <h2>Civic Incident Reporter</h2>
+            <span class="panel-eyebrow">STEP 1 · CLICK MAP TO GEOTAG</span>
+            <h2 class="panel-title">Civic Incident Reporter</h2>
           </div>
-          @if (incidentDraft()?.isLoadingEnrichment) {
-            <span class="status-tag status-info">Enriching...</span>
+          @if (incidentDraft().enriching) {
+            <span class="status-badge status-badge--info">Enriching...</span>
+          } @else if (userSubmittedCount() > 0) {
+            <span class="status-badge status-badge--success">{{ userSubmittedCount() }} Logged</span>
           }
         </div>
 
-        @if (incidentDraft(); as draft) {
-          <div class="telemetry-grid">
-            <div class="telemetry-item telemetry-wide">
-              <span class="telemetry-label">Street Address (Geocoding API)</span>
-              <span class="telemetry-value">{{ draft.address }}</span>
-            </div>
-
-            <div class="telemetry-item">
-              <span class="telemetry-label">Coordinates</span>
-              <span class="telemetry-value mono">
-                {{ draft.location.lat.toFixed(4) }}, {{ draft.location.lng.toFixed(4) }}
-              </span>
-            </div>
-
-            <div class="telemetry-item">
-              <span class="telemetry-label">Elevation (Elevation API)</span>
-              <span class="telemetry-value mono">
-                @if (draft.elevationMeters !== null) {
-                  {{ draft.elevationMeters.toFixed(2) }} m
-                } @else {
-                  --
-                }
-              </span>
-            </div>
-
-            <div class="telemetry-item">
-              <span class="telemetry-label">Wind / Gusts (Weather API)</span>
-              <span class="telemetry-value">
-                @if (draft.weather && !draft.weather.error) {
-                  {{ draft.weather.windSpeedKmh ?? '--' }} km/h {{ draft.weather.windDirection }}
-                  @if (draft.weather.windGustKmh !== null) {
-                    (gust {{ draft.weather.windGustKmh }})
-                  }
-                } @else {
-                  --
-                }
-              </span>
-            </div>
-
-            <div class="telemetry-item">
-              <span class="telemetry-label">Precipitation</span>
-              <span class="telemetry-value">
-                @if (draft.weather && !draft.weather.error) {
-                  {{ draft.weather.precipProbability ?? 0 }}% ·
-                  {{ draft.weather.precipQpfMm ?? 0 }} mm/hr
-                } @else {
-                  --
-                }
-              </span>
-            </div>
+        <div class="telemetry-grid">
+          <div class="telemetry-item telemetry-item--wide">
+            <span class="telemetry-label">Reverse-Geocoded Street Address</span>
+            <span class="telemetry-value">{{ incidentDraft().address }}</span>
           </div>
 
-          <div class="form-group">
-            <label for="incident-type-select">Hazard Category</label>
-            <select
-              id="incident-type-select"
-              data-testid="incident-type-select"
-              [ngModel]="selectedHazardType()"
-              (ngModelChange)="selectedHazardType.set($event)"
-            >
-              @for (type of hazardTypes; track type) {
-                <option [value]="type">{{ type }}</option>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Coordinates</span>
+            <span class="telemetry-value mono">
+              {{ formatCoordinate(incidentDraft().lat) }}, {{ formatCoordinate(incidentDraft().lng) }}
+            </span>
+          </div>
+
+          <div class="telemetry-item">
+            <span class="telemetry-label">Terrain Elevation</span>
+            <span class="telemetry-value mono">
+              @if (incidentDraft().elevationMeters !== null) {
+                {{ incidentDraft().elevationMeters | number: '1.2-2' }} m MSL
+              } @else {
+                -- m
               }
-            </select>
+            </span>
           </div>
 
-          <div class="form-group">
-            <label for="incident-notes-input">Field Notes (optional)</label>
-            <input
-              id="incident-notes-input"
-              type="text"
-              placeholder="e.g., Curb-to-curb standing water blocking lane"
-              [ngModel]="incidentNotes()"
-              (ngModelChange)="incidentNotes.set($event)"
-            />
+          <div class="telemetry-item telemetry-item--wide">
+            <span class="telemetry-label">Live Wind &amp; Precipitation (Weather API)</span>
+            @if (incidentDraft().weather; as wx) {
+              @if (wx.source === 'live') {
+                <span class="telemetry-value">
+                  {{ wx.conditionText }} · Wind {{ wx.windSpeedMph ?? '--' }} mph {{ wx.windCardinal }}
+                  @if (wx.windGustMph !== null) { (gusts {{ wx.windGustMph }} mph) }
+                  · Precip {{ wx.precipProbability ?? 0 }}%
+                  @if (wx.precipQpfInches !== null) { ({{ wx.precipQpfInches }} in/hr) }
+                </span>
+              } @else {
+                <span class="telemetry-value telemetry-value--muted">
+                  {{ wx.errorMessage || 'Live weather unavailable for current key.' }}
+                </span>
+              }
+            } @else {
+              <span class="telemetry-value telemetry-value--muted">Awaiting coordinate lookup...</span>
+            }
           </div>
+        </div>
 
-          <button
-            type="button"
-            class="submit-incident-btn"
-            data-testid="incident-submit-btn"
-            [disabled]="draft.isLoadingEnrichment"
-            (click)="submitIncidentReport()"
+        <div class="form-row">
+          <label for="incident-type-select" class="field-label">Hazard Category</label>
+          <select
+            id="incident-type-select"
+            class="field-control"
+            [ngModel]="incidentDraft().hazardType"
+            (ngModelChange)="updateDraftHazardType($event)"
           >
-            Log Hazard Report to Heatmap
-          </button>
-        } @else {
-          <div class="empty-hint">
-            Click anywhere on the Miami map to drop a geotagged pin and auto-fetch
-            street address, terrain elevation, and live wind/precipitation telemetry.
-          </div>
-        }
+            @for (type of hazardTypes; track type) {
+              <option [value]="type">{{ type }}</option>
+            }
+          </select>
+        </div>
 
-        @if (reportStatusMessage(); as msg) {
-          <div class="alert-banner alert-safe">{{ msg }}</div>
+        <div class="form-row">
+          <label for="incident-notes-input" class="field-label">Field Notes (optional)</label>
+          <input
+            id="incident-notes-input"
+            type="text"
+            class="field-control"
+            placeholder="e.g., curb-deep standing water, blocked lane"
+            [ngModel]="incidentDraft().notes"
+            (ngModelChange)="updateDraftNotes($event)"
+          />
+        </div>
+
+        <button
+          id="incident-submit-btn"
+          type="button"
+          class="submit-incident-btn"
+          [disabled]="!mapsReady() || incidentDraft().enriching"
+          (click)="submitHazardReport()"
+        >
+          Log Hazard Report to Heatmap
+        </button>
+
+        @if (reportSubmittedNotice(); as notice) {
+          <p class="inline-notice inline-notice--success">{{ notice }}</p>
         }
       </section>
 
-      <!-- [B] Safe Shelter Evacuation Route Summary -->
-      <section class="panel-card" data-testid="route-summary-card">
-        <div class="card-header">
+      <!-- [B] Safe Shelter Evacuation Route Summary Card -->
+      <section id="route-summary-card" class="panel-card">
+        <div class="panel-header">
           <div>
-            <span class="card-kicker">Step 2 · Routes API Bypass</span>
-            <h2>Evacuation Route</h2>
+            <span class="panel-eyebrow">STEP 2 · ROUTES API BYPASS</span>
+            <h2 class="panel-title">Evacuation Route Summary</h2>
           </div>
-          <label class="switch-label">
+          <label class="switch-label" for="avoid-flood-toggle">
             <input
+              id="avoid-flood-toggle"
               type="checkbox"
-              data-testid="avoid-flood-toggle"
               [checked]="avoidFlood()"
               (change)="toggleAvoidFlood()"
             />
@@ -210,155 +197,160 @@
           </label>
         </div>
 
-        @if (routeError(); as rErr) {
-          <div class="alert-banner alert-warn">{{ rErr }}</div>
-        }
-
-        @if (activeRoute(); as route) {
+        @if (routeLoading()) {
+          <p class="inline-notice">Computing flood-aware evacuation route...</p>
+        } @else if (routeError(); as err) {
+          <p class="inline-notice inline-notice--warn">{{ err }}</p>
+        } @else if (activeRoute(); as route) {
           <div class="route-metrics">
-            <div class="metric-box">
-              <span class="metric-label">ETA</span>
-              <span class="metric-value">{{ route.durationText }}</span>
+            <div class="route-metric">
+              <span class="telemetry-label">Est. Drive ETA</span>
+              <span class="metric-big">{{ route.durationText }}</span>
             </div>
-            <div class="metric-box">
-              <span class="metric-label">Distance</span>
-              <span class="metric-value">{{ route.distanceText }}</span>
+            <div class="route-metric">
+              <span class="telemetry-label">Distance</span>
+              <span class="metric-big">{{ route.distanceText }}</span>
             </div>
           </div>
 
           <div class="route-endpoints">
             <div><strong>From:</strong> {{ route.originLabel }}</div>
-            <div><strong>To Shelter:</strong> {{ route.destination.name }}</div>
+            <div><strong>To:</strong> {{ route.shelter.name }}</div>
           </div>
 
-          @if (route.avoidsFloodZones && route.bypassedZoneNames.length > 0) {
-            <div class="bypass-badge badge-safe">
-              ✓ Detour Verified — Bypassed {{ route.bypassedZoneNames.join(', ') }}
-            </div>
-          } @else if (route.avoidsFloodZones) {
-            <div class="bypass-badge badge-safe">
-              ✓ Clear Path — Zero Active Flood Polygon Intersections
+          @if (!route.intersectsFloodZone) {
+            <div class="bypass-badge bypass-badge--safe">
+              ✓ {{ route.bypassedFloodZones ? 'Flood-Zone Bypass Verified (Perimeter Detour)' : 'Clear Corridor — No Flood Zones Crossed' }}
             </div>
           } @else {
-            <div class="bypass-badge badge-warn">
-              ⚠ Advisory: Route Crosses Active Flood-Hazard Zone
+            <div class="bypass-badge bypass-badge--warn">
+              ⚠ Route crosses: {{ route.intersectingZoneNames.join(', ') }}
             </div>
           }
-
-          @if (route.steps.length > 0) {
-            <button
-              type="button"
-              class="text-link-btn"
-              (click)="showRouteSteps.set(!showRouteSteps())"
-            >
-              {{ showRouteSteps() ? 'Hide' : 'Show' }} Turn-by-Turn Steps ({{ route.steps.length }})
-            </button>
-            @if (showRouteSteps()) {
-              <ol class="route-steps-list">
-                @for (step of route.steps; track $index) {
-                  <li>
-                    <span>{{ step.instruction }}</span>
-                    @if (step.distanceText) {
-                      <span class="step-dist">{{ step.distanceText }}</span>
-                    }
-                  </li>
-                }
-              </ol>
-            }
-          }
         } @else {
-          <div class="empty-hint">
-            Select a shelter below or click <strong>Find Safe Shelter</strong> to compute
-            a flood-zone-bypass evacuation route.
-          </div>
+          <p class="empty-hint">
+            Select an emergency shelter below or click <strong>Find Safe Shelter</strong> to compute a route.
+          </p>
         }
       </section>
 
-      <!-- [C] Live Nearby Emergency Shelters List -->
-      <section class="panel-card shelter-card" data-testid="shelter-list">
-        <div class="card-header">
+      <!-- [C] Live Nearby Emergency Shelters List Card -->
+      <section class="panel-card panel-card--shelters">
+        <div class="panel-header">
           <div>
-            <span class="card-kicker">Step 3 · Places API (New)</span>
-            <h2>Nearby Emergency Shelters</h2>
+            <span class="panel-eyebrow">STEP 3 · PLACES API (NEW)</span>
+            <h2 class="panel-title">Nearby Emergency Shelters</h2>
           </div>
-          <span class="count-pill">{{ shelters().length }}</span>
         </div>
 
         <form
           class="shelter-search-form"
-          (ngSubmit)="searchShelters(shelterSearchQuery(), false)"
+          (ngSubmit)="findSafeShelters(false)"
         >
           <input
+            id="shelter-search-input"
             type="text"
-            data-testid="shelter-search-input"
+            class="field-control"
             placeholder="Search hospitals or shelters in Miami..."
-            [ngModel]="shelterSearchQuery()"
-            (ngModelChange)="shelterSearchQuery.set($event)"
-            name="shelterSearchQuery"
+            [ngModel]="shelterQuery()"
+            (ngModelChange)="shelterQuery.set($event)"
+            name="shelterQuery"
           />
           <button
             type="submit"
-            class="search-btn"
-            [disabled]="!mapsLoader.isLoaded() || isSearchingShelters()"
+            class="secondary-btn"
+            [disabled]="!mapsReady() || sheltersLoading()"
           >
-            {{ isSearchingShelters() ? '...' : 'Search' }}
+            Search
           </button>
         </form>
 
-        @if (shelterError(); as sErr) {
-          <div class="alert-banner alert-warn">{{ sErr }}</div>
+        @if (shelterError(); as err) {
+          <p class="inline-notice inline-notice--warn">{{ err }}</p>
         }
 
-        <div class="shelter-items">
+        <ul id="shelter-list" class="shelter-list">
           @for (shelter of shelters(); track shelter.id) {
-            <article
+            <li
               class="shelter-item"
-              [class.selected]="selectedShelterId() === shelter.id"
+              [class.shelter-item--selected]="selectedShelterId() === shelter.id"
             >
-              <div class="shelter-meta">
-                <h3>{{ shelter.name }}</h3>
-                <p class="shelter-addr">{{ shelter.address }}</p>
-                <div class="shelter-badges">
-                  @if (shelter.rating !== undefined) {
-                    <span class="mini-badge">★ {{ shelter.rating.toFixed(1) }}</span>
+              <div class="shelter-item-main">
+                <div class="shelter-name-row">
+                  <span
+                    class="shelter-type-pill"
+                    [class.shelter-type-pill--hospital]="shelter.category === 'hospital'"
+                  >
+                    {{ shelter.category === 'hospital' ? 'Hospital' : 'Community' }}
+                  </span>
+                  <span class="shelter-name">{{ shelter.name }}</span>
+                </div>
+                <p class="shelter-address">{{ shelter.address }}</p>
+                <div class="shelter-meta">
+                  @if (shelter.rating !== null) {
+                    <span>★ {{ shelter.rating | number: '1.1-1' }} ({{ shelter.userRatingCount ?? 0 }})</span>
                   }
-                  @if (shelter.distanceMeters !== undefined) {
-                    <span class="mini-badge">{{ formatDistanceKm(shelter.distanceMeters) }}</span>
-                  }
-                  @if (shelter.businessStatus === 'OPERATIONAL') {
-                    <span class="mini-badge mini-safe">Open</span>
+                  @if (shelter.businessStatus) {
+                    <span>{{ shelter.businessStatus.replace('_', ' ') }}</span>
                   }
                 </div>
               </div>
               <button
                 type="button"
                 class="route-here-btn"
-                data-testid="route-here-btn"
-                [disabled]="isComputingRoute()"
                 (click)="routeToShelter(shelter)"
               >
                 Route Here
               </button>
-            </article>
+            </li>
           } @empty {
-            @if (!isSearchingShelters() && mapsLoader.isLoaded()) {
-              <div class="empty-hint">No shelters loaded yet. Click Search to query Miami facilities.</div>
+            @if (!sheltersLoading() && mapsReady()) {
+              <li class="empty-hint">No shelters loaded yet. Click Find Safe Shelter.</li>
             }
           }
-        </div>
+        </ul>
       </section>
     </aside>
 
     <!-- Right Interactive Map Canvas -->
-    <main class="map-stage" data-testid="map-container">
-      @if (mapsLoader.isLoaded()) {
+    <main id="map-container" class="map-pane">
+      @if (!hasApiKey()) {
+        <div class="setup-overlay">
+          <div class="setup-card">
+            <h2>Google Maps API Key Required</h2>
+            <p>
+              Set <code>GOOGLE_MAPS_API_KEY</code> in your <code>.env</code> file to activate the interactive Miami flood heatmap, geocoding, elevation, live weather, Places (New), and Routes APIs.
+            </p>
+            <ol>
+              <li>Copy <code>.env.example</code> to <code>.env</code>.</li>
+              <li>
+                Mint a free zero-billing
+                <a
+                  href="https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >Maps Demo Key</a>
+                or use a Google Cloud API key.
+              </li>
+              <li>Restart <code>node serve-dist.mjs</code> and reload this page.</li>
+            </ol>
+          </div>
+        </div>
+      } @else if (loadError(); as err) {
+        <div class="setup-overlay">
+          <div class="setup-card">
+            <h2>Maps Initialization Error</h2>
+            <p>{{ err }}</p>
+          </div>
+        </div>
+      } @else if (mapsReady()) {
         <google-map
-          #googleMapRef
-          height="100%"
+          #mapInstance
           width="100%"
-          [center]="miamiCenter"
-          [zoom]="initialZoom"
-          [options]="mapOptions"
+          height="100%"
+          [center]="mapCenter()"
+          [zoom]="mapZoom()"
+          [options]="mapOptions()"
           (mapInitialized)="onMapInitialized($event)"
           (mapClick)="onMapClick($event)"
         >
@@ -366,138 +358,121 @@
           @if (showPolygons()) {
             @for (zone of floodZones; track zone.id) {
               <map-polygon
-                [paths]="zone.paths"
+                [paths]="zone.path"
                 [options]="getPolygonOptions(zone)"
-                (polygonClick)="openFloodZoneInfo(zone, $event)"
               />
             }
           }
 
-          <!-- Flood-Bypass Evacuation Route Polyline -->
+          <!-- Evacuation Route Polyline (Halo + Stroke) -->
           @if (activeRoute(); as route) {
-            @if (route.path.length > 1) {
-              <map-polyline
-                [path]="route.path"
-                [options]="routePolylineOptions()"
+            @if (route.path.length > 0) {
+              <map-polyline [path]="route.path" [options]="routeHaloOptions" />
+              <map-polyline [path]="route.path" [options]="routeStrokeOptions()" />
+            }
+            @if (route.viaWaypointUsed && bypassWaypointPin()) {
+              <map-advanced-marker
+                [position]="route.viaWaypointUsed"
+                title="Safe Perimeter Bypass Waypoint"
+                [content]="bypassWaypointPin()"
               />
             }
           }
 
-          <!-- Clicked Draft Incident Pin (AdvancedMarkerElement) -->
-          @if (incidentDraft(); as draft) {
+          <!-- Active Incident Origin Advanced Marker -->
+          @if (activeIncidentPin()) {
             <map-advanced-marker
-              [position]="draft.location"
-              title="Selected Incident Location"
-              [content]="getDraftPin()"
-              [zIndex]="50"
+              #draftMarker="mapAdvancedMarker"
+              [position]="{ lat: incidentDraft().lat, lng: incidentDraft().lng }"
+              title="Selected Incident Origin"
+              [content]="activeIncidentPin()"
+              [zIndex]="100"
+              (mapClick)="openActiveDraftInfo(draftMarker)"
             />
           }
 
-          <!-- User-Submitted Incident Markers (AdvancedMarkerElement) -->
-          @for (inc of userSubmittedIncidents(); track inc.id) {
+          <!-- User-Logged Incident Advanced Markers -->
+          @for (item of loggedIncidentMarkers(); track item.point.id) {
             <map-advanced-marker
-              #incMarker="mapAdvancedMarker"
-              [position]="{ lat: inc.lat, lng: inc.lng }"
-              [title]="inc.type"
-              [content]="getIncidentPin(inc)"
-              [zIndex]="35"
-              (mapClick)="openIncidentInfo(inc, incMarker)"
+              #incidentMarker="mapAdvancedMarker"
+              [position]="{ lat: item.point.lat, lng: item.point.lng }"
+              [title]="item.point.type"
+              [content]="item.pin"
+              [zIndex]="85"
+              (mapClick)="openIncidentInfo(item.point, incidentMarker)"
             />
           }
 
-          <!-- Nearby Emergency Shelter Markers (AdvancedMarkerElement + PinElement) -->
-          @for (shelter of shelters(); track shelter.id) {
+          <!-- Emergency Shelter Advanced Markers -->
+          @for (item of shelterMarkers(); track item.shelter.id) {
             <map-advanced-marker
               #shelterMarker="mapAdvancedMarker"
-              [position]="shelter.location"
-              [title]="shelter.name"
-              [content]="getShelterPin(shelter)"
-              [zIndex]="30"
-              (mapClick)="openShelterInfo(shelter, shelterMarker)"
+              [position]="item.shelter.location"
+              [title]="item.shelter.name"
+              [content]="item.pin"
+              [zIndex]="90"
+              (mapClick)="openShelterInfo(item.shelter, shelterMarker)"
             />
           }
 
-          <!-- Shared InfoWindow -->
-          <map-info-window #infoWindowRef="mapInfoWindow" [position]="infoPosition()">
-            @if (infoState(); as info) {
-              <div class="info-window-card">
-                <div class="iw-badge" [attr.data-tone]="info.badgeTone">
-                  {{ info.badgeText }}
-                </div>
-                <h3>{{ info.title }}</h3>
-                <p class="iw-sub">{{ info.subtitle }}</p>
-                @for (line of info.details; track $index) {
-                  <p class="iw-detail">{{ line }}</p>
+          <!-- Shared Interactive InfoWindow -->
+          <map-info-window #infoWindow="mapInfoWindow">
+            @if (infoWindowData(); as info) {
+              <div class="info-window-content">
+                @if (info.badge) {
+                  <span class="info-badge">{{ info.badge }}</span>
                 }
-                @if (info.shelter; as sh) {
-                  <button
-                    type="button"
-                    class="iw-route-btn"
-                    (click)="routeToShelter(sh)"
-                  >
-                    Route Evacuation Here
-                  </button>
+                <h3 class="info-title">{{ info.title }}</h3>
+                <p class="info-subtitle">{{ info.subtitle }}</p>
+                @for (line of info.detailLines; track $index) {
+                  <p class="info-line">{{ line }}</p>
                 }
               </div>
             }
           </map-info-window>
         </google-map>
+
+        <!-- Headless / non-WebGL2 2D Canvas Heatmap Fallback Overlay -->
+        <canvas
+          #fallbackCanvas
+          class="heatmap-fallback-canvas"
+          [class.heatmap-fallback-canvas--hidden]="!webglFallbackActive() || !showHeatmap()"
+          aria-hidden="true"
+        ></canvas>
       } @else {
-        <div class="map-setup-state">
+        <div class="setup-overlay">
           <div class="setup-card">
-            <div class="setup-icon">🗺️</div>
-            @if (mapsLoader.isLoading()) {
-              <h2>Loading Miami Hazard Map...</h2>
-              <p>Initializing Google Maps JavaScript API, Places, Routes, and deck.gl layers.</p>
-            } @else {
-              <h2>Google Maps API Key Required</h2>
-              <p>
-                {{ mapsLoader.loadError() || 'Set GOOGLE_MAPS_API_KEY in your .env file to activate the live Miami hazard heatmap, reverse geocoding, weather telemetry, and evacuation router.' }}
-              </p>
-              <ol class="setup-steps">
-                <li>Copy <code>.env.example</code> to <code>.env</code></li>
-                <li>
-                  Paste a free Maps Demo Key from
-                  <code>mapsplatform.google.com/maps-demo-key</code>
-                </li>
-                <li>Restart <code>serve-dist.mjs</code> and reload this page</li>
-              </ol>
-            }
+            <p>Loading Google Maps Platform libraries...</p>
           </div>
         </div>
       }
 
-      <!-- Bottom-Left Map Legend & Civic Planning Disclaimer -->
-      <div class="map-legend-overlay">
+      <!-- Compact Bottom-Left Map Legend & Civic Disclaimer -->
+      <div class="map-legend">
         <div class="legend-title">
-          Hazard &amp; Shelter Legend
-          @if (heatmapMode() === 'fallback') {
-            <span class="mode-tag">2D Thermal Fallback</span>
-          } @else {
-            <span class="mode-tag">deck.gl WebGL2</span>
+          Hazard &amp; Evacuation Legend
+          @if (webglFallbackActive()) {
+            <span class="fallback-tag">2D Fallback</span>
           }
         </div>
-        <div class="legend-rows">
-          <div class="legend-item">
-            <span class="swatch swatch-heat"></span>
-            <span>Incident Density Heatmap</span>
-          </div>
-          <div class="legend-item">
-            <span class="swatch swatch-flood"></span>
-            <span>Active Flood-Hazard Zone</span>
-          </div>
-          <div class="legend-item">
-            <span class="swatch swatch-shelter">H</span>
-            <span>Hospital / Safe Shelter</span>
-          </div>
-          <div class="legend-item">
-            <span class="swatch swatch-route"></span>
-            <span>Flood-Bypass Evacuation Route</span>
-          </div>
+        <div class="legend-row">
+          <span class="legend-ramp"></span>
+          <span>Incident Density (deck.gl HeatmapLayer)</span>
         </div>
-        <p class="civic-disclaimer">
-          Civic planning aid only — always follow local Miami-Dade emergency
-          management &amp; 911 directives during active storms.
+        <div class="legend-row">
+          <span class="legend-box legend-box--critical"></span>
+          <span>Critical Surge / Flood Zone</span>
+        </div>
+        <div class="legend-row">
+          <span class="legend-box legend-box--elevated"></span>
+          <span>Elevated Tidal Pooling Zone</span>
+        </div>
+        <div class="legend-row">
+          <span class="legend-line"></span>
+          <span>Safe Evacuation Route</span>
+        </div>
+        <p class="legend-disclaimer">
+          Civic situational awareness prototype (simulated telemetry + live GMP APIs). In an emergency, call 911 and follow Miami-Dade Emergency Management directives.
         </p>
       </div>
     </main>

@@ -46,9 +46,9 @@ Jump directly to the verified source files for your target stack:
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 - **Transport:** Client JS SDK | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1040x836) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)
 - **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`
-- **Map & Markers:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/lib/maps.ts`](./sveltekit/src/lib/maps.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
-- **App Entry & Config:** [`src/hooks.server.ts`](./sveltekit/src/hooks.server.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`svelte.config.js`](./sveltekit/svelte.config.js), [`vite.config.ts`](./sveltekit/vite.config.ts)
+- **Map & Markers:** [`src/lib/maps-service.ts`](./sveltekit/src/lib/maps-service.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/maps-service.ts`](./sveltekit/src/lib/maps-service.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
+- **App Entry & Config:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`vite.config.ts`](./sveltekit/vite.config.ts)
 
 ### [`vue-vite`](./vue-vite/) — Vue 3 + Vite + TypeScript (@googlemaps/js-api-loader + Custom Elements)
 - **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1040x836) | **Docs:** [`AGENTS.md`](./vue-vite/AGENTS.md) · [`README.md`](./vue-vite/README.md)

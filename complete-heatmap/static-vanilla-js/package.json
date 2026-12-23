@@ -10,7 +10,7 @@
     "build": "node --check app.js && node --check server.mjs && node -e \"import('fs').then(fs=>{const required=['index.html','app.js','styles.css','server.mjs','.env.example','.gitignore','README.md','AGENTS.md'];for(const f of required){if(!fs.existsSync(f))throw new Error('Missing required file: '+f);}console.log('Verified static assets and syntax checks passed.');})\""
   },
   "dependencies": {
-    "@googlemaps/js-api-loader": "^2.0.1",
-    "deck.gl": "^9.1.4"
+    "@googlemaps/js-api-loader": "^2.1.3",
+    "deck.gl": "^9.4.3"
   }
 }

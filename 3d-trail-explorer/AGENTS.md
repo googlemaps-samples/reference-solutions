@@ -43,13 +43,13 @@ Jump directly to the verified source files for your target stack:
 - **App Entry & Config:** [`next.config.ts`](./nextjs/next.config.ts), [`src/app/page.tsx`](./nextjs/src/app/page.tsx)
 
 ### [`sveltekit`](./sveltekit/) — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
-- **Transport:** Full-Stack Server BFF | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1080x829) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)
-- **Detected JS Libraries:** `core`, `elevation`, `maps`, `maps3d`, `marker`, `places`
+- **Transport:** Full-Stack Server BFF | **Env:** `PUBLIC_GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1080x845) | **Docs:** [`AGENTS.md`](./sveltekit/AGENTS.md) · [`README.md`](./sveltekit/README.md)
+- **Detected JS Libraries:** `elevation`, `maps3d`, `marker`, `places`
 - **Actual `/api/*` Proxy Routes:** `/api/elevation/profile`, `/api/places/autocomplete`, `/api/places/search`
-- **Map & Markers:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
+- **Map & Markers:** [`src/lib/components/Map3DViewer.svelte`](./sveltekit/src/lib/components/Map3DViewer.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/mapsClient.ts`](./sveltekit/src/lib/mapsClient.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte)
 - **Backend API Proxy:** [`src/routes/api/elevation/profile/+server.ts`](./sveltekit/src/routes/api/elevation/profile/+server.ts), [`src/routes/api/places/autocomplete/+server.ts`](./sveltekit/src/routes/api/places/autocomplete/+server.ts), [`src/routes/api/places/search/+server.ts`](./sveltekit/src/routes/api/places/search/+server.ts)
-- **App Entry & Config:** [`src/hooks.server.ts`](./sveltekit/src/hooks.server.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`svelte.config.js`](./sveltekit/svelte.config.js), [`vite.config.ts`](./sveltekit/vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./sveltekit/src/hooks.server.ts), [`src/routes/+page.svelte`](./sveltekit/src/routes/+page.svelte), [`vite.config.ts`](./sveltekit/vite.config.ts)
 
 ### [`vue-vite`](./vue-vite/) — Vue 3 + Vite + TypeScript (@googlemaps/js-api-loader + Custom Elements)
 - **Transport:** Client JS SDK | **Env:** `VITE_GOOGLE_MAPS_API_KEY` (`.env.local`) | **Verified:** PASS (1440x900) | **Docs:** [`AGENTS.md`](./vue-vite/AGENTS.md) · [`README.md`](./vue-vite/README.md)
@@ -59,10 +59,10 @@ Jump directly to the verified source files for your target stack:
 - **App Entry & Config:** [`index.html`](./vue-vite/index.html), [`src/App.vue`](./vue-vite/src/App.vue), [`vite.config.ts`](./vue-vite/vite.config.ts)
 
 ### [`angular`](./angular/) — Angular Standalone Components + TypeScript (@angular/google-maps)
-- **Transport:** Client JS SDK | **Env:** `GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1440x900) | **Docs:** [`AGENTS.md`](./angular/AGENTS.md) · [`README.md`](./angular/README.md)
+- **Transport:** Client JS SDK | **Env:** `GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1080x828) | **Docs:** [`AGENTS.md`](./angular/AGENTS.md) · [`README.md`](./angular/README.md)
 - **Detected JS Libraries:** `elevation`, `maps`, `maps3d`, `marker`, `places`
-- **Map & Markers:** [`src/app/components/trail-map-2d/trail-map-2d.component.ts`](./angular/src/app/components/trail-map-2d/trail-map-2d.component.ts), [`src/app/components/trail-map-3d/trail-map-3d.component.ts`](./angular/src/app/components/trail-map-3d/trail-map-3d.component.ts)
-- **Places, Routes & Geo Services:** [`src/app/app.component.ts`](./angular/src/app/app.component.ts), [`src/app/services/trail-geospatial.service.ts`](./angular/src/app/services/trail-geospatial.service.ts)
+- **Map & Markers:** [`src/app/app.component.html`](./angular/src/app/app.component.html), [`src/app/app.component.ts`](./angular/src/app/app.component.ts)
+- **Places, Routes & Geo Services:** [`src/app/app.component.ts`](./angular/src/app/app.component.ts), [`src/app/services/maps-loader.service.ts`](./angular/src/app/services/maps-loader.service.ts)
 - **App Entry & Config:** [`serve-dist.mjs`](./angular/serve-dist.mjs), [`src/app/app.component.ts`](./angular/src/app/app.component.ts)
 
 ### [`python-fastapi`](./python-fastapi/) — Python FastAPI Backend + Interactive Web Frontend

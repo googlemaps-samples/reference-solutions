@@ -1,32 +1,50 @@
-# Agent Guidelines — Environmental Dashboard (`angular`)
+# AGENTS.md — Angular Environmental Dashboard Engineering Guidelines
 
-This standalone repository implements the **Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard** using **Angular Standalone Components**, **TypeScript**, **`@angular/google-maps`**, and **`@googlemaps/js-api-loader` (`setOptions` + `importLibrary`)**.
+## Modern Google Maps Platform APIs Used
 
-## Modern Google Maps Platform APIs in Use
+This repository uses **zero-deprecation** Google Maps Platform APIs and Angular 22 standalone primitives:
 
-- **Maps JavaScript API (v2 Loader)**: `@googlemaps/js-api-loader` functional `setOptions()` and `importLibrary('maps' | 'marker' | 'places' | 'geocoding')`
-- **Angular Map Wrapper**: `@angular/google-maps` (`GoogleMap`, `MapAdvancedMarker`, `MapRectangle`) with `mapId: 'DEMO_MAP_ID'` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`
-- **Markers & Pins**: `AdvancedMarkerElement` (`<map-advanced-marker>`) and `PinElement` (`glyphText`, `glyphColor`, `background`, `borderColor`)
-- **Places API (New)**: `PlaceAutocompleteElement` (`<gmp-place-autocomplete>`) listening to `gmp-select` + `event.placePrediction.toPlace().fetchFields(...)`, plus server-side `places:searchText` with `X-Goog-FieldMask`
-- **Geocoding**: `google.maps.Geocoder` (`importLibrary('geocoding')`) for map-click reverse geocoding
-- **Air Quality Tile Overlay**: Native `google.maps.ImageMapType` proxied via `/api/air-quality/tiles` (no WebGL dependency)
-- **Environmental Web Services (via `serve-dist.mjs` BFF)**:
-  - Weather API: `currentConditions:lookup`, `forecast/days:lookup`
-  - Air Quality API: `currentConditions:lookup`, `mapTypes/US_AQI/heatmapTiles`
-  - Pollen API: `forecast:lookup`
-  - Solar API: `buildingInsights:findClosest`
+- **Maps JavaScript API (`@googlemaps/js-api-loader` v2 + `@angular/google-maps`)**:
+  - `setOptions(...)` and `importLibrary('core' | 'maps' | 'marker' | 'places' | 'geocoding')`
+  - `<google-map>` with `mapId="DEMO_MAP_ID"` and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`
+  - `<map-advanced-marker>` wrapping `AdvancedMarkerElement` + `PinElement` (`glyphText`, never deprecated `.element` or `.glyph`)
+  - `<map-rectangle>` for Solar building bounding-box highlights
+  - `google.maps.ImageMapType` on `map.overlayMapTypes` for WebGL-free `US_AQI` raster heatmap tiles
+  - `google.maps.Geocoder` for map-click reverse geocoding
+- **Places API (New)**:
+  - `<gmp-place-autocomplete>` (`PlaceAutocompleteElement`) listening to `gmp-select` and calling `event.placePrediction.toPlace().fetchFields(...)`
+  - `Place.searchByText` (and server-side `places:searchText` proxy with `X-Goog-FieldMask`)
+- **Environmental Web Services (proxied via `serve-dist.mjs`)**:
+  - **Weather API**: `currentConditions:lookup` and `forecast/days:lookup`
+  - **Air Quality API**: `currentConditions:lookup` and `mapTypes/US_AQI/heatmapTiles/{z}/{x}/{y}`
+  - **Pollen API**: `forecast:lookup`
+  - **Solar API**: `buildingInsights:findClosest`
 
-## Strict Zero-Deprecation Rules for Future Coding Agents
+## Key Implementation Files
 
-1. **NEVER** replace `MapAdvancedMarker` / `AdvancedMarkerElement` with deprecated `google.maps.Marker` or `<map-marker>`.
-2. **NEVER** use deprecated `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or the retired `gmp-placeselect` event. Always use `PlaceAutocompleteElement` with `gmp-select`, `AutocompleteSuggestion`, or `Place.searchByText`.
-3. **NEVER** use deprecated `PinElement.element` or `PinElement.glyph`; pass `PinElement` directly to `content` and use `glyphText` / `glyphSrc`.
-4. **NEVER** use deprecated `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService`; always use `Route.computeRoutes` or Routes API v2.
-5. **NEVER** use deprecated `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-6. **NEVER** use `@googlemaps/js-api-loader` v1 `new Loader(...).load()`; always use v2 `setOptions()` + `importLibrary()`.
-7. **NEVER** install `@googlemaps/extended-component-library` (`<gmpx-*>`) or legacy third-party map wrappers.
-8. **NEVER** hardcode `GOOGLE_MAPS_API_KEY` in source files, `environment.ts`, or `.env.example`. Always inject it at runtime via `/env-config.js` and `serve-dist.mjs` (bound strictly to `127.0.0.1`).
-9. **ALWAYS** preserve `CUSTOM_ELEMENTS_SCHEMA` on components mounting `<gmp-*>` Web Components and keep `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']` on `MapOptions`.
+- [package.json](package.json) — Angular 22 (`^22.3.x`), `@angular/google-maps`, `@googlemaps/js-api-loader` v2, TypeScript `~6.0.x`
+- [serve-dist.mjs](serve-dist.mjs) — `127.0.0.1`-bound server providing `/env-config.js`, security headers, and `/api/*` BFF proxies
+- [src/index.html](src/index.html) — Loads `/env-config.js` at runtime without hardcoding credentials
+- [src/app/models/environmental.models.ts](src/app/models/environmental.models.ts) — Typed interfaces for all environmental API responses
+- [src/app/services/google-maps-loader.service.ts](src/app/services/google-maps-loader.service.ts) — Dynamic `importLibrary` loader, `Place.searchByText`, `Geocoder`, `PinElement`, and `ImageMapType`
+- [src/app/services/environmental-api.service.ts](src/app/services/environmental-api.service.ts) — Abortable client for `/api/*` endpoints
+- [src/app/app.component.ts](src/app/app.component.ts) — Main dashboard component with `CUSTOM_ELEMENTS_SCHEMA`
+- [src/app/app.component.html](src/app/app.component.html) — Viewport-locked split layout and environmental telemetry cards
+- [src/app/app.component.css](src/app/app.component.css) — Desktop `100vh` split-screen shell and responsive mobile layout
+
+## Strict Rules for Future Agents
+
+NEVER introduce any of the following deprecated, disabled, or insecure patterns:
+
+1. NEVER use `google.maps.Marker` or `<map-marker>` — always use `AdvancedMarkerElement` / `<map-advanced-marker>` with a valid `mapId`.
+2. NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or retired `gmp-placeselect` — always use `PlaceAutocompleteElement` (`gmp-select`), `Place.searchByText`, or `Place.searchNearby`.
+3. NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` — always use `Route.computeRoutes` or Routes API v2.
+4. NEVER use `google.maps.visualization.HeatmapLayer`, `<map-heatmap-layer>`, or `google.maps.drawing`.
+5. NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()` — always use v2 `setOptions()` + `importLibrary()`.
+6. NEVER use `PinElement.element` or `PinElement.glyph` — pass `PinElement` directly and use `glyphText` / `glyphSrc`.
+7. NEVER hardcode `GOOGLE_MAPS_API_KEY` in source files, `environment.ts`, or `.env.example`.
+8. NEVER call `places.googleapis.com` or `routes.googleapis.com` directly via browser `fetch()`.
+9. NEVER remove `gmp_git_agentsamples_v1.0.0` usage attribution.
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -38,15 +56,15 @@ This standalone repository implements the **Hyperlocal Weather, Air Quality, Pol
 - **Transport Mode:** Client + Local Server Proxy (`serve-dist.mjs`)
 - **API Key Tier:** Billed Google Cloud key required (Air Quality API, Pollen API, Solar API)
 - **Environment Variable:** `GOOGLE_MAPS_API_KEY` in `.env`
-- **Detected JS Libraries:** `geocoding`, `maps`, `marker`, `places`
+- **Detected JS Libraries:** `core`, `geocoding`, `maps`, `marker`, `places`
 - **Geo Libraries:** None
 - **Server `/api/*` Proxy Routes:** `/api/air-quality/current`, `/api/air-quality/tiles`, `/api/air-quality/tiles`, `/api/places/search-text`, `/api/pollen/forecast`, `/api/solar/building-insights`, `/api/weather/current`, `/api/weather/forecast`
 - **Run Note:** Run `npm run build && node serve-dist.mjs --host 127.0.0.1 --port 4176` (`serve-dist.mjs` injects `/env-config.js` from `.env`; plain `ng serve` uses an empty stub).
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/app/components/environmental-map/environmental-map.component.ts`](./src/app/components/environmental-map/environmental-map.component.ts)
-- **Places, Routes & Geo Services:** [`src/app/components/environmental-map/environmental-map.component.ts`](./src/app/components/environmental-map/environmental-map.component.ts), [`src/app/components/header-bar/header-bar.component.ts`](./src/app/components/header-bar/header-bar.component.ts), [`src/app/services/environmental-api.service.ts`](./src/app/services/environmental-api.service.ts), [`src/app/services/maps-loader.service.ts`](./src/app/services/maps-loader.service.ts)
+- **Map & Markers:** [`src/app/app.component.html`](./src/app/app.component.html), [`src/app/app.component.ts`](./src/app/app.component.ts), [`src/app/services/google-maps-loader.service.ts`](./src/app/services/google-maps-loader.service.ts)
+- **Places, Routes & Geo Services:** [`src/app/services/environmental-api.service.ts`](./src/app/services/environmental-api.service.ts), [`src/app/services/google-maps-loader.service.ts`](./src/app/services/google-maps-loader.service.ts)
 - **Backend API Proxy:** [`serve-dist.mjs`](./serve-dist.mjs)
 - **App Entry & Config:** [`src/app/app.component.ts`](./src/app/app.component.ts)
 

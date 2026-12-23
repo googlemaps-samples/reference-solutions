@@ -1,46 +1,47 @@
-# AGENTS.md — Google Maps Platform Modern API Mandate (SvelteKit)
+# Coding Agent Instructions — Lake Tahoe 3D Trail Explorer (SvelteKit)
 
-This repository implements **Lake Tahoe 3D Trail Explorer** using **SvelteKit + TypeScript** and strictly modern Google Maps Platform APIs.
+## Modern Google Maps Platform APIs Used
 
-## Active Google Maps Platform APIs & Classes Used
+This repository strictly uses current, non-deprecated Google Maps Platform APIs and Web Components:
 
-- **Bootstrap & Loader:** `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary` inside Svelte `onMount`).
-- **Usage Attribution:** `gmp_git_agentsamples_v1.0.0` configured via `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']` and `internal-usage-attribution-ids="gmp_git_agentsamples_v1.0.0"` on `<gmp-map-3d>`.
-- **3D Maps (`maps3d` library):**
-  - `Map3DElement` (`<gmp-map-3d>`) with `flyCameraTo()`, `HYBRID` / `SATELLITE` mode, and `gmp-headingchange` / `gmp-tiltchange` / `gmp-rangechange` events.
-  - `Polyline3DElement` with `strokeColor: 'rgb(255, 0, 0)'`, `altitudeMode: 'RELATIVE_TO_GROUND'`, `extruded: true`.
-  - `Marker3DInteractiveElement` listening to `gmp-click`.
-  - `PopoverElement` anchored to interactive 3D markers.
-- **Markers (`marker` library):**
-  - `PinElement` with `glyphText`, passed directly to `marker.append(pinElement)` (also `AdvancedMarkerElement` when rendering 2D markers).
-- **Places (`places` library & BFF REST):**
-  - `PlaceAutocompleteElement` (`<gmp-place-autocomplete>`) listening to `gmp-select` (`event.placePrediction.toPlace()` + `place.fetchFields()`).
-  - `Place.searchByText` (Places API New) and server-side BFF proxies `/api/places/search` (`places.googleapis.com/v1/places:searchText`) and `/api/places/autocomplete` (`places.googleapis.com/v1/places:autocomplete`) with `X-Goog-FieldMask`.
-- **Elevation (`elevation` library & BFF REST):**
-  - `ElevationService.getElevationAlongPath` and server-side BFF proxy `/api/elevation/profile` (`maps.googleapis.com/maps/api/elevation/json`).
-- **Routes (if routing is added):**
-  - Use `Route.computeRoutes` (`importLibrary('routes')`) or `routes.googleapis.com/directions/v2:computeRoutes` via a server BFF endpoint.
+- **Loader**: `@googlemaps/js-api-loader` v2 functional API (`setOptions()` + `importLibrary()`).
+- **Photorealistic 3D Maps (`maps3d`)**: `Map3DElement` (`<gmp-map-3d>`), `Polyline3DElement` (using `path`, `strokeColor: 'rgb(255, 0, 0)'`, `altitudeMode: 'RELATIVE_TO_GROUND'`, `extruded: true`), `Marker3DInteractiveElement`, `Marker3DElement`, `PopoverElement`, and `flyCameraTo()`.
+- **Marker Customization (`marker`)**: `PinElement` with `glyphText`, `background`, `borderColor`, `glyphColor`, and `scale`, appended directly via `marker.append(pin)`.
+- **Places API (New)**:
+  - Client: `PlaceAutocompleteElement` (`gmp-select` event -> `event.placePrediction.toPlace()` -> `place.fetchFields()`), `Place.searchByText()`, and `AutocompleteSuggestion.fetchAutocompleteSuggestions()`.
+  - Server BFF: `https://places.googleapis.com/v1/places:searchText` and `https://places.googleapis.com/v1/places:autocomplete` with `X-Goog-FieldMask` and `X-Goog-Api-Key`.
+- **Elevation API**: `ElevationService.getElevationAlongPath()`, `ElevationService.getElevationForLocations()`, and server BFF proxy to `https://maps.googleapis.com/maps/api/elevation/json`.
+- **Usage Attribution**: `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']` (and `internal-usage-attribution-ids="gmp_git_agentsamples_v1.0.0"`).
 
-## Non-Negotiable Rules for Future Agents
+## Strict Zero-Deprecation Rules
 
-1. **NEVER introduce deprecated or disabled Google Maps Platform APIs:**
-   - NEVER use `google.maps.Marker` (use `AdvancedMarkerElement` or `Marker3DInteractiveElement`).
-   - NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, or `AutocompleteService` (use `PlaceAutocompleteElement`, `AutocompleteSuggestion`, `Place.searchByText`, or Places API New REST via BFF).
-   - NEVER listen to retired `gmp-placeselect` (always use `gmp-select`).
-   - NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` (use `Route.computeRoutes` / Routes API v2).
-   - NEVER use `google.maps.visualization.HeatmapLayer` or `google.maps.drawing`.
-   - NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()`.
-   - NEVER use `PinElement.element` or `PinElement.glyph` (use `glyphText` / `glyphSrc` and pass `PinElement` directly).
-2. **NEVER install banned wrapper packages:**
-   - NEVER install `svelte-google-maps`, `@beyonk/svelte-google-maps`, `svelte-map-google`, `@googlemaps/extended-component-library`, or React wrappers.
-3. **NEVER hardcode API keys or expose server keys:**
-   - Read `PUBLIC_GOOGLE_MAPS_API_KEY` via `$env/dynamic/public`.
-4. **NEVER touch `window` or `document` during SSR:**
-   - Guard all Maps JS API loading inside Svelte's `onMount` lifecycle.
-5. **NEVER call Google REST APIs directly from browser `fetch()`:**
-   - Route REST calls through `/api/...` SvelteKit server routes (`+server.ts`).
-6. **NEVER bind servers to `0.0.0.0`:**
-   - Always bind to `127.0.0.1`.
+Future coding agents modifying this codebase **MUST NEVER** introduce legacy or deprecated Google Maps Platform APIs or third-party wrappers:
+
+- NEVER use `google.maps.Marker` — use `Marker3DInteractiveElement` / `Marker3DElement` (3D) or `AdvancedMarkerElement` (2D).
+- NEVER use `PinElement.element` or `PinElement.glyph` — append `PinElement` directly and use `glyphText` / `glyphSrc`.
+- NEVER use `Polyline3DElement.coordinates` — use `Polyline3DElement.path`.
+- NEVER use `google.maps.places.Autocomplete`, `SearchBox`, `PlacesService`, `AutocompleteService`, or the retired `gmp-placeselect` event — use `PlaceAutocompleteElement` (`gmp-select`), `AutocompleteSuggestion`, and `Place`.
+- NEVER use `DirectionsService`, `DirectionsRenderer`, or `DistanceMatrixService` — use `Route.computeRoutes()` or the Routes API v2.
+- NEVER use `@googlemaps/js-api-loader` v1 `new Loader(...).load()` — use `setOptions()` and `importLibrary()`.
+- NEVER install third-party Svelte map wrappers (`svelte-google-maps`, `@beyonk/svelte-google-maps`) or `@googlemaps/extended-component-library` (`<gmpx-*>`).
+- NEVER hardcode API keys or call `places.googleapis.com` / `maps.googleapis.com/maps/api/elevation` directly from browser `fetch()` without going through SvelteKit's `/api/*` BFF endpoints or the official Maps JS SDK libraries.
+- NEVER touch `window` or `document` outside browser lifecycle hooks (`onMount` / `typeof window !== 'undefined'`).
+
+## Key Implementation Files
+
+- [`package.json`](package.json) — SvelteKit v3, Svelte v5, Vite v8, TypeScript, `#lib/*` subpath imports, and `@googlemaps/js-api-loader` v2 dependencies
+- [`vite.config.ts`](vite.config.ts) — SvelteKit v3 Vite plugin config and `127.0.0.1` host binding
+- [`src/env.ts`](src/env.ts) — SvelteKit v3 `defineEnvVars` schema for `PUBLIC_GOOGLE_MAPS_API_KEY` and optional `GOOGLE_MAPS_API_KEY`
+- [`src/hooks.server.ts`](src/hooks.server.ts) — Security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`)
+- [`src/lib/types.ts`](src/lib/types.ts) — Shared TypeScript interfaces for chapters, elevation samples, and landmarks
+- [`src/lib/trailData.ts`](src/lib/trailData.ts) — Lake Tahoe Emerald Bay / Rubicon Ridge trail path, camera presets, and metrics calculations
+- [`src/lib/mapsClient.ts`](src/lib/mapsClient.ts) — `@googlemaps/js-api-loader` v2 setup and BFF-first + JS SDK fallback helpers
+- [`src/lib/components/Map3DViewer.svelte`](src/lib/components/Map3DViewer.svelte) — `Map3DElement`, red 3D `Polyline3DElement`, `Marker3DInteractiveElement` pins, `PopoverElement`, and `flyCameraTo()`
+- [`src/lib/components/ElevationProfile.svelte`](src/lib/components/ElevationProfile.svelte) — Interactive SVG elevation chart and trail metrics strip
+- [`src/routes/+page.svelte`](src/routes/+page.svelte) — Main viewport-locked alpine explorer UI, tour controls, and landmark search
+- [`src/routes/api/places/search/+server.ts`](src/routes/api/places/search/+server.ts) — BFF proxy for Places API (New) Text Search
+- [`src/routes/api/places/autocomplete/+server.ts`](src/routes/api/places/autocomplete/+server.ts) — BFF proxy for Places API (New) Autocomplete
+- [`src/routes/api/elevation/profile/+server.ts`](src/routes/api/elevation/profile/+server.ts) — BFF proxy for Elevation API path & point queries
 
 <!-- BEGIN GMP-AGENT-REFERENCE -->
 ---
@@ -52,16 +53,16 @@ This repository implements **Lake Tahoe 3D Trail Explorer** using **SvelteKit + 
 - **Transport Mode:** Full-Stack Server BFF
 - **API Key Tier:** Billed Google Cloud key required (Elevation API (REST))
 - **Environment Variable:** `PUBLIC_GOOGLE_MAPS_API_KEY` in `.env`
-- **Detected JS Libraries:** `core`, `elevation`, `maps`, `maps3d`, `marker`, `places`
+- **Detected JS Libraries:** `elevation`, `maps3d`, `marker`, `places`
 - **Geo Libraries:** None
 - **Server `/api/*` Proxy Routes:** `/api/elevation/profile`, `/api/places/autocomplete`, `/api/places/search`
 
 ### Key Implementation Files
 
-- **Map & Markers:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
-- **Places, Routes & Geo Services:** [`src/routes/+page.svelte`](./src/routes/+page.svelte)
+- **Map & Markers:** [`src/lib/components/Map3DViewer.svelte`](./src/lib/components/Map3DViewer.svelte)
+- **Places, Routes & Geo Services:** [`src/lib/mapsClient.ts`](./src/lib/mapsClient.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte)
 - **Backend API Proxy:** [`src/routes/api/elevation/profile/+server.ts`](./src/routes/api/elevation/profile/+server.ts), [`src/routes/api/places/autocomplete/+server.ts`](./src/routes/api/places/autocomplete/+server.ts), [`src/routes/api/places/search/+server.ts`](./src/routes/api/places/search/+server.ts)
-- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`svelte.config.js`](./svelte.config.js), [`vite.config.ts`](./vite.config.ts)
+- **App Entry & Config:** [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/+page.svelte`](./src/routes/+page.svelte), [`vite.config.ts`](./vite.config.ts)
 
 ### Verified Commands
 

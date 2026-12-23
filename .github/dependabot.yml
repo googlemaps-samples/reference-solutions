@@ -1,0 +1,64 @@
+# Generated deterministically by `gmp-web-builder --refresh-docs`.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directories:
+      - "/*/react-vite"
+      - "/*/nextjs"
+      - "/*/angular"
+      - "/*/sveltekit"
+      - "/*/vue-vite"
+      - "/*/static-vanilla-js"
+      - "/*/nodejs-web"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    groups:
+      google-maps-platform:
+        patterns:
+          - "@googlemaps/*"
+          - "@types/google.maps"
+          - "@angular/google-maps"
+          - "@vis.gl/react-google-maps"
+          - "@deck.gl/*"
+          - "terra-draw*"
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "npm"
+    directories:
+      - "/*/react18-vite"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
+    groups:
+      react18-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "pip"
+    directories:
+      - "/*/python-fastapi"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"

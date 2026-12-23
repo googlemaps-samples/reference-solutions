@@ -1,48 +1,53 @@
-export type DrawMode = 'static' | 'polygon' | 'select';
+export interface LatLngPoint {
+  lat: number;
+  lng: number;
+}
 
 export interface GeofenceZone {
   id: string;
   name: string;
-  description: string;
-  source: 'pre-seeded' | 'drawn';
-  paths: google.maps.LatLngLiteral[];
+  district: string;
+  source: 'seeded' | 'drawn';
   color: string;
-  vertexCount: number;
+  paths: LatLngPoint[];
 }
 
 export interface WorkerPreset {
   id: string;
   label: string;
-  expectedState: 'inside' | 'outside';
-  position: google.maps.LatLngLiteral;
-  note: string;
+  shortLabel: string;
+  zoneHint: string;
+  position: LatLngPoint;
 }
 
-export interface AuditSite {
+export interface AuditStop {
   id: string;
+  placeId: string;
   name: string;
-  formattedAddress: string;
-  primaryType: string;
-  location: google.maps.LatLngLiteral;
-  orderIndex: number;
-  legDistanceMeters?: number;
-  legDurationMillis?: number;
-  pinContent?: google.maps.marker.PinElement;
-}
-
-export interface OptimizedRouteResult {
-  orderedStops: AuditSite[];
-  polylinePath: google.maps.LatLngLiteral[];
-  totalDistanceMeters: number;
-  totalDurationMillis: number;
-  viewport?: google.maps.LatLngBounds | null;
-}
-
-export interface AttendanceLogEntry {
-  id: string;
-  timestamp: string;
-  presetLabel: string;
-  zoneName: string;
   address: string;
-  coordinates: google.maps.LatLngLiteral;
+  category: string;
+  location: LatLngPoint;
+  originalIndex: number;
+  optimizedOrder: number;
+  legDistanceText?: string;
+  legDurationText?: string;
+}
+
+export interface RouteSummaryInfo {
+  totalDistanceText: string;
+  totalDurationText: string;
+  stopCount: number;
+  optimized: boolean;
+}
+
+export type TerraDrawModeName = 'static' | 'polygon' | 'select';
+
+export type GeofenceTransition = 'entered' | 'exited' | 'steady';
+
+export interface InfoWindowData {
+  title: string;
+  subtitle: string;
+  address: string;
+  badgeText: string;
+  coordinates: string;
 }

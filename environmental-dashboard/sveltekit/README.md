@@ -1,43 +1,51 @@
 # Hyperlocal Weather, Air Quality, Pollen & Solar Dashboard — SvelteKit + TypeScript (@googlemaps/js-api-loader + Native Web Components)
 
-An interactive hyperlocal environmental intelligence and rooftop sustainability dashboard built with **SvelteKit + TypeScript** using `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`), native Google Maps Platform Web Components and modern classes (`google.maps.Map` with `mapId: 'DEMO_MAP_ID'`, `AdvancedMarkerElement`, `PinElement`, `PlaceAutocompleteElement` listening to `gmp-select`, `Geocoder`, `ImageMapType`), and secure SvelteKit `/api/*` Backend-for-Frontend (BFF) proxy routes for **Weather API**, **Air Quality API**, **Pollen API**, **Solar API**, and **Places API (New)**.
+A hyperlocal weather, air quality, pollen, and rooftop solar dashboard set in Phoenix, built with **SvelteKit 3**, **Svelte 5**, **TypeScript**, and **Google Maps Platform** (`Map`, `AdvancedMarkerElement`, `PinElement`, `PlaceAutocompleteElement`, `Geocoder`, `ImageMapType`, and `Rectangle` via `@googlemaps/js-api-loader` v2).
 
-Pre-seeded in **Downtown Phoenix (Phoenix City Hall)**, users can search any address or city via `PlaceAutocompleteElement` or click any building footprint on the map to inspect real-time weather conditions & 5-day forecast, Air Quality Index (AQI) + pollutant concentrations + health guidance, US_AQI raster tile overlays, Tree/Grass/Weed pollen levels, and rooftop solar panel capacity & annual sunshine hours.
+A hyperlocal weather, air quality, pollen, and rooftop solar dashboard set in Phoenix, with standalone implementations in 8 web frameworks. Use it as a starting point for environmental monitoring or property sustainability apps.
 
----
+## Highlights
 
-## Quickstart & API Key Setup
+- Search for any address or city, or click a building on the map, to inspect local conditions.
+- Check current weather conditions and multi-day forecasts.
+- Review the local Air Quality Index, dominant pollutant, health guidance, an optional air quality map overlay, and tree, grass, and weed pollen levels.
+- Inspect rooftop solar panel capacity and annual sunshine hours for the selected building, with a clear status message when coverage is unavailable.
 
-### 1. Obtain a Free Maps Demo Key (Prototyping)
+## Google Maps Platform Products Used
 
-If you do not yet have a Google Cloud billing account configured, you can mint a zero-billing **Maps Demo Key** for prototyping:
+- **Maps JavaScript API** (`Map` with `mapId="DEMO_MAP_ID"`, `AdvancedMarkerElement`, `PinElement`, `ImageMapType`, `Rectangle`, `Geocoder`) — [Maps JS API Documentation](https://developers.google.com/maps/documentation/javascript?utm_campaign=gmp_git_agentsamples_v1.0.0)
+- **Places API (New)** (`PlaceAutocompleteElement` with `gmp-select`, `places:searchText`) — [Places API Documentation](https://developers.google.com/maps/documentation/places/web-service/op-overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+- **Weather API** (`currentConditions:lookup`, `forecast/days:lookup`) — [Weather API Documentation](https://developers.google.com/maps/documentation/weather/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+- **Air Quality API** (`currentConditions:lookup`, `mapTypes/US_AQI/heatmapTiles`) — [Air Quality API Documentation](https://developers.google.com/maps/documentation/air-quality/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+- **Pollen API** (`forecast:lookup`) — [Pollen API Documentation](https://developers.google.com/maps/documentation/pollen/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
+- **Solar API** (`buildingInsights:findClosest`) — [Solar API Documentation](https://developers.google.com/maps/documentation/solar/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
 
-1. Open [Google Maps Demo Key](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with a Google account (no billing card required).
+## Prerequisites & Setup
+
+- **Node.js** `>=22.0.0` and **npm**
+- A Google Maps Platform API key stored in `.env` as `PUBLIC_GOOGLE_MAPS_API_KEY` (see [`.env.example`](.env.example)).
+
+### Option 1: Free Maps Demo Key (Prototyping)
+
+If you do not yet have a Google Cloud billing account configured, you can prototype at zero cost using a **Maps Demo Key** (daily quota reset; not for production):
+
+1. Open the [Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with any Google account (no billing card required).
 3. Accept the Maps Demo Project Terms when prompted.
-4. Generate and reveal the demo key, then copy it.
+4. Click to generate and reveal your Demo Key.
+5. Copy `.env.example` to `.env` and set `PUBLIC_GOOGLE_MAPS_API_KEY`.
 
-> **Note:** The Maps Demo Key has a daily quota reset, covers core prototyping APIs (Maps JS API, Places API, Geocoding API, Weather API, etc.), and is not intended for production workloads.
+### Option 2: Production Google Cloud API Key
 
-### 2. Configure Production Google Cloud APIs (Optional / Production)
+1. Create or select a project in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Enable **Maps JavaScript API**, **Places API (New)**, **Geocoding API**, **Weather API**, **Air Quality API**, **Pollen API**, and **Solar API**.
+3. Restrict your API key by HTTP referrer (for browser Maps JS usage) and API targets per [API Key Security Best Practices](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
-For full production access across all environmental endpoints, create and restrict an API key in the [Google Cloud Console Credentials](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0) and enable:
-
-- [Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New)](https://developers.google.com/maps/documentation/places/web-service/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Geocoding API](https://developers.google.com/maps/documentation/geocoding/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Weather API](https://developers.google.com/maps/documentation/weather/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Air Quality API](https://developers.google.com/maps/documentation/air-quality/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Pollen API](https://developers.google.com/maps/documentation/pollen/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Solar API](https://developers.google.com/maps/documentation/solar/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-
-Follow [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0) to restrict keys by HTTP referrer (browser) or IP address (server) and limit enabled APIs. Usage of Google Maps Platform APIs may incur charges against your Google Cloud billing account in production.
-
-### 3. Install, Configure `.env`, & Run
+## Run Locally
 
 ```bash
 cp .env.example .env
-# Edit .env and set PUBLIC_GOOGLE_MAPS_API_KEY=<your_key>
+# Edit .env and set PUBLIC_GOOGLE_MAPS_API_KEY
 
 npm install --no-audit --no-fund
 npm run check
@@ -45,32 +53,25 @@ npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
----
+For local hot-reload development:
+
+```bash
+npm run dev
+```
 
 ## Architecture Summary
 
-- **SSR-Safe Maps Loading (`$env/dynamic/public` + `onMount`)**: Client-side Maps JavaScript API libraries (`maps`, `marker`, `places`, `geocoding`) are loaded strictly inside Svelte's `onMount` lifecycle via `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) with `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`.
-- **Modern Zero-Deprecation UI**:
-  - `PlaceAutocompleteElement` mounted imperatively in `HeaderBar.svelte`, listening to `gmp-select` and calling `event.placePrediction.toPlace().fetchFields(...)`.
-  - `AdvancedMarkerElement` + `PinElement` (`glyphText`) on a 2D vector map (`mapId: 'DEMO_MAP_ID'`).
-  - `Geocoder` for map-click reverse geocoding and `google.maps.Rectangle` for highlighting the Solar API building `boundingBox`.
-  - Native `google.maps.ImageMapType` overlaying `US_AQI` raster heatmap tiles from `/api/air-quality/tiles` without WebGL dependencies.
-- **SvelteKit BFF Proxy Routes (`src/routes/api/*`)**:
-  - `GET /api/weather/current` → `weather.googleapis.com/v1/currentConditions:lookup`
-  - `GET /api/weather/forecast` → `weather.googleapis.com/v1/forecast/days:lookup`
-  - `POST /api/air-quality/current` → `airquality.googleapis.com/v1/currentConditions:lookup`
-  - `GET /api/air-quality/tiles` → `airquality.googleapis.com/v1/mapTypes/{mapType}/heatmapTiles/{zoom}/{x}/{y}`
-  - `GET /api/pollen/forecast` → `pollen.googleapis.com/v1/forecast:lookup`
-  - `GET /api/solar/building-insights` → `solar.googleapis.com/v1/buildingInsights:findClosest` (returns graceful `404` non-coverage payload when no building is within 50m)
-  - `POST /api/places/search-text` → `places.googleapis.com/v1/places:searchText` (used to resolve the Phoenix City Hall seed location)
-
-### Core Implementation Snippet (`src/lib/components/GoogleMapPanel.svelte`)
+- **Frontend (`src/routes/+page.svelte`, `src/lib/components/`)**: Browser-only Maps JS API initialization is guarded inside Svelte's `onMount` in [`src/lib/components/MapCanvas.svelte`](src/lib/components/MapCanvas.svelte) using `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) and `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`. It mounts `PlaceAutocompleteElement` (listening to `gmp-select`), an `AdvancedMarkerElement` with `PinElement`, a `Geocoder` for map-click reverse geocoding, an `ImageMapType` overlay for `US_AQI` tiles, and a `Rectangle` for Solar building bounds.
+- **Backend-for-Frontend (`src/routes/api/`)**: Server-side SvelteKit endpoints proxy Places Text Search, Weather, Air Quality (current + heatmap PNG tiles), Pollen, and Solar APIs using `X-Goog-Api-Key` and `X-Goog-FieldMask` headers, keeping upstream requests off browser CORS paths. Security headers (`X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`) are applied in [`src/hooks.server.ts`](src/hooks.server.ts).
 
 ```ts
-const [mapsLib, markerLib, geocodingLib] = await Promise.all([
-  importLibrary('maps') as Promise<google.maps.MapsLibrary>,
-  importLibrary('marker') as Promise<google.maps.marker.MarkerLibrary>,
-  importLibrary('geocoding') as Promise<google.maps.GeocodingLibrary>
+setOptions({ key: apiKey, v: 'weekly', language: 'en', region: 'US' });
+
+const [mapsLib, markerLib, placesLib, geocodingLib] = await Promise.all([
+  importLibrary('maps'),
+  importLibrary('marker'),
+  importLibrary('places'),
+  importLibrary('geocoding')
 ]);
 
 const map = new mapsLib.Map(mapElement, {
@@ -79,28 +80,24 @@ const map = new mapsLib.Map(mapElement, {
   mapId: 'DEMO_MAP_ID',
   internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
 });
-
-const pin = new markerLib.PinElement({
-  background: '#059669',
-  borderColor: '#064e3b',
-  glyphColor: '#ffffff',
-  glyphText: '★'
-});
-
-const marker = new markerLib.AdvancedMarkerElement({
-  map,
-  position: { lat: 33.4484, lng: -112.074 },
-  title: 'Phoenix City Hall'
-});
-marker.append(pin);
 ```
 
----
+## Key Files
 
-## Other Stack Implementations
+- [`vite.config.ts`](vite.config.ts) — SvelteKit 3 + Vite 8 configuration with `@sveltejs/adapter-auto`
+- [`src/hooks.server.ts`](src/hooks.server.ts) — Security response headers (`X-Content-Type-Options`, `X-Frame-Options`)
+- [`src/lib/server/gmp.ts`](src/lib/server/gmp.ts) — Shared server proxy helper with coordinate validation and `X-Goog-Api-Key` / `X-Goog-FieldMask` handling
+- [`src/routes/api/`](src/routes/api/) — BFF endpoints for Places, Weather, Air Quality, Pollen, and Solar
+- [`src/lib/components/MapCanvas.svelte`](src/lib/components/MapCanvas.svelte) — Maps JS API v2 map, `AdvancedMarkerElement`, `PlaceAutocompleteElement`, `ImageMapType`, and Solar bounds
+- [`src/lib/components/EnvironmentalSidebar.svelte`](src/lib/components/EnvironmentalSidebar.svelte) — Weather, 5-day forecast, AQI, Pollen, and Solar cards
+- [`src/lib/components/HeaderBar.svelte`](src/lib/components/HeaderBar.svelte) — Search bar host, Phoenix reset, units toggle, AQI tile toggle, and map type toggle
+- [`src/routes/+page.svelte`](src/routes/+page.svelte) — Root dashboard state & API orchestration
+
+## Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/) *(current implementation)*
 - [`vue-vite`](../vue-vite/)
@@ -108,11 +105,10 @@ marker.append(pin);
 - [`python-fastapi`](../python-fastapi/)
 - [`nodejs-web`](../nodejs-web/)
 
----
+## Compliance & License Notice
 
-## Terms of Service
-
-Use of Google Maps Platform services is subject to the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- Usage of Google Maps Platform products and services may incur costs against your Google Cloud billing account. Review the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and applicable regional terms (including [Prohibited Territories](https://cloud.google.com/maps-platform/terms/maps-prohibited-territories?utm_campaign=gmp_git_agentsamples_v1.0.0) and [EEA Terms](https://cloud.google.com/terms/maps-platform/eea?utm_campaign=gmp_git_agentsamples_v1.0.0)).
+- Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only the Google-sourced snippets, not the full generated project output.
 
 <!-- BEGIN GMP-COMPLIANCE-NOTICE -->
 ---

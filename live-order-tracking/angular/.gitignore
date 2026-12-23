@@ -1,10 +1,31 @@
+# Dependencies & builds
 node_modules/
 dist/
 build/
 .next/
 .svelte-kit/
 .venv/
+out-tsc/
+.angular/cache/
+
+# Environment secrets (keep .env.example tracked)
 .env
 .env.local
-.angular/
-out-tsc/
+.env.*.local
+
+# Logs & caches
+npm-debug.log*
+yarn-error.log*
+.sass-cache/
+coverage/
+__screenshots__/
+
+# IDEs & OS
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

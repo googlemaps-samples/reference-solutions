@@ -1,94 +1,92 @@
-import { GeofenceZone, WorkerPreset } from '../models/workforce.models';
+import { GeofenceZone, LatLngPoint, WorkerPreset } from '../models/workforce.models';
 
-export const AUSTIN_CENTER: google.maps.LatLngLiteral = {
+export const GMP_ATTRIBUTION_ID = 'gmp_git_agentsamples_v1.0.0';
+
+export const AUSTIN_CENTER: LatLngPoint = {
   lat: 30.2672,
   lng: -97.7431,
 };
 
-export const INITIAL_MAP_ZOOM = 12;
+export const AUSTIN_DEFAULT_ZOOM = 12;
 
-export const SEED_SEARCH_QUERY = 'retail stores in Austin, TX';
+export const DEFAULT_AUDIT_SEARCH_QUERY = 'retail stores in Austin, TX';
 
-export const PRE_SEEDED_GEOFENCES: GeofenceZone[] = [
+export const SEEDED_GEOFENCES: GeofenceZone[] = [
   {
-    id: 'zone-downtown',
-    name: 'Downtown Congress & 2nd St Hub',
-    description: 'Primary downtown Austin retail & flagship audit perimeter',
-    source: 'pre-seeded',
-    color: '#059669',
-    vertexCount: 5,
+    id: 'zone-downtown-2nd',
+    name: 'Downtown 2nd St Hub',
+    district: 'Central Austin District',
+    source: 'seeded',
+    color: '#1A73E8',
     paths: [
-      { lat: 30.2712, lng: -97.7486 },
-      { lat: 30.2712, lng: -97.7382 },
-      { lat: 30.2642, lng: -97.7382 },
-      { lat: 30.2636, lng: -97.7445 },
-      { lat: 30.2654, lng: -97.7486 },
+      { lat: 30.2668, lng: -97.7482 },
+      { lat: 30.2668, lng: -97.7412 },
+      { lat: 30.2626, lng: -97.7412 },
+      { lat: 30.2626, lng: -97.7482 },
     ],
   },
   {
-    id: 'zone-soco',
-    name: 'South Congress Retail Corridor',
-    description: 'SoCo district storefront audit boundary',
-    source: 'pre-seeded',
-    color: '#2563eb',
-    vertexCount: 4,
+    id: 'zone-south-congress',
+    name: 'South Congress Corridor',
+    district: 'SoCo Retail Zone',
+    source: 'seeded',
+    color: '#0F9D58',
     paths: [
-      { lat: 30.2542, lng: -97.7544 },
-      { lat: 30.2542, lng: -97.7448 },
-      { lat: 30.2446, lng: -97.7448 },
-      { lat: 30.2446, lng: -97.7544 },
+      { lat: 30.2528, lng: -97.7528 },
+      { lat: 30.2528, lng: -97.7468 },
+      { lat: 30.2462, lng: -97.7468 },
+      { lat: 30.2462, lng: -97.7528 },
     ],
   },
   {
-    id: 'zone-domain',
-    name: 'North Austin Domain Campus',
-    description: 'North Austin mixed-retail inspection perimeter',
-    source: 'pre-seeded',
-    color: '#7c3aed',
-    vertexCount: 4,
+    id: 'zone-mueller-hub',
+    name: 'Mueller District Hub',
+    district: 'East Austin Retail Zone',
+    source: 'seeded',
+    color: '#8E24AA',
     paths: [
-      { lat: 30.4068, lng: -97.7305 },
-      { lat: 30.4068, lng: -97.7202 },
-      { lat: 30.3978, lng: -97.7202 },
-      { lat: 30.3978, lng: -97.7305 },
+      { lat: 30.3012, lng: -97.7094 },
+      { lat: 30.3012, lng: -97.7018 },
+      { lat: 30.2948, lng: -97.7018 },
+      { lat: 30.2948, lng: -97.7094 },
     ],
   },
 ];
 
-export const WORKER_GPS_PRESETS: WorkerPreset[] = [
+export const WORKER_PRESETS: WorkerPreset[] = [
   {
     id: 'inside-downtown',
-    label: 'Inside: Downtown Congress Hub (30.2672, -97.7431)',
-    expectedState: 'inside',
-    position: { lat: 30.2672, lng: -97.7431 },
-    note: 'Simulated GPS inside Downtown Congress & 2nd St Hub geofence',
-  },
-  {
-    id: 'inside-soco',
-    label: 'Inside: South Congress Corridor (30.2492, -97.7495)',
-    expectedState: 'inside',
-    position: { lat: 30.2492, lng: -97.7495 },
-    note: 'Simulated GPS inside South Congress Retail Corridor geofence',
-  },
-  {
-    id: 'inside-domain',
-    label: 'Inside: Domain Northside Campus (30.4021, -97.7253)',
-    expectedState: 'inside',
-    position: { lat: 30.4021, lng: -97.7253 },
-    note: 'Simulated GPS inside North Austin Domain Campus geofence',
+    label: 'Inside Geofence — Downtown 2nd St Hub (30.2648, -97.7445)',
+    shortLabel: 'Downtown 2nd St Hub',
+    zoneHint: 'Inside Zone 1',
+    position: { lat: 30.2648, lng: -97.7445 },
   },
   {
     id: 'outside-zilker',
-    label: 'Outside: Zilker Park Staging Lot (30.2669, -97.7729)',
-    expectedState: 'outside',
+    label: 'Outside Geofence — Zilker Transit Staging (30.2669, -97.7729)',
+    shortLabel: 'Zilker Transit Staging',
+    zoneHint: 'Outside Active Zones',
     position: { lat: 30.2669, lng: -97.7729 },
-    note: 'Simulated GPS outside pre-seeded geofences (test drawing a zone here!)',
   },
   {
-    id: 'outside-east',
-    label: 'Outside: East Cesar Chavez Transit (30.2562, -97.7215)',
-    expectedState: 'outside',
-    position: { lat: 30.2562, lng: -97.7215 },
-    note: 'Simulated GPS outside all pre-seeded client geofences',
+    id: 'inside-soco',
+    label: 'Inside Geofence — South Congress Corridor (30.2495, -97.7498)',
+    shortLabel: 'South Congress Corridor',
+    zoneHint: 'Inside Zone 2',
+    position: { lat: 30.2495, lng: -97.7498 },
+  },
+  {
+    id: 'inside-mueller',
+    label: 'Inside Geofence — Mueller District Hub (30.2980, -97.7055)',
+    shortLabel: 'Mueller District Hub',
+    zoneHint: 'Inside Zone 3',
+    position: { lat: 30.2980, lng: -97.7055 },
+  },
+  {
+    id: 'outside-riverside',
+    label: 'Outside Geofence — East Riverside Off-Site (30.2375, -97.7215)',
+    shortLabel: 'East Riverside Off-Site',
+    zoneHint: 'Outside Active Zones',
+    position: { lat: 30.2375, lng: -97.7215 },
   },
 ];

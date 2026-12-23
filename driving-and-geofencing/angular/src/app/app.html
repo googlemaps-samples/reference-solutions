@@ -1,0 +1,462 @@
+<div class="app-shell">
+  <!-- Top Operations Header Bar (56px) -->
+  <header class="app-header">
+    <div class="header-brand">
+      <div class="brand-mark" aria-hidden="true">GW</div>
+      <div class="brand-text">
+        <h1>Field Workforce Geofenced Attendance &amp; Site Audit Router</h1>
+      </div>
+      <span class="district-pill">Austin, TX District</span>
+    </div>
+
+    <div class="header-metrics">
+      <span class="metric-pill">
+        <span class="metric-dot blue"></span>
+        {{ allZones().length }} Active Zones
+      </span>
+
+      <span
+        class="metric-pill"
+        [class.eligible]="isInsideGeofence()"
+        [class.locked]="!isInsideGeofence()"
+      >
+        <span
+          class="metric-dot"
+          [class.green]="isInsideGeofence()"
+          [class.red]="!isInsideGeofence()"
+        ></span>
+        @if (clockedInAt()) {
+          Clocked In ({{ clockedInAt() }})
+        } @else if (isInsideGeofence()) {
+          Clock-In Eligible
+        } @else {
+          Clock-In Locked
+        }
+      </span>
+
+      @if (routeSummary(); as summary) {
+        <span class="metric-pill route-pill">
+          {{ summary.stopCount }} Stops &bull; {{ summary.totalDistanceText }} &bull;
+          {{ summary.totalDurationText }}
+        </span>
+      }
+    </div>
+  </header>
+
+  <!-- Split-Screen Operations Workspace -->
+  <main class="workspace">
+    <!-- Left Operations Sidebar (380px) -->
+    <aside class="sidebar" aria-label="Field Operations Controls">
+      <!-- Card 1: Worker GPS & Geofenced Attendance -->
+      <section class="panel-card">
+        <div class="card-header">
+          <h2>1. Worker GPS &amp; Attendance</h2>
+          <span
+            id="geofence-status-badge"
+            data-testid="geofence-status-badge"
+            class="status-pill"
+            [class.inside]="isInsideGeofence()"
+            [class.outside]="!isInsideGeofence()"
+          >
+            @if (activeZone(); as zone) {
+              @if (transitionState() === 'entered') {
+                ENTERED &bull; {{ zone.name }}
+              } @else {
+                INSIDE &bull; {{ zone.name }}
+              }
+            } @else {
+              @if (transitionState() === 'exited' && lastZoneName()) {
+                EXITED &bull; {{ lastZoneName() }}
+              } @else {
+                OUTSIDE GEOFENCE
+              }
+            }
+          </span>
+        </div>
+
+        <label class="field-label" for="worker-preset-select">
+          Simulated Worker GPS Position
+        </label>
+        <select
+          id="worker-preset-select"
+          data-testid="worker-preset-select"
+          class="select-input"
+          [ngModel]="selectedPresetId()"
+          (ngModelChange)="onWorkerPresetChange($event)"
+        >
+          @for (preset of workerPresets; track preset.id) {
+            <option [value]="preset.id">{{ preset.label }}</option>
+          }
+        </select>
+
+        <div class="address-box">
+          <div class="address-meta">
+            <span class="meta-label">Reverse-Geocoded Site Address</span>
+            <span class="coords-tag">
+              {{ workerPosition().lat.toFixed(4) }}, {{ workerPosition().lng.toFixed(4) }}
+            </span>
+          </div>
+          <p id="worker-address" data-testid="worker-address" class="address-value">
+            @if (geocodingBusy()) {
+              Resolving street address...
+            } @else {
+              {{ workerAddress() }}
+            }
+          </p>
+        </div>
+
+        <div class="clockin-row">
+          <div
+            id="verified-clockin-badge"
+            data-testid="verified-clockin-badge"
+            class="verified-badge"
+            [class.unlocked]="isInsideGeofence()"
+            [class.checked-in]="clockedInAt() !== null"
+            [class.locked]="!isInsideGeofence()"
+          >
+            @if (clockedInAt()) {
+              Verified Clock-In Active ({{ clockedInAt() }})
+            } @else if (isInsideGeofence()) {
+              Verified Clock-In Unlocked
+            } @else {
+              Clock-In Locked (Outside Zone)
+            }
+          </div>
+
+          <button
+            id="clockin-action-btn"
+            data-testid="clockin-action-btn"
+            type="button"
+            class="btn btn-primary"
+            [disabled]="!canClockIn()"
+            (click)="recordClockIn()"
+          >
+            @if (clockedInAt()) {
+              Clocked In
+            } @else {
+              Clock In
+            }
+          </button>
+        </div>
+      </section>
+
+      <!-- Card 2: Geofence Zones & Terra Draw Controls -->
+      <section class="panel-card">
+        <div class="card-header">
+          <h2>2. Geofence Zones &amp; Terra Draw</h2>
+          <span class="count-badge">{{ allZones().length }} zones</span>
+        </div>
+
+        <div class="draw-sync-bar" role="group" aria-label="Synced Geofence Drawing Controls">
+          <button
+            type="button"
+            class="btn btn-chip"
+            [class.active]="drawMode() === 'polygon'"
+            [disabled]="!terraDrawReady()"
+            (click)="setTerraDrawMode('polygon')"
+          >
+            Draw Polygon
+          </button>
+          <button
+            type="button"
+            class="btn btn-chip"
+            [class.active]="drawMode() === 'select'"
+            [disabled]="!terraDrawReady()"
+            (click)="setTerraDrawMode('select')"
+          >
+            Select / Edit
+          </button>
+          <button
+            type="button"
+            class="btn btn-chip"
+            [class.active]="drawMode() === 'static'"
+            [disabled]="!terraDrawReady()"
+            (click)="setTerraDrawMode('static')"
+          >
+            Pan
+          </button>
+          <button
+            type="button"
+            class="btn btn-chip danger"
+            [disabled]="drawnZones().length === 0"
+            (click)="clearDrawnGeofences()"
+          >
+            Clear Drawn
+          </button>
+        </div>
+
+        <p class="helper-hint">
+          Click <strong>Draw Polygon</strong> and click vertices on the map (double-click or click
+          first point to finish) to create a new attendance zone.
+        </p>
+
+        <ul id="geofence-list" data-testid="geofence-list" class="zone-list">
+          @for (zone of allZones(); track zone.id) {
+            <li
+              class="zone-item"
+              [class.active-zone]="activeZone()?.id === zone.id"
+              (click)="focusZone(zone)"
+            >
+              <span class="zone-swatch" [style.background-color]="zone.color"></span>
+              <div class="zone-info">
+                <div class="zone-title-row">
+                  <span class="zone-name">{{ zone.name }}</span>
+                  <span class="zone-source" [class.drawn]="zone.source === 'drawn'">
+                    {{ zone.source === 'drawn' ? 'Terra Draw' : 'Pre-seeded' }}
+                  </span>
+                </div>
+                <span class="zone-district">{{ zone.district }}</span>
+              </div>
+              @if (activeZone()?.id === zone.id) {
+                <span class="zone-active-tag">On Site</span>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+
+      <!-- Card 3: Multi-Stop Audit Router -->
+      <section class="panel-card">
+        <div class="card-header">
+          <h2>3. Multi-Stop Audit Router</h2>
+          <button
+            id="optimize-route-btn"
+            data-testid="optimize-route-btn"
+            type="button"
+            class="btn btn-sm btn-primary"
+            [disabled]="routeBusy() || auditStops().length === 0"
+            (click)="optimizeRoute()"
+          >
+            @if (routeBusy()) {
+              Optimizing...
+            } @else {
+              Optimize Route
+            }
+          </button>
+        </div>
+
+        <form class="search-row" (ngSubmit)="searchAndOptimizeSites()">
+          <input
+            id="site-search-input"
+            data-testid="site-search-input"
+            type="text"
+            class="text-input"
+            name="siteQuery"
+            placeholder="Search Austin audit sites..."
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+          />
+          <button
+            id="site-search-btn"
+            data-testid="site-search-btn"
+            type="submit"
+            class="btn btn-secondary"
+            [disabled]="searchBusy() || !mapsLoaded()"
+          >
+            @if (searchBusy()) {
+              Searching...
+            } @else {
+              Search
+            }
+          </button>
+        </form>
+
+        <div id="route-summary" data-testid="route-summary" class="route-summary-box">
+          @if (routeSummary(); as summary) {
+            <div class="summary-stat">
+              <span class="stat-label">Optimized Itinerary</span>
+              <span class="stat-value">
+                {{ summary.stopCount }} stops &bull; {{ summary.totalDistanceText }} &bull;
+                {{ summary.totalDurationText }}
+              </span>
+            </div>
+            <span class="optimized-tag">
+              {{ summary.optimized ? 'Waypoint Order Optimized' : 'Direct Route' }}
+            </span>
+          } @else {
+            <span class="stat-label">
+              Search Austin sites to compute an optimized driving route.
+            </span>
+          }
+        </div>
+
+        @if (auditError(); as err) {
+          <div class="error-banner" role="alert">{{ err }}</div>
+        }
+
+        <ol id="audit-stops-list" data-testid="audit-stops-list" class="stops-list">
+          @for (stop of auditStops(); track stop.id; let idx = $index) {
+            <li
+              class="stop-item"
+              [class.selected]="selectedStopId() === stop.id"
+              (click)="focusAuditStop(stop, idx)"
+            >
+              <span class="stop-badge">{{ stop.optimizedOrder }}</span>
+              <div class="stop-body">
+                <div class="stop-name">{{ stop.name }}</div>
+                <div class="stop-address">{{ stop.address }}</div>
+                <div class="stop-meta">
+                  <span>{{ stop.category }}</span>
+                  @if (stop.legDurationText && stop.legDistanceText) {
+                    <span class="stop-leg">
+                      {{ stop.legDurationText }} ({{ stop.legDistanceText }})
+                    </span>
+                  }
+                </div>
+              </div>
+            </li>
+          }
+        </ol>
+      </section>
+    </aside>
+
+    <!-- Right Map Canvas -->
+    <section class="map-pane" aria-label="Interactive Austin Operations Map">
+      <div id="map-container" data-testid="map-container" class="map-container">
+        @if (mapsLoaded()) {
+          <google-map
+            width="100%"
+            height="100%"
+            [center]="mapCenter()"
+            [zoom]="mapZoom()"
+            [options]="mapOptions"
+            (mapInitialized)="onMapInitialized($event)"
+            (authFailure)="onMapAuthFailure()"
+          >
+            <!-- Pre-seeded Austin Site Geofence Polygons -->
+            @for (item of seededPolygonViews(); track item.zone.id) {
+              <map-polygon
+                [paths]="item.zone.paths"
+                [options]="item.options"
+                (polygonClick)="focusZone(item.zone)"
+              />
+            }
+
+            <!-- Optimized Multi-Stop Driving Route Polyline -->
+            @if (routePath().length > 1) {
+              <map-polyline [path]="routePath()" [options]="routePolylineOptions" />
+            }
+
+            <!-- Simulated Field Worker Advanced Marker -->
+            @if (workerPin(); as wPin) {
+              <map-advanced-marker
+                #workerMarker="mapAdvancedMarker"
+                [position]="workerPosition()"
+                [content]="wPin"
+                [zIndex]="1000"
+                title="Simulated Worker GPS Position"
+                (mapClick)="openWorkerInfo(workerMarker)"
+              />
+            }
+
+            <!-- Numbered Audit Stop Advanced Markers -->
+            @for (item of stopMarkerViews(); track item.stop.id) {
+              <map-advanced-marker
+                #stopMarker="mapAdvancedMarker"
+                [position]="item.stop.location"
+                [content]="item.pin"
+                [title]="item.stop.name"
+                (mapClick)="openStopInfo(item.stop, stopMarker)"
+              />
+            }
+
+            <!-- InfoWindow for Worker & Audit Stops -->
+            <map-info-window>
+              @if (selectedInfo(); as info) {
+                <div class="info-window-card">
+                  <div class="info-badge">{{ info.badgeText }}</div>
+                  <h3 class="info-title">{{ info.title }}</h3>
+                  <p class="info-subtitle">{{ info.subtitle }}</p>
+                  <p class="info-address">{{ info.address }}</p>
+                  <p class="info-coords">{{ info.coordinates }}</p>
+                </div>
+              }
+            </map-info-window>
+          </google-map>
+
+          <!-- Floating Top-Left Terra Draw Toolbar -->
+          <div
+            id="terra-draw-toolbar"
+            data-testid="terra-draw-toolbar"
+            class="terra-toolbar"
+            role="toolbar"
+            aria-label="Terra Draw Geofence Toolbar"
+          >
+            <span class="toolbar-title">Geofence Draw</span>
+            <button
+              id="draw-polygon-btn"
+              data-testid="draw-polygon-btn"
+              type="button"
+              class="toolbar-btn"
+              [class.active]="drawMode() === 'polygon'"
+              [disabled]="!terraDrawReady()"
+              (click)="setTerraDrawMode('polygon')"
+            >
+              Draw Polygon
+            </button>
+            <button
+              id="select-mode-btn"
+              data-testid="select-mode-btn"
+              type="button"
+              class="toolbar-btn"
+              [class.active]="drawMode() === 'select'"
+              [disabled]="!terraDrawReady()"
+              (click)="setTerraDrawMode('select')"
+            >
+              Select / Edit
+            </button>
+            <button
+              type="button"
+              class="toolbar-btn"
+              [class.active]="drawMode() === 'static'"
+              [disabled]="!terraDrawReady()"
+              (click)="setTerraDrawMode('static')"
+            >
+              Pan
+            </button>
+            <button
+              id="clear-drawn-btn"
+              data-testid="clear-drawn-btn"
+              type="button"
+              class="toolbar-btn danger"
+              [disabled]="drawnZones().length === 0"
+              (click)="clearDrawnGeofences()"
+            >
+              Clear Drawn
+            </button>
+          </div>
+        } @else {
+          <div class="map-placeholder">
+            @if (mapsLoading()) {
+              <div class="placeholder-card">
+                <h2>Loading Austin Operations Map...</h2>
+                <p>Initializing Google Maps JavaScript API libraries and Terra Draw tools.</p>
+              </div>
+            } @else {
+              <div class="placeholder-card error">
+                <h2>Google Maps API Key Required</h2>
+                <p>
+                  {{
+                    mapLoadError() ||
+                      'Set GOOGLE_MAPS_API_KEY in .env to load the interactive Austin map.'
+                  }}
+                </p>
+                <p class="placeholder-hint">
+                  Copy <code>.env.example</code> to <code>.env</code> and add a free
+                  <a
+                    href="https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Maps Demo Key
+                  </a>
+                  or Cloud API key.
+                </p>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </section>
+  </main>
+</div>

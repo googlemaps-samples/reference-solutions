@@ -68,14 +68,12 @@ Jump directly to the verified source files for your target stack:
 - **App Entry & Config:** [`index.html`](./vue-vite/index.html), [`src/App.vue`](./vue-vite/src/App.vue), [`vite.config.ts`](./vue-vite/vite.config.ts)
 
 ### [`angular`](./angular/) — Angular Standalone Components + TypeScript (@angular/google-maps)
-- **Transport:** Client + Local Server Proxy (`serve-dist.mjs`) | **Env:** `GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1060x833) | **Docs:** [`AGENTS.md`](./angular/AGENTS.md) · [`README.md`](./angular/README.md)
+- **Transport:** Client JS SDK | **Env:** `GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1060x844) | **Docs:** [`AGENTS.md`](./angular/AGENTS.md) · [`README.md`](./angular/README.md)
 - **Detected JS Libraries:** `core`, `elevation`, `maps`, `marker`, `places`
 - **Geo Libraries:** `deck.gl`, `terra-draw`
-- **Actual `/api/*` Proxy Routes:** `/api/elevation`, `/api/places/search`
-- **Map & Markers:** [`src/app/app.component.html`](./angular/src/app/app.component.html), [`src/app/app.component.ts`](./angular/src/app/app.component.ts), [`src/app/services/spatial-gis.service.ts`](./angular/src/app/services/spatial-gis.service.ts)
-- **Places, Routes & Geo Services:** [`src/app/app.component.ts`](./angular/src/app/app.component.ts), [`src/app/services/spatial-gis.service.ts`](./angular/src/app/services/spatial-gis.service.ts)
-- **Backend API Proxy:** [`serve-dist.mjs`](./angular/serve-dist.mjs)
-- **App Entry & Config:** [`src/app/app.component.ts`](./angular/src/app/app.component.ts)
+- **Map & Markers:** [`src/app/app.component.ts`](./angular/src/app/app.component.ts)
+- **Places, Routes & Geo Services:** [`src/app/components/analytics-sidebar.component.ts`](./angular/src/app/components/analytics-sidebar.component.ts), [`src/app/components/place-autocomplete-jumper.component.ts`](./angular/src/app/components/place-autocomplete-jumper.component.ts), [`src/app/services/gis-api.service.ts`](./angular/src/app/services/gis-api.service.ts)
+- **App Entry & Config:** [`serve-dist.mjs`](./angular/serve-dist.mjs), [`src/app/app.component.ts`](./angular/src/app/app.component.ts)
 
 ### [`python-fastapi`](./python-fastapi/) — Python FastAPI Backend + Interactive Web Frontend
 - **Transport:** Full-Stack Server BFF | **Env:** `GOOGLE_MAPS_API_KEY` (`.env`) | **Verified:** PASS (1060x844) | **Docs:** [`AGENTS.md`](./python-fastapi/AGENTS.md) · [`README.md`](./python-fastapi/README.md)

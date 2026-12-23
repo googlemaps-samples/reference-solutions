@@ -1,95 +1,130 @@
 <div class="app-shell">
   <!-- 56px Top Header -->
   <header class="top-header">
-    <div class="brand">
-      <div class="brand-logo" aria-hidden="true">⚡</div>
-      <div class="brand-text">
-        <span class="brand-title">LA EcoRide</span>
-        <span class="brand-subtitle">Angular · Google Maps Platform</span>
+    <div class="brand-group">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M5 17H3a1 1 0 0 1-1-1v-4l2.2-5.3A2 2 0 0 1 6.05 5.5h11.9a2 2 0 0 1 1.85 1.2L22 12v4a1 1 0 0 1-1 1h-2" />
+          <circle cx="7" cy="17" r="2" />
+          <circle cx="17" cy="17" r="2" />
+        </svg>
+      </div>
+      <div class="brand-titles">
+        <span class="brand-name">MetroRide LA</span>
+        <span class="brand-sub">Angular · Google Maps Platform</span>
       </div>
     </div>
 
-    @if (pickupPlace && dropoffPlace) {
-      <div class="header-trip-pill">
-        <span class="trip-endpoint">{{ pickupPlace.name }}</span>
-        <span class="trip-arrow">→</span>
-        <span class="trip-endpoint">{{ dropoffPlace.name }}</span>
-        @if (activeRoute) {
-          <span class="trip-chip">
-            {{ formatDistanceMiles(activeRoute.distanceMeters) }} · {{ formatDuration(activeRoute.durationSeconds) }}
+    <div class="header-trip-summary">
+      @if (pickupPlace() && dropoffPlace(); as dropoff) {
+        <span class="trip-chip">
+          <strong>{{ pickupPlace()!.displayName }}</strong>
+          <span class="arrow" aria-hidden="true">→</span>
+          <strong>{{ dropoff.displayName }}</strong>
+        </span>
+        @if (activeRoute(); as route) {
+          <span class="trip-metric-pill">
+            {{ formatMiles(route.distanceMeters) }} · {{ formatDuration(route.durationSeconds) }}
           </span>
         }
-      </div>
-    }
+      } @else {
+        <span class="trip-chip muted">Los Angeles Mobility Dispatch</span>
+      }
+    </div>
 
-    <div class="header-status-badge" [class.badge-active]="simulationRunning">
-      <span class="pulse-dot" [class.pulsing]="simulationRunning"></span>
-      <span>{{ headerStatusText }}</span>
+    <div class="header-status">
+      <span
+        class="dispatch-badge"
+        [class.running]="simulation().isRunning"
+        [class.completed]="simulation().phase === 'completed'"
+      >
+        <span class="status-dot"></span>
+        {{ simulation().statusLabel }}
+      </span>
     </div>
   </header>
 
-  <!-- Main Split-Screen Workspace -->
-  <main class="workspace">
+  <!-- Split Workspace -->
+  <div class="workspace">
     <!-- Left 400px Control & Telemetry Sidebar -->
-    <aside class="sidebar">
-      @if (errorMessage) {
-        <div class="error-banner" role="alert">
-          <strong>Notice:</strong> {{ errorMessage }}
+    <aside class="sidebar sidebar-scroll" aria-label="Trip planning and driver telemetry">
+      @if (errorBanner()) {
+        <div class="alert-card" role="alert">
+          <strong>Maps Configuration Notice:</strong>
+          <span>{{ errorBanner() }}</span>
         </div>
       }
 
       <!-- 1. Trip Planner -->
       <section class="panel-card">
         <div class="panel-header">
-          <h2>Trip Planner · Los Angeles</h2>
-          <button
-            type="button"
-            class="swap-btn"
-            data-testid="swap-locations-btn"
-            (click)="swapLocations()"
-            [disabled]="!pickupPlace || !dropoffPlace || isComputing"
-            title="Swap pickup and drop-off"
-          >
-            ⇅ Swap
-          </button>
+          <h2 class="panel-title">Trip Planner</h2>
+          <span class="panel-badge">Places API (New)</span>
         </div>
 
         <div class="planner-inputs">
-          <app-place-autocomplete-input
-            label="Pickup"
-            placeholder="Search LA pickup address…"
-            testId="pickup-autocomplete"
-            variant="pickup"
-            [displayText]="pickupDisplayText"
-            [resolvedPlace]="pickupPlace"
-            [mapsReady]="mapsReady"
-            (placeSelected)="onPickupSelected($event)"
-          />
+          <div class="input-row">
+            <label class="field-label">
+              <span class="dot dot-pickup"></span>
+              Pickup Location
+            </label>
+            <app-place-autocomplete-input
+              testId="pickup-autocomplete"
+              placeholder="Enter LA pickup location..."
+              ariaLabel="Pickup location"
+              [value]="pickupQueryText()"
+              (placeSelected)="onPickupSelected($event)"
+            />
+            @if (pickupPlace(); as p) {
+              <p class="resolved-address">{{ p.formattedAddress }}</p>
+            }
+          </div>
 
-          <app-place-autocomplete-input
-            label="Drop-off"
-            placeholder="Search LA drop-off destination…"
-            testId="dropoff-autocomplete"
-            variant="dropoff"
-            [displayText]="dropoffDisplayText"
-            [resolvedPlace]="dropoffPlace"
-            [mapsReady]="mapsReady"
-            (placeSelected)="onDropoffSelected($event)"
-          />
+          <div class="swap-row">
+            <div class="swap-divider"></div>
+            <button
+              type="button"
+              class="swap-btn"
+              data-testid="swap-locations-btn"
+              (click)="swapLocations()"
+              [disabled]="isLoadingTrip() || !pickupPlace() || !dropoffPlace()"
+              title="Swap pickup and drop-off"
+            >
+              ⇅ Swap
+            </button>
+            <div class="swap-divider"></div>
+          </div>
+
+          <div class="input-row">
+            <label class="field-label">
+              <span class="dot dot-dropoff"></span>
+              Drop-off Location
+            </label>
+            <app-place-autocomplete-input
+              testId="dropoff-autocomplete"
+              placeholder="Enter LA drop-off destination..."
+              ariaLabel="Drop-off location"
+              [value]="dropoffQueryText()"
+              (placeSelected)="onDropoffSelected($event)"
+            />
+            @if (dropoffPlace(); as d) {
+              <p class="resolved-address">{{ d.formattedAddress }}</p>
+            }
+          </div>
         </div>
       </section>
 
       <!-- 2. Route Comparison & Eco Savings -->
       <section class="panel-card">
         <div class="panel-header">
-          <h2>Route Comparison</h2>
-          <label class="emission-select-wrap">
-            <span class="sr-only">Vehicle Emission Type</span>
+          <h2 class="panel-title">Route Comparison</h2>
+          <label class="emission-control">
+            <span class="sr-only">Vehicle emission type</span>
             <select
               data-testid="emission-type-select"
-              class="emission-select"
-              [ngModel]="emissionType"
-              (ngModelChange)="onEmissionTypeChange($event)"
+              [value]="emissionType()"
+              (change)="onEmissionTypeChange($event)"
+              aria-label="Vehicle emission type"
             >
               <option value="GASOLINE">Gasoline</option>
               <option value="HYBRID">Hybrid</option>
@@ -98,106 +133,130 @@
           </label>
         </div>
 
-        <div class="route-cards">
-          <!-- Fastest Route -->
-          <button
-            type="button"
-            class="route-card"
-            [class.selected]="selectedRouteKind === 'fastest'"
-            data-testid="route-option-fastest"
-            (click)="selectRouteKind('fastest')"
-          >
-            <div class="route-card-top">
-              <span class="route-badge badge-fastest">Fastest · Traffic-Aware</span>
-              <span class="route-duration">
-                {{ formatDuration(fastestRoute?.durationSeconds) }}
-              </span>
-            </div>
-            <div class="route-card-metrics">
-              <span>{{ formatDistanceMiles(fastestRoute?.distanceMeters) }}</span>
-              <span>·</span>
-              <span>Est. Energy: {{ formatFuelLiters(fastestRoute?.fuelConsumptionMicroliters ?? null) }}</span>
-            </div>
-          </button>
-
-          <!-- Eco-Friendly Route -->
-          <button
-            type="button"
-            class="route-card route-card-eco"
-            [class.selected]="selectedRouteKind === 'eco'"
-            data-testid="route-option-eco"
-            (click)="selectRouteKind('eco')"
-          >
-            <div class="route-card-top">
-              <span class="route-badge badge-eco">Eco-Friendly · Fuel-Efficient</span>
-              <span class="route-duration eco-text">
-                {{ formatDuration(ecoRoute?.durationSeconds) }}
-              </span>
-            </div>
-            <div class="route-card-metrics">
-              <span>{{ formatDistanceMiles(ecoRoute?.distanceMeters) }}</span>
-              <span>·</span>
-              <span>Est. Energy: {{ formatFuelLiters(ecoRoute?.fuelConsumptionMicroliters ?? null) }}</span>
-            </div>
-          </button>
-        </div>
-
-        <!-- Eco Savings Banner -->
-        <div class="eco-savings-banner" data-testid="eco-savings-banner">
-          @if (ecoSavings) {
-            @if (!ecoSavings.isSameAsFastest && ecoSavings.fuelSavedLiters > 0) {
-              <div class="savings-title">
-                🌿 Saves {{ ecoSavings.fuelSavedLiters.toFixed(2) }} L ({{ ecoSavings.fuelSavedPercent.toFixed(1) }}%) &amp;
-                {{ (ecoSavings.co2SavedGrams / 1000).toFixed(2) }} kg CO₂
-              </div>
-              <div class="savings-sub">
-                Computed via Routes API <code>FUEL_EFFICIENT</code> + <code>FUEL_CONSUMPTION</code> ({{ ecoSavings.emissionType }})
-              </div>
-            } @else {
-              <div class="savings-title">
-                🌿 Fastest path is already the optimal Eco-Friendly route
-              </div>
-              <div class="savings-sub">
-                Routes API confirmed <code>DEFAULT_ROUTE</code> &amp; <code>FUEL_EFFICIENT</code> align for {{ ecoSavings.emissionType }}.
-              </div>
+        @if (isLoadingTrip()) {
+          <div class="loading-box">Computing traffic-aware &amp; eco-friendly routes...</div>
+        } @else {
+          <div class="route-cards-grid">
+            @if (fastestRoute(); as fast) {
+              <button
+                type="button"
+                class="route-card"
+                data-testid="route-option-fastest"
+                [class.selected]="selectedRouteType() === 'fastest'"
+                (click)="selectRouteOption('fastest')"
+              >
+                <div class="route-card-top">
+                  <span class="route-tag route-tag-fast">Fastest · Traffic</span>
+                  <span class="route-time">{{ formatDuration(fast.durationSeconds) }}</span>
+                </div>
+                <div class="route-card-meta">
+                  <span>{{ formatMiles(fast.distanceMeters) }}</span>
+                  <span>·</span>
+                  <span>{{ formatFuelOrEnergy(fast) }}</span>
+                </div>
+                @if (fast.trafficDelaySeconds > 60) {
+                  <div class="traffic-note">
+                    Includes +{{ Math.round(fast.trafficDelaySeconds / 60) }} min live LA traffic
+                  </div>
+                }
+              </button>
             }
-          } @else {
-            <div class="savings-sub">Computing live fuel &amp; CO₂ comparison…</div>
+
+            @if (ecoRoute(); as eco) {
+              <button
+                type="button"
+                class="route-card route-card-eco"
+                data-testid="route-option-eco"
+                [class.selected]="selectedRouteType() === 'eco'"
+                (click)="selectRouteOption('eco')"
+              >
+                <div class="route-card-top">
+                  <span class="route-tag route-tag-eco">Eco-Friendly</span>
+                  <span class="route-time">{{ formatDuration(eco.durationSeconds) }}</span>
+                </div>
+                <div class="route-card-meta">
+                  <span>{{ formatMiles(eco.distanceMeters) }}</span>
+                  <span>·</span>
+                  <span>{{ formatFuelOrEnergy(eco) }}</span>
+                </div>
+                <div class="eco-note">
+                  {{
+                    eco.isSameAsFastest
+                      ? 'Fastest route is also most energy-efficient'
+                      : 'Optimized for lower fuel / energy burn'
+                  }}
+                </div>
+              </button>
+            }
+          </div>
+
+          @if (ecoSavings(); as savings) {
+            <div class="eco-savings-banner" data-testid="eco-savings-banner">
+              @if (savings.fuelSavedLiters > 0.005) {
+                <div class="savings-title">
+                  Eco Route Savings ({{ emissionType() }})
+                </div>
+                <div class="savings-metrics">
+                  @if (emissionType() === 'ELECTRIC') {
+                    <strong>-{{ savings.energySavedKwh.toFixed(2) }} kWh</strong>
+                  } @else {
+                    <strong>-{{ savings.fuelSavedGallons.toFixed(2) }} gal</strong>
+                    <span>({{ savings.fuelSavedLiters.toFixed(2) }} L)</span>
+                  }
+                  <span class="pill-green">{{ savings.percentSaved }}% less energy</span>
+                  <span class="pill-slate">-{{ savings.co2SavedGrams }}g CO₂</span>
+                </div>
+              } @else {
+                <div class="savings-title">Eco-Efficiency Telemetry ({{ emissionType() }})</div>
+                <div class="savings-sub">
+                  Under current Los Angeles traffic, the fastest route matches the lowest energy profile.
+                </div>
+              }
+            </div>
           }
-        </div>
+        }
       </section>
 
       <!-- 3. Transparent Fare Estimator -->
       <section class="panel-card">
         <div class="panel-header">
-          <h2>Transparent Fare Estimator</h2>
-          <span class="panel-meta">Live distance &amp; time</span>
+          <h2 class="panel-title">Transparent Fare Estimate</h2>
+          <span class="panel-badge">Live Distance + Time</span>
         </div>
 
         <div class="fare-list">
-          @for (fare of fareEstimates; track fare.id) {
+          @for (tier of fareEstimates(); track tier.id) {
             <button
               type="button"
               class="fare-card"
-              [class.selected]="selectedFareTier === fare.id"
-              [attr.data-testid]="'fare-tier-' + fare.id"
-              (click)="selectFareTier(fare.id)"
+              [attr.data-testid]="'fare-tier-' + tier.id"
+              [class.selected]="selectedFareTier() === tier.id"
+              [class.fare-green]="tier.id === 'green'"
+              (click)="selectFareTier(tier.id)"
             >
               <div class="fare-top">
-                <div class="fare-name-group">
-                  <span class="fare-name">{{ fare.name }}</span>
-                  <span class="fare-pill" [class.pill-green]="fare.id === 'green'">{{ fare.badge }}</span>
+                <div>
+                  <div class="fare-name-row">
+                    <span class="fare-name">{{ tier.name }}</span>
+                    <span class="fare-vehicle">{{ tier.vehicleBadge }}</span>
+                  </div>
+                  <div class="fare-tagline">{{ tier.tagline }}</div>
                 </div>
-                <span class="fare-price">\${{ fare.totalFare.toFixed(2) }}</span>
+                <div class="fare-price">{{ formatCurrency(tier.totalFare) }}</div>
               </div>
-              <div class="fare-subtitle">{{ fare.subtitle }}</div>
+
               <div class="fare-breakdown">
-                Base \${{ fare.baseFare.toFixed(2) }} + Dist \${{ fare.distanceFare.toFixed(2) }} + Time \${{ fare.timeFare.toFixed(2) }}
-                @if (fare.greenDiscount > 0) {
-                  <span class="discount-tag">−\${{ fare.greenDiscount.toFixed(2) }} Eco</span>
+                <span>Base {{ formatCurrency(tier.baseFare) }}</span>
+                <span>+ {{ tier.distanceMiles.toFixed(1) }} mi ({{ formatCurrency(tier.distanceFare) }})</span>
+                <span>+ {{ Math.round(tier.durationMinutes) }}m ({{ formatCurrency(tier.timeFare) }})</span>
+                @if (tier.ecoCredit > 0) {
+                  <span class="fare-credit">-{{ formatCurrency(tier.ecoCredit) }} Green</span>
                 }
               </div>
-              <div class="fare-co2">{{ fare.co2Label }}</div>
+
+              @if (tier.id === 'green') {
+                <div class="fare-eco-callout">{{ tier.ecoCallout }}</div>
+              }
             </button>
           }
         </div>
@@ -206,96 +265,206 @@
       <!-- 4. Live Driver Dispatch & ETA Tracker -->
       <section class="panel-card">
         <div class="panel-header">
-          <h2>Live Driver Dispatch</h2>
-          <span class="panel-meta">Route Matrix Closest Match</span>
+          <h2 class="panel-title">Live Driver Dispatch</h2>
+          <span class="panel-badge">Route Matrix + Marker</span>
         </div>
 
         <div class="dispatch-actions">
           <button
             type="button"
-            class="primary-btn"
+            class="btn-primary"
             data-testid="dispatch-driver-btn"
-            (click)="dispatchClosestDriver()"
-            [disabled]="!pickupPlace || !activeRoute || isComputing"
+            (click)="dispatchDriver()"
+            [disabled]="isLoadingTrip() || !activeRoute()"
           >
-            {{ driverTelemetry.driver ? 'Re-Dispatch Closest Driver' : 'Dispatch Closest Driver' }}
+            {{
+              simulation().phase === 'idle'
+                ? 'Dispatch Closest Driver'
+                : 'Re-dispatch Closest Driver'
+            }}
           </button>
+
           <button
             type="button"
-            class="secondary-btn"
+            class="btn-secondary"
             data-testid="toggle-simulation-btn"
             (click)="toggleSimulation()"
-            [disabled]="!pickupPlace || !activeRoute"
+            [disabled]="!simulation().assignedDriver"
           >
-            {{ simulationRunning ? 'Pause' : 'Resume' }}
+            {{
+              simulation().phase === 'completed'
+                ? 'Replay'
+                : simulation().isRunning
+                  ? 'Pause'
+                  : 'Resume'
+            }}
           </button>
         </div>
 
-        <div class="live-eta-box" data-testid="driver-live-eta">
-          @if (driverTelemetry.driver) {
-            <div class="driver-row">
-              <div class="driver-avatar">{{ driverTelemetry.driver.name.charAt(0) }}</div>
-              <div class="driver-info">
+        <div class="driver-eta-card" data-testid="driver-live-eta">
+          @if (simulation().assignedDriver; as driver) {
+            <div class="driver-profile-row">
+              <div>
                 <div class="driver-name">
-                  {{ driverTelemetry.driver.name }}
-                  <span class="driver-rating">★ {{ driverTelemetry.driver.rating.toFixed(2) }}</span>
+                  {{ driver.name }}
+                  <span class="driver-rating">★ {{ driver.rating.toFixed(2) }}</span>
                 </div>
-                <div class="driver-vehicle">
-                  {{ driverTelemetry.driver.vehicleModel }} · {{ driverTelemetry.driver.licensePlate }} ·
-                  <span class="ev-tag">{{ driverTelemetry.driver.emissionType }}</span>
+                <div class="driver-car">
+                  {{ driver.vehicleColor }} {{ driver.vehicleModel }} · {{ driver.plate }}
                 </div>
               </div>
-              <div class="eta-metric">
+              <span class="emission-pill" [class.ev]="driver.emissionType === 'ELECTRIC'">
+                {{ driver.emissionType }}
+              </span>
+            </div>
+
+            <div class="eta-metrics-row">
+              <div>
+                <div class="eta-label">Live Status</div>
+                <div class="eta-value">{{ simulation().statusLabel }}</div>
+              </div>
+              <div class="eta-right">
+                <div class="eta-label">Remaining</div>
                 <div class="eta-value">
-                  {{ driverTelemetry.phase === 'arrived_dropoff' ? '0 min' : formatDuration(driverTelemetry.remainingSeconds) }}
+                  {{ formatMiles(simulation().remainingDistanceMeters) }}
                 </div>
-                <div class="eta-dist">{{ formatDistanceMiles(driverTelemetry.remainingMeters) }}</div>
               </div>
             </div>
 
-            <div class="progress-track">
-              <div class="progress-fill" [style.width.%]="driverTelemetry.progressPercent"></div>
-            </div>
-
-            <div class="telemetry-status">
-              <span>{{ driverTelemetry.statusLabel }}</span>
-              <span>{{ driverTelemetry.progressPercent }}%</span>
+            <div class="progress-track" aria-label="Trip progress">
+              <div class="progress-fill" [style.width.%]="simulation().progressPercent"></div>
             </div>
           } @else {
-            <div class="telemetry-placeholder">
-              Evaluating nearby LA drivers via Route Matrix…
-            </div>
+            <div class="eta-empty">Waiting for route calculation to dispatch nearest driver...</div>
           }
         </div>
 
-        <!-- Nearby Candidate Vehicles Mini-Grid -->
-        <div class="candidates-list">
-          @for (cand of candidateDrivers; track cand.id) {
-            <div class="candidate-row" [class.dispatched]="cand.isDispatched">
-              <span class="cand-name">{{ cand.name }} ({{ cand.emissionType }})</span>
-              <span class="cand-eta">
-                {{ cand.matrixDurationSeconds != null ? formatDuration(cand.matrixDurationSeconds) : '—' }}
-                · {{ formatDistanceMiles(cand.matrixDistanceMeters) }}
-              </span>
-            </div>
-          }
+        <div class="candidate-fleet">
+          <div class="fleet-title">Nearby Los Angeles Drivers</div>
+          <div class="fleet-chips">
+            @for (cand of candidateDrivers(); track cand.id) {
+              <div
+                class="fleet-chip"
+                [class.assigned]="simulation().assignedDriver?.id === cand.id"
+              >
+                <span class="fleet-name">{{ cand.name.split(' ')[0] }} ({{ cand.emissionType }})</span>
+                <span class="fleet-eta">
+                  {{
+                    cand.etaToPickupSeconds != null
+                      ? formatDuration(cand.etaToPickupSeconds)
+                      : '—'
+                  }}
+                </span>
+              </div>
+            }
+          </div>
         </div>
       </section>
     </aside>
 
     <!-- Right Interactive Google Map Canvas -->
-    <section class="map-column">
-      <app-rideshare-map
-        [mapsReady]="mapsReady"
-        [apiKeyMissing]="apiKeyMissing"
-        [pickupPlace]="pickupPlace"
-        [dropoffPlace]="dropoffPlace"
-        [fastestRoute]="fastestRoute"
-        [ecoRoute]="ecoRoute"
-        [selectedRouteKind]="selectedRouteKind"
-        [candidates]="candidateDrivers"
-        [driverTelemetry]="driverTelemetry"
-      />
-    </section>
-  </main>
+    <main class="map-pane" data-testid="rideshare-map">
+      @if (mapsLoader.isReady()) {
+        <google-map
+          #googleMapRef
+          height="100%"
+          width="100%"
+          [center]="mapCenter"
+          [zoom]="mapZoom"
+          [options]="mapOptions"
+          (mapInitialized)="onMapInitialized($event)"
+        >
+          @if (fastestRoute(); as fast) {
+            <map-polyline [path]="fast.path" [options]="fastestPolylineOptions()" />
+          }
+
+          @if (ecoRoute(); as eco) {
+            @if (!eco.isSameAsFastest) {
+              <map-polyline [path]="eco.path" [options]="ecoPolylineOptions()" />
+            }
+          }
+
+          @if (simulation().approachPath.length > 0 && simulation().phase === 'en_route_to_pickup') {
+            <map-polyline
+              [path]="simulation().approachPath"
+              [options]="approachPolylineOptions"
+            />
+          }
+
+          @if (pickupPlace(); as pickup) {
+            <map-advanced-marker
+              [position]="pickup.location"
+              [content]="pickupMarkerContent()"
+              [title]="'Pickup: ' + pickup.displayName"
+              [zIndex]="30"
+            />
+          }
+
+          @if (dropoffPlace(); as dropoff) {
+            <map-advanced-marker
+              [position]="dropoff.location"
+              [content]="dropoffMarkerContent()"
+              [title]="'Drop-off: ' + dropoff.displayName"
+              [zIndex]="30"
+            />
+          }
+
+          @for (item of idleCandidateMarkers(); track item.driver.id) {
+            <map-advanced-marker
+              [position]="item.driver.location"
+              [content]="item.content"
+              [title]="item.driver.name + ' · ' + item.driver.vehicleModel"
+              [zIndex]="15"
+            />
+          }
+
+          @if (simulation().driverPosition; as drvPos) {
+            <map-advanced-marker
+              [position]="drvPos"
+              [content]="driverMarkerRoot()"
+              [title]="'Active Driver: ' + (simulation().assignedDriver?.name ?? 'Driver')"
+              [zIndex]="50"
+              (markerInitialized)="onDriverMarkerInitialized($event)"
+            />
+          }
+        </google-map>
+      } @else {
+        <div class="map-placeholder">
+          <div class="placeholder-card">
+            @if (mapsLoader.loadError()) {
+              <h3>Google Maps API Key Required</h3>
+              <p>{{ mapsLoader.loadError() }}</p>
+              <p class="placeholder-hint">
+                Obtain a free zero-billing Maps Demo Key, set <code>GOOGLE_MAPS_API_KEY</code> in
+                <code>.env</code>, and run <code>node serve-dist.mjs</code>.
+              </p>
+            } @else {
+              <h3>Loading Los Angeles Interactive Map...</h3>
+              <p>Initializing Google Maps JavaScript API libraries (Places, Routes, Marker, Geometry).</p>
+            }
+          </div>
+        </div>
+      }
+
+      <!-- Floating Map Route Legend -->
+      <div class="map-legend" data-testid="map-route-legend">
+        <div class="legend-item">
+          <span class="legend-line fast"></span>
+          <span>Fastest (Traffic-Aware)</span>
+        </div>
+        <div class="legend-item">
+          <span class="legend-line eco"></span>
+          <span>Eco-Friendly Route</span>
+        </div>
+        <div class="legend-item">
+          <span class="legend-line approach"></span>
+          <span>Driver Pickup Approach</span>
+        </div>
+        <div class="legend-item">
+          <span class="legend-dot driver"></span>
+          <span>Live Dispatched Driver</span>
+        </div>
+      </div>
+    </main>
+  </div>
 </div>

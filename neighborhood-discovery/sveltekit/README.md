@@ -1,99 +1,101 @@
-# Hyperlocal Neighborhood Directory & Spot Mapper — SvelteKit + TypeScript (`@googlemaps/js-api-loader` + Native Web Components)
+# Hyperlocal Neighborhood Directory & Spot Mapper — SvelteKit + TypeScript (`@googlemaps/js-api-loader` + Native Web Components: `Map`, `AdvancedMarkerElement`, `PinElement`, `Place`, `PlaceAutocompleteElement`, `Geocoder`)
 
-A standalone Central London neighborhood discovery, side-by-side business comparison, and community spot-mapping web application built with **SvelteKit 2**, **Svelte 5**, **TypeScript**, and modern **Google Maps Platform** APIs (`Map`, `AdvancedMarkerElement`, `PinElement`, `Circle`, `Place`, `PlaceAutocompleteElement`, and `Geocoder`).
+A neighborhood directory, place comparison, and community spot-mapping app set in Central London, with standalone implementations in 9 web frameworks. Use it as a starting point for local guides that help people browse nearby venues, compare options, and note places of interest.
+
+## Highlights
+
+- Search for an address or neighborhood and browse nearby places within a 5 km radius.
+- Filter results across restaurants, cafes, museums, and parks using color-coded map markers.
+- Open a details drawer showing live ratings, price levels, opening hours, and reviews, and compare up to three places side by side.
+- Click anywhere on the map to look up a street address and coordinates or pin a new community spot.
 
 ## Google Maps Platform APIs & Classes Used
 
-- **Maps JavaScript API (`maps`, `marker`, `core` libraries)** — 2D vector `google.maps.Map` (`mapId: 'DEMO_MAP_ID'`, `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`), `google.maps.Circle` (5 km radius boundary), `AdvancedMarkerElement`, and `PinElement` (`glyphText`).
-- **Places API (New) (`places` library)** — `PlaceAutocompleteElement` (`gmp-select` event + `event.placePrediction.toPlace().fetchFields()`), `Place.searchNearby`, `Place.searchByText`, and `Place.fetchFields`.
-- **Geocoding API (`geocoding` library)** — `Geocoder.geocode` for forward address/neighborhood lookup and map-click reverse geocoding.
+- [Maps JavaScript API](https://developers.google.com/maps/documentation/javascript?utm_campaign=gmp_git_agentsamples_v1.0.0): `Map` (`mapId: 'DEMO_MAP_ID'`, `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`), `Circle`, `InfoWindow`
+- [Advanced Markers](https://developers.google.com/maps/documentation/javascript/advanced-markers/overview?utm_campaign=gmp_git_agentsamples_v1.0.0): `AdvancedMarkerElement`, `PinElement` (with `glyphText` and `marker.append(pin)`)
+- [Places API (New)](https://developers.google.com/maps/documentation/javascript/place?utm_campaign=gmp_git_agentsamples_v1.0.0): `PlaceAutocompleteElement` (`gmp-select` event + `event.placePrediction.toPlace().fetchFields()`), `Place.searchNearby`, `Place.searchByText`, `place.fetchFields`
+- [Geocoding API](https://developers.google.com/maps/documentation/javascript/geocoding?utm_campaign=gmp_git_agentsamples_v1.0.0): `Geocoder` for forward address geocoding and map-click reverse geocoding
+- [JS API Loader v2](https://developers.google.com/maps/documentation/javascript/load-maps-js-api?utm_campaign=gmp_git_agentsamples_v1.0.0): `setOptions()` and `importLibrary()`
 
-Official documentation:
-- [Maps JavaScript API Overview](https://developers.google.com/maps/documentation/javascript/overview?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Places API (New) in Maps JS](https://developers.google.com/maps/documentation/javascript/place?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [PlaceAutocompleteElement Guide](https://developers.google.com/maps/documentation/javascript/place-autocomplete-new?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Geocoding Service in Maps JS](https://developers.google.com/maps/documentation/javascript/geocoding?utm_campaign=gmp_git_agentsamples_v1.0.0)
-- [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0)
+## Setup & Local Development
 
-## Quickstart & Setup
+### 1. Get a Google Maps API Key
 
-### 1. Obtain a Google Maps Platform API Key
+**Option A — Zero-billing prototyping (Maps Demo Key):**
+1. Visit the [Google Maps Demo Key page](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
+2. Sign in with a Google account (no billing card required) and accept the Maps Demo Project Terms.
+3. Generate and copy your demo key. *(Note: the Demo Key has daily quota limits and is intended for prototyping only.)*
 
-#### Option A: Free Zero-Billing Maps Demo Key (Prototyping Only)
-1. Open the [Maps Demo Key Portal](https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentsamples_v1.0.0).
-2. Sign in with any Google account (no billing card required).
-3. Accept the Maps Demo Project Terms when prompted.
-4. Click to generate and reveal your demo API key.
-5. Note that the Maps Demo Key has a daily reset quota and is intended for prototyping only (not production).
-
-#### Option B: Production Google Cloud API Key
-1. Create or select a project in the [Google Cloud Console Credentials Page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
+**Option B — Production Google Cloud API Key:**
+1. Create or select a project in the [Google Cloud Console Credentials page](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentsamples_v1.0.0).
 2. Enable **Maps JavaScript API**, **Places API (New)**, and **Geocoding API**.
-3. Restrict your key by **HTTP referrer** and designated APIs following [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
+3. Restrict your key by HTTP referrer and allowed APIs following [API Security Best Practices](https://developers.google.com/maps/api-security-best-practices?utm_campaign=gmp_git_agentsamples_v1.0.0).
 
-### 2. Configure Environment Variables
-
-Copy `.env.example` to `.env` and set your key:
+### 2. Configure Environment & Run
 
 ```bash
 cp .env.example .env
-```
+# Edit .env and set PUBLIC_GOOGLE_MAPS_API_KEY=<your_api_key>
 
-```env
-PUBLIC_GOOGLE_MAPS_API_KEY=your_actual_key_here
-```
-
-SvelteKit reads `PUBLIC_GOOGLE_MAPS_API_KEY` at runtime via `$env/dynamic/public`, so builds succeed cleanly without baking secrets into client bundles.
-
-### 3. Install, Typecheck, Build & Run
-
-```bash
 npm install --no-audit --no-fund
 npm run check
+npm run dev
+```
+
+For production preview:
+
+```bash
 npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-For local development with hot reload:
-
-```bash
-npm run dev
-```
-
 ## Architecture Summary
 
-- **SSR-Safe Client Initialization ([`src/routes/+page.svelte`](src/routes/+page.svelte)):** All Google Maps Platform loading happens inside Svelte's `onMount` lifecycle so server-side rendering never references `window` or `document`.
-- **Modern Loader & SDK Wrapper ([`src/lib/maps.ts`](src/lib/maps.ts)):** Uses `@googlemaps/js-api-loader` v2 (`setOptions` + `importLibrary`) on the `weekly` channel with `region: 'GB'` and `language: 'en'`.
-- **Balanced 5 km Discovery:** Pre-seeded in Central London (`51.5118, -0.1280`, zoom `13`), querying `Place.searchNearby` across `restaurant`, `cafe`, `museum`, and `park` primary types inside a 5,000 m `locationRestriction` circle.
-- **Weekly-Channel Safe Hours & Markers:** Reads `regularOpeningHours.weekdayDescriptions` instead of beta-only `Place.prototype.isOpen()`, renders `PinElement` directly via `marker.append(pin)`, and binds standard `'click'` listeners on `AdvancedMarkerElement`.
-- **Reverse Geocoding & Community Spots:** Clicking anywhere on the map triggers `Geocoder.geocode({ location })` (with `clickable: false` on the radius `Circle` so clicks pass through) and lets users pin session-scoped community spots onto the map.
+- **SSR-Safe Client Hydration:** All Google Maps loading (`setOptions` and `importLibrary`) is strictly guarded inside Svelte's `onMount` lifecycle in [`src/routes/+page.svelte`](src/routes/+page.svelte), reading `PUBLIC_GOOGLE_MAPS_API_KEY` via SvelteKit 3's dynamic public env module (`$app/env/public` configured in [`src/env.ts`](src/env.ts)) so builds succeed without baking secrets.
+- **Zero-CORS Client Architecture:** Uses official Maps JS SDK classes (`Place.searchNearby`, `Place.fetchFields`, `PlaceAutocompleteElement`, `Geocoder`) directly through `importLibrary()`.
+- **Modular Svelte 5 Components:**
+  - [`src/lib/maps-service.ts`](src/lib/maps-service.ts) — Loader setup, Places API (New) queries, Geocoding, and `AdvancedMarkerElement` builders
+  - [`src/lib/types.ts`](src/lib/types.ts) — Central London neighborhood presets, category styles, and formatting helpers
+  - [`src/lib/components/HeaderBar.svelte`](src/lib/components/HeaderBar.svelte) — `PlaceAutocompleteElement` mount, Geocode trigger, neighborhood presets, 5 km circle toggle
+  - [`src/lib/components/DirectorySidebar.svelte`](src/lib/components/DirectorySidebar.svelte) — Category filters, scrollable venue cards, and session Community Spots list
+  - [`src/lib/components/PlaceDetailsDrawer.svelte`](src/lib/components/PlaceDetailsDrawer.svelte) — Live Place details, opening hours, reviews, and reverse-geocode Community Spot form
+  - [`src/lib/components/ComparisonPanel.svelte`](src/lib/components/ComparisonPanel.svelte) — Side-by-side comparison for up to 3 places
 
-### Core Implementation Snippet (`src/lib/maps.ts`)
+### Core Implementation Snippet
 
 ```ts
-import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
+setOptions({
+  key: apiKey,
+  v: 'weekly',
+  language: 'en',
+  region: 'GB'
+});
 
-setOptions({ key: apiKey, v: 'weekly', language: 'en', region: 'GB' });
 const [mapsLib, markerLib, placesLib, geocodingLib] = await Promise.all([
-	importLibrary('maps'),
-	importLibrary('marker'),
-	importLibrary('places'),
-	importLibrary('geocoding')
+  importLibrary('maps'),
+  importLibrary('marker'),
+  importLibrary('places'),
+  importLibrary('geocoding')
 ]);
 
-const { places } = await placesLib.Place.searchNearby({
-	fields: ['id', 'displayName', 'formattedAddress', 'location', 'rating', 'priceLevel', 'regularOpeningHours'],
-	locationRestriction: { center: { lat: 51.5118, lng: -0.128 }, radius: 5000 },
-	includedPrimaryTypes: ['restaurant'],
-	maxResultCount: 6,
-	internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
+const map = new mapsLib.Map(container, {
+  center: { lat: 51.5118, lng: -0.128 },
+  zoom: 13,
+  mapId: 'DEMO_MAP_ID',
+  internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']
 });
 ```
 
-## Sibling Implementations
+## Compliance & License Notice
+
+- Usage of Google Maps Platform products and services may incur costs against your Google Cloud billing account when moving beyond the Maps Demo Key. See the [Google Maps Platform Terms of Service](https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentsamples_v1.0.0) and [API Key Restriction Documentation](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentsamples_v1.0.0).
+- Google-sourced code snippets are provided "as-is" under the [Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0). This license covers only Google-sourced snippets, not the full generated application output.
+
+## All Framework Implementations
 
 - [`static-vanilla-js`](../static-vanilla-js/)
 - [`react-vite`](../react-vite/)
+- [`react18-vite`](../react18-vite/)
 - [`nextjs`](../nextjs/)
 - [`sveltekit`](../sveltekit/) *(current implementation)*
 - [`vue-vite`](../vue-vite/)

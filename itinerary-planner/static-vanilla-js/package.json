@@ -10,6 +10,6 @@
     "build": "node --check app.js && node --check server.mjs && node -e \"import('node:fs').then((fs)=>{for (const f of ['index.html','app.js','styles.css','server.mjs','package.json','.env.example','.gitignore','README.md','AGENTS.md']){if(!fs.existsSync(f))throw new Error('Missing '+f);}}).catch((e)=>{console.error(e);process.exit(1);})\""
   },
   "dependencies": {
-    "@googlemaps/js-api-loader": "^2.0.2"
+    "@googlemaps/js-api-loader": "^2.1.3"
   }
 }

@@ -1,108 +1,117 @@
-import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { resolveServerApiKey } from '$lib/server/gmpKey';
+import { getServerGoogleMapsApiKey, secureJson } from '#lib/server/mapsKey.ts';
 
-interface LatLng {
-  lat: number;
-  lng: number;
+const ELEVATION_API_URL = 'https://maps.googleapis.com/maps/api/elevation/json';
+
+interface LatLngInput {
+	lat?: unknown;
+	lng?: unknown;
 }
 
-function serializeCoords(points: LatLng[]): string {
-  return points.map((pt) => `${pt.lat.toFixed(6)},${pt.lng.toFixed(6)}`).join('|');
+interface ElevationRequestBody {
+	path?: unknown;
+	samples?: unknown;
+	locations?: unknown;
 }
 
-function isValidCoord(pt: unknown): pt is LatLng {
-  if (!pt || typeof pt !== 'object') return false;
-  const candidate = pt as Record<string, unknown>;
-  return (
-    typeof candidate.lat === 'number' &&
-    Number.isFinite(candidate.lat) &&
-    candidate.lat >= -90 &&
-    candidate.lat <= 90 &&
-    typeof candidate.lng === 'number' &&
-    Number.isFinite(candidate.lng) &&
-    candidate.lng >= -180 &&
-    candidate.lng <= 180
-  );
+function parseCoords(list: unknown): Array<{ lat: number; lng: number }> | null {
+	if (!Array.isArray(list) || list.length === 0 || list.length > 512) {
+		return null;
+	}
+	const parsed: Array<{ lat: number; lng: number }> = [];
+	for (const item of list) {
+		const candidate = item as LatLngInput;
+		if (
+			typeof candidate?.lat !== 'number' ||
+			typeof candidate?.lng !== 'number' ||
+			!Number.isFinite(candidate.lat) ||
+			!Number.isFinite(candidate.lng)
+		) {
+			return null;
+		}
+		parsed.push({ lat: candidate.lat, lng: candidate.lng });
+	}
+	return parsed;
 }
 
-export const POST: RequestHandler = async ({ request, fetch }) => {
-  const apiKey = resolveServerApiKey();
-  if (!apiKey) {
-    return json(
-      { error: 'PUBLIC_GOOGLE_MAPS_API_KEY is not configured on the server.', results: [] },
-      { status: 503 }
-    );
-  }
+export const POST: RequestHandler = async ({ request }) => {
+	const apiKey = getServerGoogleMapsApiKey();
+	if (!apiKey) {
+		return secureJson(
+			{
+				error: 'Missing Google Maps API key on server. Configure PUBLIC_GOOGLE_MAPS_API_KEY in .env.'
+			},
+			503
+		);
+	}
 
-  let body: { path?: LatLng[]; samples?: number; locations?: LatLng[] };
-  try {
-    body = (await request.json()) as {
-      path?: LatLng[];
-      samples?: number;
-      locations?: LatLng[];
-    };
-  } catch {
-    return json({ error: 'Invalid JSON request body.' }, { status: 400 });
-  }
+	let body: ElevationRequestBody;
+	try {
+		body = (await request.json()) as ElevationRequestBody;
+	} catch {
+		return secureJson({ error: 'Invalid JSON request body' }, 400);
+	}
 
-  const params = new URLSearchParams();
+	const params = new URLSearchParams({ key: apiKey });
 
-  if (Array.isArray(body.path) && body.path.length >= 2) {
-    const validPath = body.path.filter(isValidCoord);
-    if (validPath.length < 2) {
-      return json({ error: 'Valid path with at least 2 coordinates is required.' }, { status: 400 });
-    }
-    const sampleCount = Math.min(512, Math.max(2, Math.round(Number(body.samples ?? 48))));
-    params.set('path', serializeCoords(validPath));
-    params.set('samples', String(sampleCount));
-  } else if (Array.isArray(body.locations) && body.locations.length >= 1) {
-    const validLocations = body.locations.filter(isValidCoord).slice(0, 512);
-    if (validLocations.length === 0) {
-      return json({ error: 'Valid locations array is required.' }, { status: 400 });
-    }
-    params.set('locations', serializeCoords(validLocations));
-  } else {
-    return json({ error: 'Provide either path (2+ points) or locations (1+ points).' }, { status: 400 });
-  }
+	if (body.path !== undefined) {
+		const pathCoords = parseCoords(body.path);
+		if (!pathCoords || pathCoords.length < 2) {
+			return secureJson({ error: 'path must be an array of at least 2 lat/lng points' }, 400);
+		}
+		const samples =
+			typeof body.samples === 'number' &&
+			Number.isFinite(body.samples) &&
+			body.samples >= 2 &&
+			body.samples <= 256
+				? Math.floor(body.samples)
+				: 48;
 
-  params.set('key', apiKey);
+		params.set('path', pathCoords.map((p) => `${p.lat},${p.lng}`).join('|'));
+		params.set('samples', String(samples));
+	} else if (body.locations !== undefined) {
+		const locCoords = parseCoords(body.locations);
+		if (!locCoords) {
+			return secureJson({ error: 'locations must be a non-empty array of lat/lng points' }, 400);
+		}
+		params.set('locations', locCoords.map((p) => `${p.lat},${p.lng}`).join('|'));
+	} else {
+		return secureJson({ error: 'Either path or locations must be provided' }, 400);
+	}
 
-  const upstreamRes = await fetch(
-    `https://maps.googleapis.com/maps/api/elevation/json?${params.toString()}`
-  );
+	try {
+		const upstreamResponse = await fetch(`${ELEVATION_API_URL}?${params.toString()}`);
+		const payload = await upstreamResponse.json();
 
-  if (!upstreamRes.ok) {
-    const errText = await upstreamRes.text();
-    return json(
-      { error: 'Elevation API request failed.', detail: errText, results: [] },
-      { status: upstreamRes.status }
-    );
-  }
+		if (!upstreamResponse.ok || (payload.status && payload.status !== 'OK')) {
+			return secureJson(
+				{
+					error: payload?.error_message || `Elevation API status: ${payload?.status ?? upstreamResponse.status}`,
+					status: payload?.status ?? 'ERROR'
+				},
+				upstreamResponse.ok ? 502 : upstreamResponse.status
+			);
+		}
 
-  const data = (await upstreamRes.json()) as {
-    status: string;
-    error_message?: string;
-    results?: Array<{
-      elevation: number;
-      location: { lat: number; lng: number };
-      resolution: number;
-    }>;
-  };
+		const results = Array.isArray(payload.results)
+			? payload.results.map(
+					(item: {
+						elevation: number;
+						location: { lat: number; lng: number };
+						resolution: number;
+					}) => ({
+						elevation: item.elevation,
+						location: item.location,
+						resolution: item.resolution
+					})
+				)
+			: [];
 
-  if (data.status !== 'OK') {
-    return json(
-      {
-        error: data.error_message || `Elevation API returned status ${data.status}`,
-        status: data.status,
-        results: []
-      },
-      { status: 502 }
-    );
-  }
-
-  return json({
-    status: data.status,
-    results: data.results ?? []
-  });
+		return secureJson({ results, status: 'OK' });
+	} catch (err) {
+		return secureJson(
+			{ error: err instanceof Error ? err.message : 'Upstream Elevation API error' },
+			502
+		);
+	}
 };

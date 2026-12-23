@@ -1,10 +1,21 @@
+# Dependencies
 node_modules/
+
+# Build outputs
 dist/
 build/
 .next/
 .svelte-kit/
-.venv/
-.env
-.env.local
 .angular/
 out-tsc/
+
+# Python virtualenvs
+.venv/
+
+# Environment files
+.env
+.env.local
+
+# Logs & OS files
+*.log
+.DS_Store
