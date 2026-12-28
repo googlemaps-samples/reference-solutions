@@ -1,0 +1,267 @@
+name: Auto-Remediate Sample CVEs
+
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Weekly Mondays 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      max_apps_per_run:
+        description: 'Maximum vulnerable apps to process per run'
+        required: false
+        default: '10'
+        type: string
+      apps:
+        description: 'Optional comma-separated <solution>/<framework> overrides (e.g. storefront-sample/sveltekit)'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Scan only without opening PRs or issues'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: cve-remediation-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  id-token: write
+
+jobs:
+  remediate-cves:
+    name: Scan & Remediate Fixable High/Critical CVEs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: vars.GMP_CVE_POLICY != 'off'
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Authenticate to Google Cloud via OIDC WIF (optional Tier-2 Vertex AI)
+        id: gcp_auth
+        if: vars.ENABLE_AGENT_CVE_REPAIR == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCP_SERVICE_ACCOUNT != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Scan all standalone samples for fixable high/critical CVEs
+        id: scan
+        env:
+          MAX_APPS: ${{ inputs.max_apps_per_run || '10' }}
+          OVERRIDE_APPS: ${{ inputs.apps || '' }}
+          GMP_CVE_POLICY: ${{ vars.GMP_CVE_POLICY || 'fixable-high' }}
+        run: |
+          if [ -n "$OVERRIDE_APPS" ]; then
+            node -e "
+              const apps = process.env.OVERRIDE_APPS.split(',').map(s => s.trim()).filter(Boolean).map(a => {
+                const [solution_id, framework] = a.split('/');
+                return { solution_id, framework, cve_fingerprint: a + ':manual', summary_comment_marker: '<!-- cve-fingerprint: ' + a + ':manual -->', needs_major_upgrade: false };
+              });
+              require('node:fs').writeFileSync('cve-scan.json', JSON.stringify({ vulnerable_apps: apps.length, apps }, null, 2));
+            "
+          else
+            node .github/scripts/verify_sample.mjs scan --max-apps "$MAX_APPS" --policy "$GMP_CVE_POLICY" --json-out cve-scan.json
+          fi
+          COUNT=$(jq '.vulnerable_apps' cve-scan.json)
+          echo "vulnerable_count=${COUNT}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Playwright Chromium (only when vulnerable apps found and Maps key present)
+        if: steps.scan.outputs.vulnerable_count != '0' && inputs.dry_run != true && env.HAS_MAPS_KEY == 'true'
+        env:
+          HAS_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY != '' }}
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Ensure circuit-breaker labels exist
+        if: steps.scan.outputs.vulnerable_count != '0' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create "cve-repair-attempted" --color "0e8a16" --description "Automated CVE remediation attempted" --force || true
+          gh label create "needs-human-review" --color "d93f0b" --description "Circuit breaker: automated CVE repair stopped; human review required" --force || true
+          gh label create "tier2-human-review" --color "fbca04" --description "Tier-2 source code edit requires human review (no auto-merge)" --force || true
+
+      - name: Remediate vulnerable apps with loop circuit breakers
+        if: steps.scan.outputs.vulnerable_count != '0' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+          GOOGLE_CLOUD_LOCATION: ${{ vars.GOOGLE_CLOUD_LOCATION || 'global' }}
+          GMP_MODEL: ${{ vars.GMP_MODEL || 'gemini-flash-latest' }}
+          GMP_CVE_POLICY: ${{ vars.GMP_CVE_POLICY || 'fixable-high' }}
+          ENABLE_TIER1_AUTOMERGE: ${{ vars.ENABLE_TIER1_AUTOMERGE || 'true' }}
+          ENABLE_AGENT_CVE_REPAIR: ${{ vars.ENABLE_AGENT_CVE_REPAIR || 'false' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          OPEN_ITEMS=$(gh api "repos/${REPO}/issues?state=open&per_page=100")
+
+          jq -c '.apps[]' cve-scan.json | while read -r APP_JSON; do
+            SOL=$(echo "$APP_JSON" | jq -r '.solution_id')
+            FW=$(echo "$APP_JSON" | jq -r '.framework')
+            FP=$(echo "$APP_JSON" | jq -r '.cve_fingerprint')
+            MARKER=$(echo "$APP_JSON" | jq -r '.summary_comment_marker')
+            APP_ID="${SOL}/${FW}"
+
+            # Circuit Breaker: skip permanently if an open PR/issue already holds this fingerprint or stop-label
+            if echo "$OPEN_ITEMS" | jq -e --arg m "$MARKER" --arg app "$APP_ID" '
+              any(.[]; ((.body // "") | contains($m)) or (
+                ([.labels[].name] | any(. == "needs-human-review" or . == "cve-repair-attempted"))
+                and ((.title // "") | contains($app))
+              ))
+            ' >/dev/null; then
+              echo "CIRCUIT BREAKER: Skipping ${APP_ID} (already tracked by open PR/issue for ${FP})."
+              continue
+            fi
+
+            git checkout main
+            git reset --hard origin/main
+            git clean -fd -e cve-scan.json -e node_modules -e .github-verify-artifacts
+
+            BRANCH="cve-auto-fix/${SOL}-${FW}"
+            git checkout -B "$BRANCH"
+
+            # Tier 1: Deterministic non-breaking upgrade + Phase 4/5/6 verification (0 LLM calls)
+            set +e
+            node .github/scripts/verify_sample.mjs verify \
+              --apps "$APP_ID" \
+              --tier1-fix \
+              --policy "$GMP_CVE_POLICY" \
+              --summary-md tier1-summary.md \
+              --summary-json tier1-summary.json \
+              --screenshots-dir .github-verify-artifacts
+            TIER1_RC=$?
+            set -e
+
+            rm -rf "${APP_ID}/node_modules" "${APP_ID}/.venv"
+            git diff --name-only > tier1-changed.txt
+
+            if [ "$TIER1_RC" -eq 0 ] && [ -s tier1-changed.txt ]; then
+              # Re-evaluate strict Tier-1 auto-merge eligibility with exact changed-files list
+              ELIGIBLE=$(node -e "
+                const fs = require('node:fs');
+                const files = fs.readFileSync('tier1-changed.txt','utf8').split(/\r?\n/).filter(Boolean);
+                const allowed = new Set(['package.json','package-lock.json','requirements.txt','verification_report.md','screenshot.png']);
+                const onlyManifest = files.length > 0 && files.every(f => allowed.has(f.split('/').pop()) || /^[^/]+\/screenshots\/[^/]+\.png$/.test(f));
+                const sum = JSON.parse(fs.readFileSync('tier1-summary.json','utf8'));
+                console.log(onlyManifest && sum.all_passed && sum.tier1_automerge_eligible ? 'true' : 'false');
+              ")
+              git add "$APP_ID"
+              git commit -m "chore(deps): auto-fix CVE in ${APP_ID}"
+              git push -f origin "$BRANCH"
+              {
+                cat tier1-summary.md
+                echo ""
+                echo "$MARKER"
+              } > pr-body.md
+              PR_URL=$(gh pr create \
+                --base main \
+                --head "$BRANCH" \
+                --title "chore(deps): auto-fix CVE in ${APP_ID}" \
+                --body-file pr-body.md \
+                --label "cve-repair-attempted")
+              if [ "$ELIGIBLE" = "true" ] && [ "$ENABLE_TIER1_AUTOMERGE" != "false" ]; then
+                gh pr merge "$PR_URL" --auto --squash || true
+              fi
+              continue
+            fi
+
+            # Tier 2 (Optional, opt-in via ENABLE_AGENT_CVE_REPAIR=true): bounded agentic repair (max 3 attempts)
+            git checkout -- "$APP_ID" || true
+            if [ "$ENABLE_AGENT_CVE_REPAIR" = "true" ] && { [ -n "$GEMINI_API_KEY" ] || [ -n "$GOOGLE_ACCESS_TOKEN" ]; }; then
+              BRANCH_T2="cve-tier2-repair/${SOL}-${FW}"
+              git checkout -B "$BRANCH_T2"
+              set +e
+              node .github/scripts/verify_sample.mjs tier2-repair \
+                --app "$APP_ID" \
+                --max-retries 3 \
+                --policy "$GMP_CVE_POLICY" \
+                --summary-md tier2-summary.md \
+                --summary-json tier2-summary.json \
+                --screenshots-dir .github-verify-artifacts
+              TIER2_RC=$?
+              set -e
+              rm -rf "${APP_ID}/node_modules" "${APP_ID}/.venv"
+
+              if [ "$TIER2_RC" -eq 0 ] && [ -n "$(git status --porcelain "$APP_ID")" ]; then
+                git add "$APP_ID"
+                git commit -m "fix(deps): Tier-2 CVE repair for ${APP_ID}"
+                git push -f origin "$BRANCH_T2"
+                {
+                  cat tier2-summary.md
+                  echo ""
+                  echo "Tier-2 source/config edits require human review (auto-merge is strictly disabled)."
+                  echo ""
+                  echo "$MARKER"
+                } > pr-body-t2.md
+                gh pr create \
+                  --base main \
+                  --head "$BRANCH_T2" \
+                  --title "fix(deps): Tier-2 CVE repair for ${APP_ID}" \
+                  --body-file pr-body-t2.md \
+                  --label "cve-repair-attempted,tier2-human-review"
+                continue
+              fi
+            fi
+
+            # Stop permanently: open a needs-human-review issue carrying the deterministic CVE fingerprint
+            SUMMARY_FILE="tier1-summary.md"
+            [ -f tier2-summary.md ] && SUMMARY_FILE="tier2-summary.md"
+            {
+              echo "Automated CVE remediation could not resolve **\`${APP_ID}\`** without manual intervention."
+              echo ""
+              [ -f "$SUMMARY_FILE" ] && cat "$SUMMARY_FILE"
+              echo ""
+              echo "### Local Repair Command (\`agent-samples\`)"
+              echo '```bash'
+              echo "poetry run gmp-web-builder --repair-cve --solution-id ${SOL} --frameworks ${FW} --max-retries 3"
+              echo '```'
+              echo ""
+              echo "This issue prevents automated retries for fingerprint \`${FP}\` until closed or the \`needs-human-review\` label is removed."
+              echo ""
+              echo "$MARKER"
+            } > issue-body.md
+            gh issue create \
+              --title "security: manual CVE upgrade needed for ${APP_ID}" \
+              --body-file issue-body.md \
+              --label "needs-human-review,cve-repair-attempted"
+          done
+
+      - name: Upload sweep artifacts & screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cve-sweep-${{ github.run_id }}
+          path: |
+            cve-scan.json
+            tier1-summary.md
+            tier1-summary.json
+            tier2-summary.md
+            tier2-summary.json
+            .github-verify-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14

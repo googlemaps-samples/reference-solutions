@@ -1,0 +1,80 @@
+name: PR Summary & Tier-1 Auto-Merge
+
+# Runs in the privileged base-branch context AFTER `Verify Sample PRs` completes,
+# without ever checking out untrusted PR code. This allows posting PR summaries
+# and enabling Tier-1 auto-merge safely on Dependabot PRs (whose `pull_request`
+# tokens are read-only by GitHub platform design).
+on:
+  workflow_run:
+    workflows: ['Verify Sample PRs']
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  comment-and-automerge:
+    name: Post Summary & Evaluate Tier-1 Auto-Merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    steps:
+      - name: Download verification bundle from triggering workflow run
+        id: download
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p bundle
+          gh run download "$RUN_ID" --repo "$REPO" --name pr-verification-bundle --dir bundle
+
+      - name: Post or update PR verification summary comment
+        if: steps.download.outcome == 'success' && hashFiles('bundle/verify-summary.md') != '' && hashFiles('bundle/pr-meta.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          PR_NUMBER=$(jq -r '.pr_number' bundle/pr-meta.json)
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid PR number in bundle metadata; aborting."
+            exit 1
+          fi
+          EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.body | contains("<!-- gmp-sample-verify-summary -->")) | .id' | head -n 1 || true)
+          if [ -n "$EXISTING_ID" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" -F body=@bundle/verify-summary.md
+          else
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file bundle/verify-summary.md
+          fi
+
+      - name: Enable Tier-1 Auto-Merge (strict 5-check guard)
+        if: >
+          steps.download.outcome == 'success' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          vars.ENABLE_TIER1_AUTOMERGE != 'false' &&
+          hashFiles('bundle/verify-summary.json') != '' &&
+          hashFiles('bundle/pr-meta.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          PR_NUMBER=$(jq -r '.pr_number' bundle/pr-meta.json)
+          ACTOR=$(jq -r '.actor' bundle/pr-meta.json)
+          HEAD_REF=$(jq -r '.head_ref' bundle/pr-meta.json)
+
+          if [ "$ACTOR" != "dependabot[bot]" ] && [[ "$HEAD_REF" != cve-auto-fix/* ]]; then
+            echo "Actor (${ACTOR}) / branch (${HEAD_REF}) is not an automated Tier-1 update; skipping auto-merge."
+            exit 0
+          fi
+
+          if jq -e '.all_passed == true and .tier1_automerge_eligible == true' bundle/verify-summary.json >/dev/null; then
+            echo "All 5 Tier-1 guards passed; enabling squash auto-merge on PR #${PR_NUMBER}."
+            gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash
+          else
+            echo "Tier-1 auto-merge criteria not met; leaving PR #${PR_NUMBER} for human review."
+          fi

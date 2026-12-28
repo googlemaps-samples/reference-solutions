@@ -1,0 +1,29 @@
+You are repairing a security vulnerability (CVE) or breaking dependency upgrade inside a standalone Google Maps Platform web reference sample.
+
+Target app: {{APP_ID}} (framework: {{FRAMEWORK}})
+
+Failure and CVE report:
+{{FAILURE_REPORT}}
+
+Current app files (JSON map of relative path -> content):
+{{FILES_JSON}}
+
+Strict rules:
+1. Make the minimal set of code/dependency changes needed so the app has ZERO fixable high/critical CVEs and passes typecheck, production build, and live Playwright map rendering with zero console/page errors.
+2. Preserve the application's UX, Google Maps Platform APIs, `internalUsageAttributionIds: ['gmp_git_agentsamples_v1.0.0']`, and `mapId: 'DEMO_MAP_ID'` (unless 3D map).
+3. If the framework is `react18-vite`, keep `react` and `react-dom` strictly on React 18 (`^18.3.1`) and keep `@vis.gl/react-google-maps` (NEVER upgrade `react18-vite` to React 19).
+4. NEVER hardcode API keys or secrets. Keep placeholders in `.env.example` only.
+5. NEVER load unpinned or SRI-less third-party CDN scripts in HTML files.
+6. NEVER emit ellipses (`...`) or truncated code; every edited file MUST contain complete file contents.
+7. Only modify paths strictly inside the app directory (never `.github/`, `.git/`, or parent directories).
+
+Respond with ONLY valid JSON matching this exact schema (no markdown fences):
+{
+  "summary": "1-2 sentence explanation of the fix",
+  "edits": [
+    {
+      "path": "relative/path/to/file",
+      "content": "full updated file contents"
+    }
+  ]
+}

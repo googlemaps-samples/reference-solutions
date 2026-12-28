@@ -1,0 +1,126 @@
+name: Verify Sample PRs
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '*/*/package.json'
+      - '*/*/package-lock.json'
+      - '*/*/requirements.txt'
+      - '*/*/src/**'
+      - '*/*/app/**'
+      - '*/*/public/**'
+      - '*/*/static/**'
+      - '*/*/index.html'
+      - '*/*/app.js'
+      - '*/*/server.mjs'
+      - '*/*/serve-dist.mjs'
+      - '*/*/main.py'
+      - '*/*/vite.config.*'
+      - '*/*/next.config.*'
+      - '*/*/angular.json'
+      - '*/*/tsconfig*.json'
+
+concurrency:
+  group: verify-sample-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify-changed-samples:
+    name: Verify Changed Standalone Apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Never expose GOOGLE_MAPS_API_KEY to untrusted third-party fork PRs
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Detect changed solution/framework apps
+        id: detect
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_ACTOR: ${{ github.actor }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          git diff --name-only "origin/${BASE_REF}...HEAD" > changed_files.txt
+          cat changed_files.txt
+          APPS=$(node -e "
+            const fs = require('node:fs');
+            const fws = new Set(['static-vanilla-js','react-vite','react18-vite','nextjs','sveltekit','vue-vite','angular','python-fastapi','nodejs-web']);
+            const seen = new Set();
+            for (const line of fs.readFileSync('changed_files.txt','utf8').split(/\r?\n/)) {
+              const parts = line.trim().split('/');
+              if (parts.length >= 3 && fws.has(parts[1]) && fs.existsSync(parts[0] + '/' + parts[1])) {
+                seen.add(parts[0] + '/' + parts[1]);
+              }
+            }
+            console.log([...seen].sort().join(','));
+          ")
+          echo "apps=${APPS}" >> "$GITHUB_OUTPUT"
+          APPS_LIST="$APPS" node -e "
+            const fs = require('node:fs');
+            fs.writeFileSync('pr-meta.json', JSON.stringify({
+              pr_number: Number(process.env.PR_NUMBER),
+              actor: process.env.PR_ACTOR,
+              head_ref: process.env.HEAD_REF,
+              apps: process.env.APPS_LIST ? process.env.APPS_LIST.split(',') : []
+            }, null, 2) + '\n');
+          "
+
+      - name: Install Playwright Chromium (only when Maps key is configured)
+        if: steps.detect.outputs.apps != '' && env.HAS_MAPS_KEY == 'true'
+        env:
+          HAS_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY != '' }}
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run Phase 4/5/6 verification gate
+        id: verify
+        if: steps.detect.outputs.apps != ''
+        continue-on-error: true
+        env:
+          APPS: ${{ steps.detect.outputs.apps }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          GMP_CVE_POLICY: ${{ vars.GMP_CVE_POLICY || 'fixable-high' }}
+        run: |
+          node .github/scripts/verify_sample.mjs verify \
+            --apps "$APPS" \
+            --changed-files-file changed_files.txt \
+            --summary-md verify-summary.md \
+            --summary-json verify-summary.json \
+            --screenshots-dir .github-verify-artifacts
+
+      - name: Upload verification bundle (consumed by comment/auto-merge workflow)
+        if: always() && steps.detect.outputs.apps != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-verification-bundle
+          path: |
+            pr-meta.json
+            verify-summary.md
+            verify-summary.json
+            .github-verify-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Enforce verification gate result
+        if: steps.detect.outputs.apps != '' && steps.verify.outcome != 'success'
+        run: exit 1
