@@ -497,6 +497,7 @@ async function waitForHttp(url, timeoutMs = 45000) {
   while (Date.now() < deadline) {
     try {
       const resp = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      await resp.body?.cancel().catch(() => {});
       if (resp.status < 500) return resp.status;
     } catch {
       // retry until ready
@@ -504,6 +505,44 @@ async function waitForHttp(url, timeoutMs = 45000) {
     await new Promise((r) => setTimeout(r, 750));
   }
   throw new Error(`Timed out waiting for ${url}`);
+}
+
+async function stopServerProcess(proc) {
+  if (!proc) return;
+  const pid = proc.pid;
+  const killGroup = (signal) => {
+    if (!pid) return;
+    try {
+      if (process.platform !== 'win32') {
+        process.kill(-pid, signal);
+      } else {
+        proc.kill(signal);
+      }
+    } catch {
+      try {
+        proc.kill(signal);
+      } catch {
+        // already exited
+      }
+    }
+  };
+
+  if (proc.exitCode === null && proc.signalCode === null) {
+    killGroup('SIGTERM');
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 2000);
+      timer.unref();
+      proc.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  // Ensure any detached grandchildren (e.g. vite/esbuild spawned by npx) are terminated too.
+  killGroup('SIGKILL');
+  proc.stdout?.destroy();
+  proc.stderr?.destroy();
+  proc.unref?.();
 }
 
 async function runPlaywrightCheck(projDir, sol, fwSlug, apiKey, screenshotsDir) {
@@ -541,7 +580,13 @@ async function runPlaywrightCheck(projDir, sol, fwSlug, apiKey, screenshotsDir) 
     }
 
     const [sBin, sArgs] = spec.serve(port);
-    serverProc = spawn(sBin, sArgs, { cwd: projDir, env: runtimeEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+    serverProc = spawn(sBin, sArgs, {
+      cwd: projDir,
+      env: runtimeEnv,
+      stdio: 'ignore',
+      detached: process.platform !== 'win32',
+    });
+    serverProc.on('error', () => {});
     const url = `http://127.0.0.1:${port}`;
     await waitForHttp(url, 45000);
 
@@ -617,9 +662,7 @@ async function runPlaywrightCheck(projDir, sol, fwSlug, apiKey, screenshotsDir) 
   } catch (err) {
     return { passed: false, skipped: false, consoleErrors: 1, bbox: '', errors: [`Playwright execution error: ${redact(err.message || String(err))}`] };
   } finally {
-    if (serverProc && !serverProc.killed) {
-      serverProc.kill('SIGTERM');
-    }
+    await stopServerProcess(serverProc);
     if (hadEnvFile && prevEnvContent !== null) {
       fs.writeFileSync(envFilePath, prevEnvContent, { mode: 0o600 });
     } else if (fs.existsSync(envFilePath)) {
