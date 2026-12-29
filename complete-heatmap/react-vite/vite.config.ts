@@ -24,8 +24,10 @@ function attachWeatherProxy(
     }
 
     const parsed = new URL(rawUrl, 'http://127.0.0.1');
-    const lat = Number(parsed.searchParams.get('lat'));
-    const lng = Number(parsed.searchParams.get('lng'));
+    const rawLat = parsed.searchParams.get('lat')?.trim() ?? '';
+    const rawLng = parsed.searchParams.get('lng')?.trim() ?? '';
+    const lat = rawLat ? Number(rawLat) : Number.NaN;
+    const lng = rawLng ? Number(rawLng) : Number.NaN;
 
     if (
       !Number.isFinite(lat) ||

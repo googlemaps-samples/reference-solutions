@@ -22,8 +22,10 @@ function createTimezoneMiddleware(apiKey: string): Connect.NextHandleFunction {
     }
 
     const parsed = new URL(reqUrl, 'http://127.0.0.1');
-    const lat = Number(parsed.searchParams.get('lat'));
-    const lng = Number(parsed.searchParams.get('lng'));
+    const rawLat = parsed.searchParams.get('lat')?.trim() ?? '';
+    const rawLng = parsed.searchParams.get('lng')?.trim() ?? '';
+    const lat = rawLat ? Number(rawLat) : Number.NaN;
+    const lng = rawLng ? Number(rawLng) : Number.NaN;
     const rawTs = parsed.searchParams.get('timestamp');
     const timestamp = rawTs ? Number(rawTs) : Math.floor(Date.now() / 1000);
 

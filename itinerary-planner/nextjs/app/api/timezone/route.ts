@@ -12,9 +12,18 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const latParam = Number(request.nextUrl.searchParams.get('lat'));
-  const lngParam = Number(request.nextUrl.searchParams.get('lng'));
-  if (!Number.isFinite(latParam) || !Number.isFinite(lngParam)) {
+  const rawLat = request.nextUrl.searchParams.get('lat')?.trim() ?? '';
+  const rawLng = request.nextUrl.searchParams.get('lng')?.trim() ?? '';
+  const latParam = rawLat ? Number(rawLat) : Number.NaN;
+  const lngParam = rawLng ? Number(rawLng) : Number.NaN;
+  if (
+    !Number.isFinite(latParam) ||
+    !Number.isFinite(lngParam) ||
+    latParam < -90 ||
+    latParam > 90 ||
+    lngParam < -180 ||
+    lngParam > 180
+  ) {
     return NextResponse.json({ error: 'Valid lat and lng query parameters are required.' }, { status: 400 });
   }
 

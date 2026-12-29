@@ -19,10 +19,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
-  const lat = Number(body.lat);
-  const lng = Number(body.lng);
+  const lat = typeof body.lat === 'number' || (typeof body.lat === 'string' && body.lat.trim() !== '') ? Number(body.lat) : Number.NaN;
+  const lng = typeof body.lng === 'number' || (typeof body.lng === 'string' && body.lng.trim() !== '') ? Number(body.lng) : Number.NaN;
   const radius = Number(body.radius ?? 5000);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
     return NextResponse.json({ error: 'Valid lat and lng coordinates are required.' }, { status: 400 });
   }
 

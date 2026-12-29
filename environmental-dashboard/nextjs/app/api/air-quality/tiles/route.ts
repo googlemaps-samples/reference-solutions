@@ -28,9 +28,12 @@ export async function GET(request: NextRequest) {
   const mapTypeRaw = searchParams.get('mapType') ?? 'US_AQI';
   const mapType = ALLOWED_MAP_TYPES.has(mapTypeRaw) ? mapTypeRaw : 'US_AQI';
 
-  const z = Number(searchParams.get('z'));
-  const x = Number(searchParams.get('x'));
-  const y = Number(searchParams.get('y'));
+  const rawZ = searchParams.get('z')?.trim() ?? '';
+  const rawX = searchParams.get('x')?.trim() ?? '';
+  const rawY = searchParams.get('y')?.trim() ?? '';
+  const z = rawZ ? Number(rawZ) : Number.NaN;
+  const x = rawX ? Number(rawX) : Number.NaN;
+  const y = rawY ? Number(rawY) : Number.NaN;
 
   if (
     !Number.isInteger(z) ||

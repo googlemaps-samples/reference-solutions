@@ -25,12 +25,22 @@ function createTimeZoneMiddleware(apiKey: string) {
 
     try {
       const parsed = new URL(reqUrl, 'http://127.0.0.1');
-      const lat = Number(parsed.searchParams.get('lat'));
-      const lng = Number(parsed.searchParams.get('lng'));
+      const rawLat = parsed.searchParams.get('lat')?.trim() ?? '';
+      const rawLng = parsed.searchParams.get('lng')?.trim() ?? '';
+      const lat = rawLat ? Number(rawLat) : Number.NaN;
+      const lng = rawLng ? Number(rawLng) : Number.NaN;
       const rawTimestamp = parsed.searchParams.get('timestamp');
       const timestamp = rawTimestamp ? Number(rawTimestamp) : Math.floor(Date.now() / 1000);
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(timestamp)) {
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        lat < -90 ||
+        lat > 90 ||
+        lng < -180 ||
+        lng > 180 ||
+        !Number.isFinite(timestamp)
+      ) {
         res.statusCode = 400;
         res.end(JSON.stringify({ ok: false, status: 'INVALID_REQUEST', errorMessage: 'Invalid coordinates or timestamp.' }));
         return;
