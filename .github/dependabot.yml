@@ -4,6 +4,7 @@ updates:
   - package-ecosystem: "npm"
     directories:
       - "/*/react-vite"
+      - "/*/react18-vite"
       - "/*/nextjs"
       - "/*/angular"
       - "/*/sveltekit"
@@ -16,29 +17,6 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 10
-    groups:
-      google-maps-platform:
-        patterns:
-          - "@googlemaps/*"
-          - "@types/google.maps"
-          - "@angular/google-maps"
-          - "@vis.gl/react-google-maps"
-          - "@deck.gl/*"
-          - "terra-draw*"
-      minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "npm"
-    directories:
-      - "/*/react18-vite"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    cooldown:
-      default-days: 7
-    open-pull-requests-limit: 5
     ignore:
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]
@@ -49,7 +27,15 @@ updates:
       - dependency-name: "@types/react-dom"
         update-types: ["version-update:semver-major"]
     groups:
-      react18-minor-and-patch:
+      google-maps-platform:
+        patterns:
+          - "@googlemaps/*"
+          - "@types/google.maps"
+          - "@angular/google-maps"
+          - "@vis.gl/react-google-maps"
+          - "@deck.gl/*"
+          - "terra-draw*"
+      minor-and-patch:
         update-types:
           - "minor"
           - "patch"
