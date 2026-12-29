@@ -11,6 +11,6 @@
   },
   "dependencies": {
     "@googlemaps/js-api-loader": "^2.1.3",
-    "deck.gl": "^9.4.3"
+    "deck.gl": "^10.0.0"
   }
 }
