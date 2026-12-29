@@ -73,8 +73,8 @@ jobs:
           fi
 
           if jq -e '.all_passed == true and .tier1_automerge_eligible == true' bundle/verify-summary.json >/dev/null; then
-            echo "All 5 Tier-1 guards passed; enabling squash auto-merge on PR #${PR_NUMBER}."
-            gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash
+            echo "All 5 Tier-1 guards passed; merging PR #${PR_NUMBER} (auto-merge if branch protection is enabled, otherwise direct squash)."
+            gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash || gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch
           else
             echo "Tier-1 auto-merge criteria not met; leaving PR #${PR_NUMBER} for human review."
           fi
